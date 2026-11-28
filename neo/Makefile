@@ -190,6 +190,28 @@ else ifeq ($(platform), libnx)
     CFLAGS	+= -march=armv8-a -mtune=cortex-a57 -mtp=soft -mcpu=cortex-a57+crc+fp+simd
     CXXFLAGS := $(ASFLAGS) $(CFLAGS) -std=gnu++11
     STATIC_LINKING = 1
+# Nintendo Switch 2 (libounce)
+else ifeq ($(platform), libounce)
+    include $(DEVKITPRO)/libounce/switch2_rules
+    TARGET := $(TARGET_NAME)_libretro_$(platform).elf
+    TARGET_NRO := $(TARGET:.elf=.nro)
+
+    # CPPFLAGS is set by switch2vars.sh already and contains include paths for libounce and portlibs
+    DEFINES := -DSWITCH=1 -D__SWITCH__=1 -DHAVE_LIBNX=1 $(CPPFLAGS)
+    CFLAGS += $(DEFINES)
+    CXXFLAGS += $(DEFINES)
+    fpic := -fPIC
+    SHARED := -shared -Wl,--version-script=$(CORE_DIR)/link.T -Wl,--no-undefined
+    LDFLAGS += -Wl,-soname,$(TARGET_NRO)
+
+    # Switch 2 is GLESv3
+    GLES = 1
+    GLES_VER = 3
+    CORE =
+    GL_LIB := -lGLESv2
+    CFLAGS += -DHAVE_OPENGLES -DHAVE_OPENGLES3
+    CXXFLAGS += -DHAVE_OPENGLES -DHAVE_OPENGLES3
+
 else ifneq (,$(findstring android,$(platform)))
    TARGET := $(TARGET_NAME)_libretro_android.so
    fpic := -fPIC
@@ -480,6 +502,10 @@ endif
 
 all: $(TARGET)
 
+ifeq ($(platform), libounce)
+all: $(TARGET_NRO)
+endif
+
 $(OBJECTS): $(FLAGS_STAMP)
 
 # Written above while the makefile is read; this only keeps a stamp that
@@ -506,7 +532,7 @@ endif
 -include $(OBJECTS:.o=.d)
 
 clean:
-	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(TARGET) $(FLAGS_STAMP)
+	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(TARGET) $(TARGET_NRO) $(FLAGS_STAMP)
 
 .PHONY: clean
 
