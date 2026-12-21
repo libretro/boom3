@@ -57,5 +57,36 @@ for src in $sources; do
 done
 rm -f "$here/err.log"
 
+# Every d3d11_/d3d12_ function the backend's own files call is defined by
+# one of them.  Compiling each on its own never says otherwise - the call is
+# just an undefined symbol - so a module that is declared and never written
+# looks fine until the renderer is turned on and the link fails.
+if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/null 2>&1; then
+	NM=${NM_MINGW:-x86_64-w64-mingw32-nm}
+	objdir=$(mktemp -d)
+	for src in $sources; do
+		"$CC" -std=c89 -c -o "$objdir/$(basename "$src" .c).o" "$src" \
+			-I"$neo" -I"$neo/sys/libretro-common/include" \
+			-DHAVE_D3D11 -DHAVE_D3D12 2> /dev/null || true
+	done
+	defined=$("$NM" --defined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* [TtDdBb] //p' | sort -u)
+	wanted=$("$NM" --undefined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* U //p' | sort -u \
+		| grep -E '^d3d1[12]_' || true)
+	missing=""
+	for sym in $wanted; do
+		echo "$defined" | grep -qx "$sym" || missing="$missing $sym"
+	done
+	rm -rf "$objdir"
+	if [ -n "$missing" ]; then
+		echo "FAILED  the backends call these and define none of them:"
+		for sym in $missing; do
+			echo "          $sym"
+		done
+		fail=1
+	else
+		echo "every backend function the backends call is defined"
+	fi
+fi
+
 [ $fail -eq 0 ] || { echo FAILED; exit 1; }
 echo "the Direct3D backends compile"

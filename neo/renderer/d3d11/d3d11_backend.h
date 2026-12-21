@@ -110,6 +110,36 @@ unsigned d3d11_image_create_target(unsigned width, unsigned height, enum dx11_fo
 void     d3d11_image_destroy(unsigned image);
 void     d3d11_image_filter(unsigned image, enum dx11_filter filter, enum dx11_wrap wrap, int anisotropy);
 
+/* --- the frame ----------------------------------------------------------- */
+
+/* Waits for the frontend to be done with this frame's texture, takes the
+ * device context and binds the frame's target.  0 when the frame cannot be
+ * started, in which case nothing was taken. */
+int  d3d11_begin_frame(unsigned width, unsigned height);
+/* Hands the texture to the frontend and gives the context back.  The
+ * caller then calls video_refresh; the lock may not be held across it. */
+int  d3d11_end_frame(void);
+
+/* The frame image's format.  The frontend reads it as it is, so a PQ frame
+ * is 10-bit.  A change remakes the images, so it is refused during a
+ * frame. */
+int  d3d11_frame_format(enum dx11_format format);
+
+/* Whether the frontend has used the shared device context since the core
+ * last let go, in which case nothing the core bound is still bound and all
+ * of it has to be set again.  The caller clears it once it has. */
+int  d3d11_frame_state_lost(void);
+void d3d11_frame_state_bound(void);
+
+/* viewport and scissor in window pixels, origin bottom-left as the engine
+ * has them; the backend flips */
+void d3d11_viewport(int x, int y, int w, int h);
+void d3d11_scissor(int x, int y, int w, int h);
+/* the weapon's halved depth range */
+void d3d11_depth_range(float near_, float far_);
+/* colour, depth and stencil to the given value */
+void d3d11_clear(int color, int depth, int stencil, const float rgba[4], unsigned stencilValue);
+
 /* --- the state a draw binds ---------------------------------------------- *
  *
  * The backend's own enumerations are DX11_, not D3D11_: that prefix is
