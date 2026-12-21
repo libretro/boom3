@@ -569,7 +569,7 @@ bool RB_DepthCaptureInPlace( void ) {
 
 	rbDepthInPlace = 0;
 	rbDepthBarrierDone = false;
-	if ( R_VulkanRenderer() || !glCaps.textureBarrier || !RB_DepthSoftOnly() ) {
+	if ( R_NativeRenderer() || !glCaps.textureBarrier || !RB_DepthSoftOnly() ) {
 		return false;
 	}
 	tex = GLimp_ViewDepthTexture( &w, &h );
@@ -1186,7 +1186,7 @@ int RB_LowResRun( drawSurf_t **drawSurfs, int first, int numDrawSurfs, void (*dr
 	}
 	if ( view->viewEntitys == NULL || view->isSubview || view->renderView.viewID < 0
 		|| view->viewport.x1 != 0 || view->viewport.y1 != 0
-		|| R_VulkanRenderer() || glCaps.es || glCaps.major < 3 || VR_Active() ) {
+		|| R_NativeRenderer() || glCaps.es || glCaps.major < 3 || VR_Active() ) {
 		return 0;
 	}
 	vw = view->viewport.x2 + 1;

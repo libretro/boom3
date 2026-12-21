@@ -398,9 +398,13 @@ ifeq ($(HAVE_GLSL_RENDERERS),1)
 	# the GLSL renderers on desktop GL contexts, chosen at load
 	SRC_RENDERER += $(GLSL_ES2_RENDERER) $(GLSL_ES3_RENDERER)
 endif
-ifeq ($(HAVE_VULKAN_RENDERER),1)
-	# the Vulkan renderer: the engine side, and the device side in C
+# The engine side the native renderers share: it names no API, and draws
+# through the vkb_ backend interface whichever backend stands behind it.
+ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D11_RENDERER)))
 	SRC_RENDERER += $(CORE_DIR)/renderer/draw_vulkan.cpp
+endif
+ifeq ($(HAVE_VULKAN_RENDERER),1)
+	# the Vulkan renderer's device side, in C
 	SRC_VULKAN := \
 		$(CORE_DIR)/renderer/vk/vk_device.c \
 		$(CORE_DIR)/renderer/vk/vk_memory.c \

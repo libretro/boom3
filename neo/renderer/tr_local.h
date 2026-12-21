@@ -1929,7 +1929,7 @@ void R_ShutdownFrameData( void );
 int R_CountFrameData( void );
 void R_ToggleSmpFrame( void );
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 // the Vulkan renderer's render thread (draw_vulkan.cpp)
 void RB_VK_SetThreaded( bool threaded );
 bool RB_VK_Deferred( void );   // a frame is on the thread: EndFrame leaves its memory alone

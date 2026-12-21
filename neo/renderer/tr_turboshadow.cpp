@@ -40,7 +40,7 @@ void R_ForgetShadowData( const void *key ) {
 #ifdef BOOM3_ARB2_RENDERER
 	RB_ARB2_ForgetShadowData( key );
 #endif
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	RB_VK_ForgetShadowData( key );
 #endif
 }

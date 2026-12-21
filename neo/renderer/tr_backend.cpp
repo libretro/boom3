@@ -812,17 +812,11 @@ smp extensions, or asyncronously by another thread.
 ====================
 */
 int		backEndStartTime, backEndFinishTime;
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
+// draw_vulkan.cpp: the engine side every native renderer shares.  It names
+// no API; what it calls is the vkb_ backend interface, whichever backend
+// stands behind it.
 void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds );
-#endif
-#ifdef BOOM3_D3D11_RENDERER
-void RB_D3D11_ExecuteBackEndCommands( const emptyCommand_t *cmds );
-#endif
-#ifdef BOOM3_D3D12_RENDERER
-void RB_D3D12_ExecuteBackEndCommands( const emptyCommand_t *cmds );
-#endif
-#ifdef BOOM3_DEKO3D_RENDERER
-void RB_DK3D_ExecuteBackEndCommands( const emptyCommand_t *cmds );
 #endif
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	int	c_draw3d = 0, c_draw2d = 0, c_setBuffers = 0, c_swapBuffers = 0, c_copyRenders = 0;
@@ -835,27 +829,9 @@ void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 
 	// A renderer with an API of its own takes the whole command stream: the
 	// GL path below it calls no GL for it, and the present is the backend's.
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		RB_VK_ExecuteBackEndCommands( cmds );
-		return;
-	}
-#endif
-#ifdef BOOM3_D3D11_RENDERER
-	if ( R_D3D11Renderer() ) {
-		RB_D3D11_ExecuteBackEndCommands( cmds );
-		return;
-	}
-#endif
-#ifdef BOOM3_D3D12_RENDERER
-	if ( R_D3D12Renderer() ) {
-		RB_D3D12_ExecuteBackEndCommands( cmds );
-		return;
-	}
-#endif
-#ifdef BOOM3_DEKO3D_RENDERER
-	if ( R_Deko3DRenderer() ) {
-		RB_DK3D_ExecuteBackEndCommands( cmds );
 		return;
 	}
 #endif

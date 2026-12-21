@@ -29,7 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "framework/Common.h"
 #include "renderer/tr_local.h"
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 #include "renderer/vk/vk_backend.h"
 #endif
 
@@ -119,7 +119,7 @@ void idVertexCache::ActuallyFree( vertCache_t *block ) {
 			block->arena = -1;
 			block->vbo = block->ownVbo;
 			block->offset = 0;
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 		} else if ( vulkan && block->vbo ) {
 			vkb_static_free( block->vbo, (unsigned)block->offset, (size_t)block->size );
 			block->vbo = 0;
@@ -273,8 +273,8 @@ void idVertexCache::Init() {
 	frameBytes = FRAME_MEMORY_BYTES;
 	staticAllocTotal = 0;
 
-#ifdef BOOM3_VULKAN_RENDERER
-	vulkan = R_VulkanRenderer();
+#ifdef BOOM3_NATIVE_RENDERERS
+	vulkan = R_NativeRenderer();
 	if ( vulkan ) {
 		// the device's memory: nothing of GL here
 		virtualMemory = false;
@@ -402,7 +402,7 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 	if ( streaming && !allocatingTempBuffer && ArenaAlloc( block, data, size, indexBuffer ) ) {
 		return;
 	}
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	if ( vulkan ) {
 		if ( !VulkanAlloc( block, data, size, indexBuffer ) ) {
 			block->virtMem = Mem_Alloc( size );
@@ -667,7 +667,7 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 		return block;
 	}
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	void *ringPtr = NULL;
 	unsigned ringBuf = 0, ringOff = 0;
 	if ( vulkan ) {
@@ -734,7 +734,7 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 		RingRelease();
 		return block;
 	}
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	if ( vulkan ) {
 		block->virtMem = NULL;
 		block->vbo = ringBuf;
@@ -1258,7 +1258,7 @@ bool idVertexCache::ArenaAlloc( vertCache_t *block, const void *data, int size, 
 	return true;
 }
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 /*
 ==============
 idVertexCache::VulkanAlloc

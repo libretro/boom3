@@ -142,7 +142,7 @@ Called by R_EndFrame each frame
 ====================
 */
 static void R_IssueRenderCommands( void ) {
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	// the render thread's last frame, whose memory the next one reuses
 	RB_VK_Sync();
 #endif
@@ -757,7 +757,7 @@ void idRenderSystemLocal::EndFrame( int *frontEndMsec, int *backEndMsec ) {
 	// start the back end up again with the new command list
 	R_IssueRenderCommands();
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	// on the render thread the frame is still being drawn from this
 	// memory: RB_VK_Sync recycles it when the thread is done
 	if ( !RB_VK_Deferred() )

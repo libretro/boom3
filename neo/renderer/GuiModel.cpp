@@ -289,12 +289,12 @@ void idGuiModel::EmitFullScreen( void ) {
 	viewDef->worldSpace.modelViewMatrix[10] = 1.0f;
 	viewDef->worldSpace.modelViewMatrix[15] = 1.0f;
 
-#if defined(BOOM3_GLSL_ES3_RENDERER) || defined(BOOM3_VULKAN_RENDERER)
+#if defined(BOOM3_GLSL_ES3_RENDERER) || defined(BOOM3_NATIVE_RENDERERS)
 	// the GLES 3 and Vulkan shaders transform by model then view matrix
 	// separately, so the model matrix can't be left zeroed like the other
 	// paths allow
 	if ( glConfig.renderer == R_RENDERER_ES3 || glConfig.renderer == R_RENDERER_ES31
-			|| R_VulkanRenderer() ) {
+			|| R_NativeRenderer() ) {
 		viewDef->worldSpace.modelMatrix[0] = 1.0f;
 		viewDef->worldSpace.modelMatrix[5] = 1.0f;
 		viewDef->worldSpace.modelMatrix[10] = 1.0f;

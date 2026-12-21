@@ -139,6 +139,11 @@ typedef enum {
 #define R_Deko3DRenderer()	false
 #endif
 
+// whether a renderer kind is one that draws through an API of its own; a
+// kind the build does not carry is never requested, so this needs no
+// per-renderer guard
+#define R_NativeKind( kind )	( (kind) >= R_RENDERER_VULKAN )
+
 // whether the renderer running draws through an API of its own rather than
 // GL.  Code that would otherwise call GL asks this before it does.
 #if defined(BOOM3_NATIVE_RENDERERS)

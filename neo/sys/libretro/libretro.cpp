@@ -69,11 +69,19 @@ extern "C" {
 #include "renderer/glsl_translate.h"
 #ifdef BOOM3_VULKAN_RENDERER
 #include "../libretro-common/include/libretro_vulkan.h"
+#endif
+#ifdef BOOM3_NATIVE_RENDERERS
+/* the backend interface every native renderer is drawn through, and the
+ * display transform's constants in the layout its shaders read */
 #include "renderer/vk/vk_backend.h"
 #include "renderer/vk/vk_hdr_block.h"
 #endif
+#ifdef BOOM3_NATIVE_DISPATCH
+#include "renderer/native_dispatch.h"
+#endif
 #ifdef BOOM3_D3D11_RENDERER
 #include "../libretro-common/include/libretro_d3d11.h"
+#include "renderer/d3d11/d3d11_backend.h"
 #endif
 #ifdef BOOM3_D3D12_RENDERER
 #include "../libretro-common/include/libretro_d3d12.h"
@@ -104,7 +112,7 @@ typedef struct hdr_frontend {
 } hdr_frontend_t;
 static hdr_frontend_t hdr_fe;
 static void hdr_fe_query( hdr_frontend_t *fe );
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 static void vk_present( void );
 #endif
 
@@ -429,8 +437,8 @@ static bool hdr_filmic_build( void ) {
 		lut16[i] = (unsigned short)( v * 65535.0 + 0.5 );
 		lut8[i]  = (unsigned char)( v * 255.0 + 0.5 );
 	}
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( LR_NATIVE() ) {
 		if ( !hdr_filmic_desat ) {
 			/* the atlas's RGB rows as RGBA, the format every device takes */
 			static unsigned short desat4[FILMIC_DESAT_W * FILMIC_DESAT_H * 4];
@@ -799,7 +807,7 @@ static GLuint hdr_bloom_fbo[4], hdr_bloom_tex[4];   /* [0,1]=1/4 A/B, [2,3]=1/16
    the two-band buffers above so switching the option needs no reallocation. */
 #define HDR_CONV_MAX 6
 static GLuint hdr_conv_fbo[HDR_CONV_MAX], hdr_conv_tex[HDR_CONV_MAX];
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 /* the Vulkan renderer's bloom bands: the backend's target images */
 static unsigned vk_conv_tex[HDR_CONV_MAX];
 static unsigned vk_bloom_tex[4];   /* [0,1] 1/4 A/B, [2,3] 1/16 A/B */
@@ -1210,7 +1218,7 @@ static bool lr_deko3d( void ) {
 
 /* Any renderer that draws through an API of its own: there is no GL
  * context, glsm is not set up, and the present passes are the backend's.
- * Everything that asked LR_VULKAN() because it meant "not GL" asks this. */
+ * Everything that asked LR_NATIVE() because it meant "not GL" asks this. */
 static bool lr_native( void ) {
 	return lr_vulkan() || lr_d3d11() || lr_d3d12() || lr_deko3d();
 }
@@ -1221,8 +1229,8 @@ static void hdr_tex_delete( GLuint *tex ) {
 	if ( !*tex ) {
 		return;
 	}
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( LR_NATIVE() ) {
 		vkb_image_destroy( *tex );
 		*tex = 0;
 		return;
@@ -2869,12 +2877,19 @@ static void update_variables(bool startup)
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 		hdr_bloom_convolution = !strcmp(var.value, "enabled");
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	if (LR_VULKAN()) {
 		var.key = "doom_vulkan_render_thread";
 		var.value = NULL;
 		RB_VK_SetThreaded(!(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
 				&& !strcmp(var.value, "disabled")));
+	} else if (LR_NATIVE()) {
+		/* A Direct3D 11 device has one immediate context and it may be used
+		 * by one thread at a time: the engine's uploads and its streamed
+		 * geometry come from this thread, so the frame is recorded on it
+		 * too.  A render thread wants those moved onto a deferred context
+		 * first. */
+		RB_VK_SetThreaded(false);
 	}
 #endif
 
@@ -3078,7 +3093,11 @@ static void extract_directory(char *buf, const char *path, size_t size)
     }
 }
 
-static void context_reset(void)
+#ifdef BOOM3_NATIVE_RENDERERS
+/* The requested native renderer's backend, on the frontend's device.  Each
+ * takes its own render interface; from here on the engine side draws
+ * through vkb_ whichever it was. */
+static bool lr_native_backend_up( void )
 {
 #ifdef BOOM3_VULKAN_RENDERER
    if (LR_VULKAN())
@@ -3089,8 +3108,60 @@ static void context_reset(void)
             || iface->interface_version != RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION)
       {
          log_cb(RETRO_LOG_ERROR, "boom3: the frontend has no Vulkan render interface.\n");
-         return;
+         return false;
       }
+#ifdef BOOM3_NATIVE_DISPATCH
+      native_dispatch_select(NATIVE_DISPATCH_VULKAN);
+#endif
+      if (!vkb_init(iface, scr_width, scr_height))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the Vulkan backend did not come up.\n");
+         return false;
+      }
+      return true;
+   }
+#endif
+#ifdef BOOM3_D3D11_RENDERER
+   if (LR_D3D11())
+   {
+      const struct retro_hw_render_interface_d3d11 *iface = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) || !iface
+            || iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D11)
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the frontend has no Direct3D 11 render interface.\n");
+         return false;
+      }
+      native_dispatch_select(NATIVE_DISPATCH_D3D11);
+      /* d3d11_start checks the interface version and the feature level */
+      if (!d3d11_start(iface, scr_width, scr_height))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the Direct3D 11 backend did not come up.\n");
+         return false;
+      }
+      return true;
+   }
+#endif
+   return false;
+}
+
+/* the name the host's gates find a native renderer's counters under */
+static const char *lr_native_name( void )
+{
+   if (LR_D3D11())
+      return "d3d11";
+   if (LR_D3D12())
+      return "d3d12";
+   if (LR_DEKO3D())
+      return "deko3d";
+   return "vulkan";
+}
+#endif
+
+static void context_reset(void)
+{
+#ifdef BOOM3_NATIVE_RENDERERS
+   if (LR_NATIVE())
+   {
       /* the previous device's tables and bloom bands went with it */
       hdr_aces2_lut = hdr_aces2_gui_tex = hdr_filmic_lut = hdr_filmic_desat = 0;
       hdr_aces2_gui_ready = false;
@@ -3099,11 +3170,8 @@ static void context_reset(void)
       memset( vk_bloom_tex, 0, sizeof( vk_bloom_tex ) );
       vk_bloom_w = vk_bloom_h = 0;
       vk_bloom_format = -1;
-      if (!vkb_init(iface, scr_width, scr_height))
-      {
-         log_cb(RETRO_LOG_ERROR, "boom3: the Vulkan backend did not come up.\n");
+      if (!lr_native_backend_up())
          return;
-      }
       RB_VK_ShadowsUp();
       /* the pipelines of the fixed passes, and of every material already
        * parsed, before the first frame; RB_VK_BeginFrame re-warms on a
@@ -3255,18 +3323,18 @@ static void context_destroy(void)
         renderModelManager->FreeModelVertexCaches();
         R_FreeDerivedData();
     }
-#ifdef BOOM3_VULKAN_RENDERER
-    if (LR_VULKAN()) {
+#ifdef BOOM3_NATIVE_RENDERERS
+    if (LR_NATIVE()) {
         RB_VK_Shutdown();
         /* pipelines made on the draw path, for the host's gate: every
          * one is meant to have been warmed, so this is meant to be 0 */
         if (log_cb)
-            log_cb(RETRO_LOG_INFO, "boom3: vulkan pipelines %u, made on the draw path %u\n",
-                  vkb_pipeline_count(), vkb_pipeline_misses());
+            log_cb(RETRO_LOG_INFO, "boom3: %s pipelines %u, made on the draw path %u\n",
+                  lr_native_name(), vkb_pipeline_count(), vkb_pipeline_misses());
         /* the two threads' discipline, for the host's gate too */
         if (log_cb)
-            log_cb(RETRO_LOG_INFO, "boom3: vulkan ownership violations %u, staging spills %u\n",
-                  vkb_owner_violations(), vkb_upload_spills());
+            log_cb(RETRO_LOG_INFO, "boom3: %s ownership violations %u, staging spills %u\n",
+                  lr_native_name(), vkb_owner_violations(), vkb_upload_spills());
         RB_VK_ShadowsDown();
         vkb_shutdown();
     }
@@ -4181,6 +4249,41 @@ static bool initialize_opengl(void)
 {
    glsm_ctx_params_t params = {0};
 
+#ifdef BOOM3_D3D11_RENDERER
+   if (LR_D3D11())
+   {
+      /* Version 2 of the render interface - the immediate context by
+       * turns, the frame's texture named outright - is what the backend
+       * is written to, and a frontend hands it out only when asked.  One
+       * that cannot is told so at context_reset, where d3d11_start
+       * refuses version 1. */
+      static struct retro_hw_render_context_negotiation_interface_d3d11 d3d11_negotiation_iface;
+      struct retro_hw_render_context_negotiation_interface probe;
+      probe.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11;
+      probe.interface_version = 0;
+      if (   environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT, &probe)
+          && probe.interface_version >= 1)
+      {
+         d3d11_negotiation_iface.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11;
+         d3d11_negotiation_iface.interface_version = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11_VERSION;
+         d3d11_negotiation_iface.max_render_interface_version = RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2;
+         environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&d3d11_negotiation_iface);
+      }
+      hw_render.context_type    = RETRO_HW_CONTEXT_D3D11;
+      hw_render.version_major   = 11;
+      hw_render.version_minor   = 0;
+      hw_render.context_reset   = context_reset;
+      hw_render.context_destroy = context_destroy;
+      hw_render.cache_context   = false;
+      if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 11 context from the frontend.\n");
+         return false;
+      }
+      libretro_shared_context = false;
+      return true;
+   }
+#endif
 #ifdef BOOM3_VULKAN_RENDERER
    if (LR_VULKAN())
    {
@@ -4253,7 +4356,7 @@ static bool initialize_opengl(void)
 
 void destroy_opengl(void)
 {
-   if (LR_VULKAN())
+   if (LR_NATIVE())
       return;
    if (!glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL))
    {
@@ -4353,7 +4456,7 @@ bool retro_load_game(const struct retro_game_info *info)
 	libretro_renderer = renderer_option();
 	if (log_cb)
 	{
-		static const char *const names[] = { "ARB2", "ES2", "ES3", "ES3.1", "Vulkan" };
+		static const char *const names[] = { "ARB2", "ES2", "ES3", "ES3.1", "Vulkan", "Direct3D 11", "Direct3D 12", "deko3d" };
 		log_cb(RETRO_LOG_INFO, "[boom3] renderer: %s\n",
 				(unsigned)libretro_renderer < sizeof(names) / sizeof(names[0]) ? names[libretro_renderer] : "?");
 	}
@@ -4690,7 +4793,7 @@ void retro_run(void)
     * fast-forward or frame stepping. */
    Core_AdvanceFrame();
 
-   if (!libretro_shared_context && !LR_VULKAN())
+   if (!libretro_shared_context && !LR_NATIVE())
       glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
 
 	if (first_boot) {
@@ -4705,10 +4808,10 @@ void retro_run(void)
 			boot_started = true;
 		}
 		if (Com_InitIncremental( fake_argc, fake_argv )) {
-			if (!libretro_shared_context && !LR_VULKAN())
+			if (!libretro_shared_context && !LR_NATIVE())
 				glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
-#ifdef BOOM3_VULKAN_RENDERER
-			if (LR_VULKAN()) {
+#ifdef BOOM3_NATIVE_RENDERERS
+			if (LR_NATIVE()) {
 				vk_present();
 				return;
 			}
@@ -4737,9 +4840,9 @@ void retro_run(void)
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 		update_variables(false);
 
-	if (!LR_VULKAN())
+	if (!LR_NATIVE())
 		hdr_bind_scene();
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	else
 		hdr_fe_query( &hdr_fe );
 #endif
@@ -4750,14 +4853,14 @@ void retro_run(void)
 		game_frame_census(inGame);
 	}
 
-   if (!libretro_shared_context && !LR_VULKAN())
+   if (!libretro_shared_context && !LR_NATIVE())
       glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
 	
 	/* the sound mix overlaps the render thread's recording of the frame */
 	audio_process();
 	audio_upload_frame();
-#ifdef BOOM3_VULKAN_RENDERER
-	if (LR_VULKAN())
+#ifdef BOOM3_NATIVE_RENDERERS
+	if (LR_NATIVE())
 		vk_present();
 #endif
 }
@@ -7419,8 +7522,8 @@ static bool hdr_aces2_build( float peakLuminance ) {
 			if ( v > 1.0f ) v = 1.0f;
 			g16[k] = (unsigned short)( v * 65535.0f + 0.5f );
 		}
-#ifdef BOOM3_VULKAN_RENDERER
-		if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+		if ( LR_NATIVE() ) {
 			hdr_tex_delete( &hdr_aces2_gui_tex );
 			hdr_aces2_gui_tex = vkb_image_create( ACES2_GUI_LUT_SIZE, 1, 1, 0, VKB_FORMAT_I16,
 					VKB_FILTER_LINEAR_NOMIP, VKB_WRAP_CLAMP, 0 );
@@ -7481,8 +7584,8 @@ static bool hdr_aces2_build( float peakLuminance ) {
 		}
 	}
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( LR_NATIVE() ) {
 		/* the hue tables wrap around, as the texture's S does under GL */
 		hdr_aces2_lut = vkb_image_create( ACES2_LUT_WIDTH, 1, 1, 0, VKB_FORMAT_RGBA16,
 				VKB_FILTER_LINEAR_NOMIP, VKB_WRAP_REPEAT, 0 );
@@ -8391,13 +8494,13 @@ GLuint GLimp_ViewFramebuffer( void ) {
  * transform's when HDR output is on, the 24-bit present's, the VR layer's.
  * Each ready function is a no-op once its program exists, so this runs at
  * R_InitOpenGL and at every option change. */
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 static void hdr_vk_warm( void );
 #endif
 
 void GLimp_WarmPrograms( void ) {
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( LR_NATIVE() ) {
 		hdr_vk_warm();
 		return;
 	}
@@ -8981,7 +9084,7 @@ static void hdr_shoulder_params( int mode, float H, float *A, float *slopeOut ) 
 #endif
 
 /* run the conversion pass from the scene target into dstFbo */
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 /* The display transform on the Vulkan renderer: the same chain as the
  * GL paths below - the bloom's bright pass, its pyramid or two-band
  * blur, then the composite into the frame image - drawn through the
@@ -9433,10 +9536,10 @@ static void hdr_fe_query( hdr_frontend_t *fe ) {
 static void hdr_present( GLuint dstFbo ) {
 	if ( !hdr_output_active )
 		return;
-	if ( !LR_VULKAN() && ( !HDR_COMPOSITE_READY || ( hdr_fbo == 0 && !hdr_inplace ) ) )
+	if ( !LR_NATIVE() && ( !HDR_COMPOSITE_READY || ( hdr_fbo == 0 && !hdr_inplace ) ) )
 		return;
 
-	if ( !LR_VULKAN() ) {
+	if ( !LR_NATIVE() ) {
 		hdr_fe_query( &hdr_fe );
 	}
 	float paperWhite = hdr_fe.paperWhite, maxNits = hdr_fe.maxNits;
@@ -9508,8 +9611,8 @@ static void hdr_present( GLuint dstFbo ) {
 		}
 	}
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( LR_NATIVE() ) {
 		hdr_present_vk( paperWhite, H, mat );
 		return;
 	}
@@ -10163,7 +10266,7 @@ static void hdr_present( GLuint dstFbo ) {
 	glDepthMask( GL_TRUE );
 }
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 static bool vk_presented;   /* the render thread handed a frame image to the frontend */
 
 /* the end of retro_run: the render thread's frame, then the frontend's
@@ -10220,8 +10323,8 @@ void RB_VK_BeginFrame( void ) {
 #endif
 
 void GLimp_SwapBuffers() {
-#ifdef BOOM3_VULKAN_RENDERER
-   if ( LR_VULKAN() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+   if ( LR_NATIVE() ) {
       /* on the render thread: the frame goes to the frontend's image here
        * and to the frontend itself at the end of retro_run (vk_present) */
       hdr_present( 0 );
@@ -10351,7 +10454,7 @@ void retro_unload_game(void)
 
 	/* programs made on the draw path, for the host's gate: every one is
 	 * meant to have been built at init or at an option change, so 0 */
-	if (log_cb && !first_boot && !LR_VULKAN())
+	if (log_cb && !first_boot && !LR_NATIVE())
 		log_cb(RETRO_LOG_INFO, "boom3: gl programs %u, made on the draw path %u\n",
 		      (unsigned)r_programCount, (unsigned)r_programMisses);
 	if (log_cb && !first_boot)

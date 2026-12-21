@@ -36,7 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 #include "renderer/GuiModel.h"
 #include "sound/sound.h"
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 #include "renderer/vk/vk_backend.h"
 #endif
 #include "ui/UserInterface.h"
@@ -504,17 +504,36 @@ static void R_CheckGLSLDesktopExtensions( void ) {
 }
 #endif
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 /*
 ==================
-R_CheckVulkanConfig
+R_CheckNativeConfig
 
-The Vulkan renderer's glConfig: what the device offers, as the GLSL
+A native renderer's glConfig: what the device offers, as the GLSL
 renderers report theirs.  No GL entry point is ever called.
 ==================
 */
-static void R_CheckVulkanConfig( void ) {
-	glConfig.renderer                       = R_RENDERER_VULKAN;
+static const char *R_NativeRendererName( rendererKind_t kind ) {
+	switch ( kind ) {
+		case R_RENDERER_D3D11:  return "Direct3D 11";
+		case R_RENDERER_D3D12:  return "Direct3D 12";
+		case R_RENDERER_DEKO3D: return "deko3d";
+		default:                return "Vulkan";
+	}
+}
+
+// the API level each backend asks its device for
+static const char *R_NativeRendererVersion( rendererKind_t kind ) {
+	switch ( kind ) {
+		case R_RENDERER_D3D11:  return "11.0";
+		case R_RENDERER_D3D12:  return "12.0";
+		case R_RENDERER_DEKO3D: return "1.0";
+		default:                return "1.1";
+	}
+}
+
+static void R_CheckNativeConfig( void ) {
+	glConfig.renderer                       = GLimp_RequestedRenderer();
 	glConfig.multitextureAvailable          = true;
 	glConfig.cubeMapAvailable               = true;
 	glConfig.textureNonPowerOfTwoAvailable  = true;
@@ -1149,9 +1168,9 @@ void R_InitOpenGL( void ) {
 
 #ifndef HAVE_OPENGLES
 #ifdef BOOM3_GLSL_RENDERERS
-	// a GLSL renderer's shared code calls no GL 1.x; the Vulkan renderer no GL at all
+	// a GLSL renderer's shared code calls no GL 1.x; a native renderer no GL at all
 	const bool glslProcs = GLimp_RequestedRenderer() != R_RENDERER_ARB2;
-	const bool noProcs = GLimp_RequestedRenderer() == R_RENDERER_VULKAN;
+	const bool noProcs = R_NativeKind( GLimp_RequestedRenderer() );
 #define QGLPROC(name, rettype, args) \
 	q##name = noProcs || ( glslProcs && !R_IsCoreGLProc( #name ) ) ? R_GLNoOp_##name \
 		: (rettype(APIENTRYP)args)GLimp_ExtensionPointer(#name); \
@@ -1172,16 +1191,16 @@ void R_InitOpenGL( void ) {
 	Sys_InitInput();
 	soundSystem->InitHW();
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( GLimp_RequestedRenderer() == R_RENDERER_VULKAN ) {
-		glConfig.vendor_string = "Vulkan";
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeKind( GLimp_RequestedRenderer() ) ) {
+		glConfig.vendor_string = R_NativeRendererName( GLimp_RequestedRenderer() );
 		glConfig.renderer_string = vkb_device_name();
-		glConfig.version_string = "1.1";
+		glConfig.version_string = R_NativeRendererVersion( GLimp_RequestedRenderer() );
 		glConfig.extensions_string = "";
 		glConfig.maxTextureSize = (int)vkb_max_texture_size();
 		glConfig.isInitialized = true;
-		common->Printf("Vulkan device: %s\n", glConfig.renderer_string );
-		R_CheckVulkanConfig();
+		common->Printf("%s device: %s\n", glConfig.vendor_string, glConfig.renderer_string );
+		R_CheckNativeConfig();
 		vertexCache.Init();
 		r_renderer.SetModified();
 		tr.SetBackEndRenderer();
@@ -1267,12 +1286,12 @@ void R_ReinitOpenGL( void ) {
     Sys_InitInput();
     soundSystem->InitHW();
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( GLimp_RequestedRenderer() == R_RENDERER_VULKAN ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeKind( GLimp_RequestedRenderer() ) ) {
 		glConfig.renderer_string = vkb_device_name();
 		glConfig.maxTextureSize = (int)vkb_max_texture_size();
 		glConfig.isInitialized = true;
-		R_CheckVulkanConfig();
+		R_CheckNativeConfig();
 		vertexCache.PurgeAll();
 		vertexCache.Shutdown();
 		vertexCache.Init();
@@ -2645,7 +2664,7 @@ idRenderSystemLocal::Shutdown
 void idRenderSystemLocal::Shutdown( void ) {
 	common->Printf( "idRenderSystem::Shutdown()\n" );
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 	RB_VK_Shutdown();   // the render thread, before anything it draws from goes
 #endif
 

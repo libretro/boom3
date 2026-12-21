@@ -38,7 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 #include "framework/GameCallbacks_local.h"
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 void R_VK_ChangeTextureFilter( idImage *image );
 #endif
 
@@ -1048,8 +1048,8 @@ static const filterName_t textureFilters[] = {
 		if ( glt->texnum == idImage::TEXTURE_NOT_LOADED ) {
 			continue;
 		}
-#ifdef BOOM3_VULKAN_RENDERER
-		if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+		if ( R_NativeRenderer() ) {
 			R_VK_ChangeTextureFilter( glt );
 			continue;
 		}

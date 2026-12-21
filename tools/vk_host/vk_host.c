@@ -96,22 +96,24 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
 {
    va_list ap;
    (void)level;
-   /* the core's report at unload, "boom3: vulkan pipelines %u, made on
+   /* the core's report at unload, "boom3: %s pipelines %u, made on
     * the draw path %u": its format string names it, its arguments are
     * read off the list the way vfprintf would */
-   if (strstr(fmt, "made on the draw path %u"))
+   if (strstr(fmt, "%s pipelines %u, made on the draw path %u"))
    {
       va_list ap2;
       va_start(ap2, fmt);
+      (void)va_arg(ap2, const char *);
       (void)va_arg(ap2, unsigned);
       draw_path_pipelines = (long)va_arg(ap2, unsigned);
       va_end(ap2);
    }
-   /* "boom3: vulkan ownership violations %u, staging spills %u" */
-   if (strstr(fmt, "ownership violations %u"))
+   /* "boom3: %s ownership violations %u, staging spills %u" */
+   if (strstr(fmt, "%s ownership violations %u"))
    {
       va_list ap2;
       va_start(ap2, fmt);
+      (void)va_arg(ap2, const char *);
       owner_violations = (long)va_arg(ap2, unsigned);
       owner_violations += (long)va_arg(ap2, unsigned);
       va_end(ap2);

@@ -334,7 +334,7 @@ static bool FormatIsDXT(int internalFormat) {
 #endif
 }
 
-#ifdef BOOM3_VULKAN_RENDERER
+#ifdef BOOM3_NATIVE_RENDERERS
 // draw_vulkan.cpp: the images on the Vulkan device
 bool R_VK_GenerateImage( idImage *image, const byte *rgba, int width, int height, bool preserveBorder );
 bool R_VK_GenerateCubeImage( idImage *image, const byte *pic[6], int size );
@@ -932,8 +932,8 @@ bool idImage::GenerateRampImage16( const unsigned short *pic, int width, int hei
 	uploadHeight = height;
 	uploadWidth = width;
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		return R_VK_GenerateRampImage16( this, pic, width, height, luminanceAlpha );
 	}
 #endif
@@ -1135,8 +1135,8 @@ void idImage::GenerateImage( const byte *pic, int width, int height,
 			scaledBuffer[ i ] = 0;
 		}
 	}
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		R_VK_GenerateImage( this, scaledBuffer, scaled_width, scaled_height, preserveBorder );
 		R_StaticFree( scaledBuffer );
 		return;
@@ -1421,8 +1421,8 @@ void idImage::GenerateCubeImage( const byte *pic[6], int size,
 	uploadHeight = scaled_height;
 	uploadWidth = scaled_width;
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		R_VK_GenerateCubeImage( this, pic, size );
 		return;
 	}
@@ -2153,8 +2153,8 @@ void idImage::UploadPrecompressedImage( byte *data, int len ) {
 	uploadWidth = header->dwWidth;
 	uploadHeight = header->dwHeight;
 	size_t additionalHeaderOffset = 0; // used if the DDS has a DDS_HEADER_DXT10
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		R_VK_UploadPrecompressed( this, header, data );
 		return;
 	}
@@ -2493,8 +2493,8 @@ PurgeImage
 ===============
 */
 void idImage::PurgeImage() {
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		R_VK_PurgeImage( this );
 	} else
 #endif
@@ -2756,8 +2756,8 @@ CopyFramebuffer
 */
 void idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight, bool useOversizedBuffer,
 		const int *rect ) {
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		R_VK_CopyFramebuffer( this, x, y, imageWidth, imageHeight, rect );
 		return;
 	}
@@ -2930,8 +2930,8 @@ This should just be part of copyFramebuffer once we have a proper image type fie
 */
 void idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight, bool useOversizedBuffer, bool copyPixels )
 {
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		if ( copyPixels ) {
 			R_VK_CopyDepthbuffer( this, x, y, imageWidth, imageHeight );
 		}
@@ -3026,8 +3026,8 @@ if rows = cols * 6, assume it is a cube map animation
 void idImage::UploadScratch( const byte *data, int cols, int rows ) {
 	int			i;
 
-#ifdef BOOM3_VULKAN_RENDERER
-	if ( R_VulkanRenderer() ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	if ( R_NativeRenderer() ) {
 		R_VK_UploadScratch( this, data, cols, rows );
 		return;
 	}
