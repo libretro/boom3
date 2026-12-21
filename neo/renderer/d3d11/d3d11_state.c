@@ -414,26 +414,51 @@ Built ahead of any draw: at init for the passes whose state is fixed, as a
 material is parsed for its stages.  Idempotent.
 ================
 */
-void d3d11_state_warm(unsigned stateBits, unsigned char cull, unsigned char stencil,
-      unsigned char lineMode, unsigned char mirror, unsigned char transmit,
-      unsigned stencilMask, const float depthBias[2])
+/*
+================
+dx11_state_key_from_draw
+
+One place derives the key, so a warm and the draw it was warmed for cannot
+disagree: d3d11_warm and the bind both come through here.
+================
+*/
+static void dx11_state_key_from_draw(dx11_state_key_t *key, const struct d3d11_draw *draw)
+{
+   memset(key, 0, sizeof(*key));
+   key->stateBits    = draw->stateBits;
+   key->stencilMask  = draw->stencilMask;
+   key->depthBias[0] = draw->depthBias[0];
+   key->depthBias[1] = draw->depthBias[1];
+   key->cull         = draw->cull;
+   key->stencil      = draw->stencil;
+   key->lineMode     = draw->lineMode;
+   key->mirror       = draw->mirror;
+   key->transmit     = draw->transmit;
+   dx11_state_key_normalize(key);
+}
+
+/*
+================
+d3d11_warm
+
+Built ahead of any draw: at init for the passes whose state is fixed, as a
+material is parsed for its stages.  Idempotent.
+================
+*/
+void d3d11_warm(const struct d3d11_draw *draw, enum dx11_format format, enum dx11_pass pass)
 {
    dx11_state_key_t key;
 
-   memset(&key, 0, sizeof(key));
-   key.stateBits   = stateBits;
-   key.stencilMask = stencilMask;
-   if (depthBias)
-   {
-      key.depthBias[0] = depthBias[0];
-      key.depthBias[1] = depthBias[1];
-   }
-   key.cull      = cull;
-   key.stencil   = stencil;
-   key.lineMode  = lineMode;
-   key.mirror    = mirror;
-   key.transmit  = transmit;
-   dx11_state_key_normalize(&key);
+   /* The format and the pass are what a Vulkan pipeline needs and a D3D11
+    * state object does not - state objects do not carry the render target's
+    * format - so they are taken and not used, which keeps the engine side
+    * one call for every backend. */
+   (void)format;
+   (void)pass;
+
+   if (!draw)
+      return;
+   dx11_state_key_from_draw(&key, draw);
 
    if (dx11_state_find(&key))
       return;
@@ -450,27 +475,12 @@ been warmed; one that was not is made here so the draw still renders, and
 counted, because that is state created on the draw path.
 ================
 */
-static dx11_state_entry_t *dx11_state_get(unsigned stateBits, unsigned char cull,
-      unsigned char stencil, unsigned char lineMode, unsigned char mirror,
-      unsigned char transmit, unsigned stencilMask, const float depthBias[2])
+static dx11_state_entry_t *dx11_state_get(const struct d3d11_draw *draw)
 {
    dx11_state_key_t key;
    dx11_state_entry_t *entry;
 
-   memset(&key, 0, sizeof(key));
-   key.stateBits   = stateBits;
-   key.stencilMask = stencilMask;
-   if (depthBias)
-   {
-      key.depthBias[0] = depthBias[0];
-      key.depthBias[1] = depthBias[1];
-   }
-   key.cull      = cull;
-   key.stencil   = stencil;
-   key.lineMode  = lineMode;
-   key.mirror    = mirror;
-   key.transmit  = transmit;
-   dx11_state_key_normalize(&key);
+   dx11_state_key_from_draw(&key, draw);
 
    entry = dx11_state_find(&key);
    if (entry)
@@ -485,29 +495,29 @@ static dx11_state_entry_t *dx11_state_get(unsigned stateBits, unsigned char cull
 d3d11_state_bind
 ================
 */
-int d3d11_state_bind(unsigned stateBits, unsigned char cull, unsigned char stencil,
-      unsigned char lineMode, unsigned char mirror, unsigned char transmit,
-      unsigned stencilMask, const float depthBias[2], unsigned stencilRef)
+int d3d11_state_bind(const struct d3d11_draw *draw)
 {
    static const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-   dx11_state_entry_t *entry = dx11_state_get(stateBits, cull, stencil, lineMode,
-         mirror, transmit, stencilMask, depthBias);
+   dx11_state_entry_t *entry;
 
+   if (!draw)
+      return 0;
+   entry = dx11_state_get(draw);
    if (!entry)
       return 0;
 
    ID3D11DeviceContext_OMSetBlendState(d3d11.context, entry->blend, blendFactor, 0xffffffffu);
-   ID3D11DeviceContext_OMSetDepthStencilState(d3d11.context, entry->depth, stencilRef);
+   ID3D11DeviceContext_OMSetDepthStencilState(d3d11.context, entry->depth, draw->stencilRef);
    ID3D11DeviceContext_RSSetState(d3d11.context, entry->raster);
    return 1;
 }
 
-unsigned d3d11_state_misses( void )
+unsigned d3d11_pipeline_misses(void)
 {
    return dx11_states_missed;
 }
 
-unsigned d3d11_state_count_made(void)
+unsigned d3d11_pipeline_count(void)
 {
    return dx11_states_made;
 }

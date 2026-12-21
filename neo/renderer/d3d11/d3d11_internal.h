@@ -98,6 +98,18 @@ void d3d11_draws_shutdown(void);
 ID3D11Buffer *d3d11_ring_buffer(void);
 ID3D11Buffer *d3d11_static_buffer(unsigned buffer);
 
+/* Not part of the shared ABI: the engine side has no business knowing that
+ * this backend shares a device context with the frontend, or binding state
+ * itself. */
+int  d3d11_frame_state_lost(void);
+void d3d11_frame_state_bound(void);
+int  d3d11_state_bind(const struct d3d11_draw *draw);
+int  d3d11_has_bc7(void);
+int  d3d11_has_inplace(void);
+
+/* the frame's depth target, for the capability queries */
+d3d11_image_t *d3d11_frame_depth(void);
+
 /* the image table, for the modules that bind and resolve images */
 d3d11_image_t *d3d11_image_get(unsigned id);
 

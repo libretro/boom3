@@ -22,9 +22,55 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 NEO = os.path.join(HERE, "..", "..", "neo")
 
+# Asymmetries that are not drift.  Each is here because the concept exists
+# on one side and genuinely not on the other, and each has to say why: an
+# empty reason is not allowed, so adding an exemption costs an explanation.
+VULKAN_ONLY = {
+    "negotiation":
+        "the Vulkan context negotiation interface; Direct3D and deko3d are "
+        "handed a device and negotiate nothing",
+    "owner_violations":
+        "counts a thread that touched what the other side owned, which is the "
+        "Vulkan backend's two-sided render thread and nothing else's",
+    "upload_spills":
+        "counts render-side uploads the reserved staging could not take, "
+        "which is the same two-sided arrangement",
+}
+
+# A per-backend diagnostic counter, reported at unload.  These are not
+# called by the engine side at all, so they cannot drift it; each still has
+# to say what it counts.
+BACKEND_COUNTERS = {
+    "depth_bounds_dropped":
+        "D3D11 has no depth bounds test outside vendor extensions, so a draw "
+        "that asked for one was drawn without it",
+    "gpu_shadows_dropped":
+        "this backend does not build shadow volumes on the GPU, so a draw "
+        "that asked for one was made from the indexes it already had",
+}
+
 VK = os.path.join(NEO, "renderer", "vk", "vk_backend.h")
 D11 = os.path.join(NEO, "renderer", "d3d11", "d3d11_backend.h")
 D12 = os.path.join(NEO, "renderer", "d3d12", "d3d12_backend.h")
+
+
+def backend_enabled(prefix):
+    """Whether any build switches this backend on.
+
+    While it is off in every build the engine side cannot reach it, so a
+    function it has not grown yet is work outstanding rather than drift, and
+    is reported instead of failing.  The day the Makefile can build it, the
+    same gap is a renderer that will not link, and this fails.
+    """
+    makefile = os.path.join(NEO, "Makefile")
+    try:
+        with open(makefile) as f:
+            text = f.read()
+    except IOError:
+        return True
+    var = "HAVE_%s_RENDERER" % prefix.upper().replace("D3D", "D3D")
+    m = re.search(r"^%s\s*\?=\s*(\S+)" % re.escape(var), text, re.M)
+    return not (m and m.group(1) == "0")
 
 
 def read(path):
@@ -51,6 +97,15 @@ def enum_members(text, name):
         if not part:
             continue
         out.append(re.sub(r"^(VKB|DX11|DX12)_", "", part))
+    return out
+
+
+def functions(text, prefix):
+    """The function names a header declares, with the prefix stripped."""
+    out = set()
+    for m in re.finditer(r"^[A-Za-z_][A-Za-z_0-9 \t*]*?\b%s_([A-Za-z_0-9]+)\s*\(" % re.escape(prefix),
+                         strip_comments(text), re.M):
+        out.add(m.group(1))
     return out
 
 
@@ -102,6 +157,7 @@ def main():
         return 0
 
     failures = []
+    outstanding = {}
     checked = 0
 
     for path, side, prefix in ((D11, "D3D11", "d3d11"), (D12, "D3D12", "d3d12")):
@@ -110,7 +166,8 @@ def main():
             continue
         checked += 1
 
-        for enum in ("program", "format", "filter", "wrap", "cull", "stencil"):
+        for enum in ("program", "format", "filter", "wrap", "cull", "stencil",
+                     "pass", "vertex_layout", "target"):
             compare("enum %s" % enum,
                     enum_members(vk, "vkb_" + enum),
                     enum_members(text, ("dx11_" if side == "D3D11" else "dx12_") + enum),
@@ -122,6 +179,32 @@ def main():
                     struct_fields(text, prefix + "_" + struct),
                     side, failures)
 
+        # The functions themselves.  The engine side calls these by name, so
+        # one the Vulkan backend has and this one does not is a renderer
+        # that cannot be driven; one this backend has alone is a capability
+        # the engine side has no way to ask about.
+        vk_fns = functions(vk, "vkb")
+        other = functions(text, prefix)
+        only_vk = sorted(vk_fns - other - set(VULKAN_ONLY))
+        only_other = sorted(other - vk_fns - set(BACKEND_COUNTERS))
+
+        for name, why in list(VULKAN_ONLY.items()) + list(BACKEND_COUNTERS.items()):
+            if not why.strip():
+                failures.append("exemption %s has no reason given" % name)
+        if only_vk and not backend_enabled(prefix):
+            # still being written, and nothing builds it: say so, do not fail
+            outstanding[side] = only_vk
+            only_vk = []
+        if only_vk or only_other:
+            msg = ["functions: the %s backend does not match the Vulkan one" % side]
+            if only_vk:
+                msg.append("    the engine side calls these and %s has none: %s"
+                           % (side, ", ".join(only_vk)))
+            if only_other:
+                msg.append("    only in %s, so the engine side cannot reach them: %s"
+                           % (side, ", ".join(only_other)))
+            failures.append("\n".join(msg))
+
     if not checked:
         print("no Direct3D backend headers yet")
         return 0
@@ -131,6 +214,15 @@ def main():
         for f in failures:
             print("  " + f)
         return 1
+
+    if outstanding:
+        for side, names in sorted(outstanding.items()):
+            print("%s is not built in any configuration yet and still owes "
+                  "the engine side %d functions:" % (side, len(names)))
+            print("  " + ", ".join(names))
+        print("the rest of the description matches; this fails once the "
+              "backend is switched on in neo/Makefile")
+        return 0
 
     print("the Vulkan and Direct3D backends describe a frame the same way")
     return 0

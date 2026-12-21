@@ -29,6 +29,11 @@ extern "C" {
 
 struct retro_hw_render_interface_d3d11;
 
+/* Declared here so the warm and bind prototypes below name the same type as
+ * the definition further down; a struct first named inside a prototype has
+ * prototype scope and is a different, incomplete type. */
+struct d3d11_draw;
+
 /* --- the device ---------------------------------------------------------- */
 
 /* Up with the frontend's interface (context_reset), down before the
@@ -42,25 +47,24 @@ int  d3d11_ready(void);
 
 /* the device's limits, for the engine's glConfig */
 unsigned    d3d11_max_texture_size(void);
-int         d3d11_has_bc(void);          /* BC1/BC3/BC5 textures */
-int         d3d11_has_bc7(void);
+int         d3d11_has_bc(void);          /* BC1/BC3/BC5, and BC7 */
 int         d3d11_has_anisotropy(void);
 const char *d3d11_device_name(void);
 
-/* Whether the device can read and write the frame image in one pass
- * (rasterizer ordered views, feature level 12.0 and up).  Where it cannot,
- * the display transform's in-place pass takes a copy instead, which is a
- * full-resolution copy a frame; the engine side asks so it can say so. */
-int d3d11_has_inplace(void);
+/* What this backend can do, asked rather than assumed, so the engine side
+ * can take the other path instead of the backend quietly drawing something
+ * else.  The counters below are then assertions: they are meant to read 0,
+ * because the engine side was told and did not ask.
+ *
+ * d3d11_shadows_available: shadow volumes built on the GPU.  This backend
+ * does not build them, so the engine builds them on the CPU as it does
+ * where Vulkan cannot either.
+ * d3d11_depth_read_ready: whether the open target's depth can be sampled
+ * in place, which the soft particles need. */
+int d3d11_shadows_available(void);
+int d3d11_depth_read_ready(void);
 
-/* A draw that asked for the depth bounds test and was drawn without one:
- * D3D11 has no depth bounds outside vendor extensions, so the early-out
- * is lost but no pixel changes.  Reported at unload. */
 unsigned d3d11_depth_bounds_dropped(void);
-
-/* A draw that asked for a shadow volume built on the GPU, which this
- * backend does not build: the draw is made from the indexes it already has.
- * Reported at unload. */
 unsigned d3d11_gpu_shadows_dropped(void);
 
 /* --- images -------------------------------------------------------------- */
@@ -130,12 +134,6 @@ int  d3d11_end_frame(void);
  * frame. */
 int  d3d11_frame_format(enum dx11_format format);
 
-/* Whether the frontend has used the shared device context since the core
- * last let go, in which case nothing the core bound is still bound and all
- * of it has to be set again.  The caller clears it once it has. */
-int  d3d11_frame_state_lost(void);
-void d3d11_frame_state_bound(void);
-
 /* viewport and scissor in window pixels, origin bottom-left as the engine
  * has them; the backend flips */
 void d3d11_viewport(int x, int y, int w, int h);
@@ -144,6 +142,22 @@ void d3d11_scissor(int x, int y, int w, int h);
 void d3d11_depth_range(float near_, float far_);
 /* colour, depth and stencil to the given value */
 void d3d11_clear(int color, int depth, int stencil, const float rgba[4], unsigned stencilValue);
+
+/* The frame's render target, chosen at begin: the frontend's image itself
+ * (zero copies) or the scene image the composite reads. */
+enum dx11_target
+{
+   DX11_TARGET_FRAME = 0,    /* the image handed to the frontend */
+   DX11_TARGET_SCENE         /* the scene image: HDR or supersampled */
+};
+
+/* The pass a draw runs in, for warming its state. */
+enum dx11_pass
+{
+   DX11_PASS_SCENE = 0,  /* the scene or frame image, depth attached */
+   DX11_PASS_POST,       /* a colour-only post pass (d3d11_post_begin) */
+   DX11_PASS_INPLACE     /* the frame image read and written in place */
+};
 
 /* --- the state a draw binds ---------------------------------------------- *
  *
@@ -172,19 +186,18 @@ enum dx11_stencil
    DX11_STENCIL_COUNT
 };
 
-/* Built ahead of any draw: at init for the passes whose state is fixed, as
- * a material is parsed for its stages.  Idempotent. */
-void d3d11_state_warm(unsigned stateBits, unsigned char cull, unsigned char stencil,
-      unsigned char lineMode, unsigned char mirror, unsigned char transmit,
-      unsigned stencilMask, const float depthBias[2]);
-/* Binds the state a draw asks for.  A key that was not warmed is still
- * served, so the draw renders, and counted. */
-int  d3d11_state_bind(unsigned stateBits, unsigned char cull, unsigned char stencil,
-      unsigned char lineMode, unsigned char mirror, unsigned char transmit,
-      unsigned stencilMask, const float depthBias[2], unsigned stencilRef);
-/* meant to read 0: state created on the draw path */
-unsigned d3d11_state_misses(void);
-unsigned d3d11_state_count_made(void);
+/* Builds the state a draw would bind, ahead of the draw: the draw filled as
+ * for d3d11_draw, on a colour target of the given format, in the given
+ * pass.  Nothing is drawn.  The key is derived from the draw in one place,
+ * so a warm and the draw it was warmed for cannot disagree - which is why
+ * this takes the draw and not its parts, as vkb_warm does.
+ *
+ * Every state a frame binds is meant to have been warmed at init or as its
+ * material loaded; d3d11_pipeline_misses counts the ones that were not, and
+ * is meant to read 0. */
+void d3d11_warm(const struct d3d11_draw *draw, enum dx11_format format, enum dx11_pass pass);
+unsigned d3d11_pipeline_misses(void);
+unsigned d3d11_pipeline_count(void);
 
 /* --- programs and draws -------------------------------------------------- */
 

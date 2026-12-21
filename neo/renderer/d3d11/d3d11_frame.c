@@ -200,6 +200,18 @@ void d3d11_frame_state_bound(void)
 
 /*
 ================
+d3d11_frame_depth
+
+The frame's depth target, which the capability queries ask about.
+================
+*/
+d3d11_image_t *d3d11_frame_depth(void)
+{
+   return d3d11_image_get(dx11_frames.depth);
+}
+
+/*
+================
 d3d11_frame_format
 
 The frame image's format.  The frontend reads it as it is, so a PQ frame is

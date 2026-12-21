@@ -295,3 +295,30 @@ unsigned d3d11_gpu_shadows_dropped(void)
 {
    return d3d11.gpuShadowsDropped;
 }
+
+/*
+================
+d3d11_shadows_available
+d3d11_depth_read_ready
+
+What this backend can do, asked rather than assumed.  The engine side takes
+the other path where the answer is no, which is why the dropped counters
+above are assertions and not a fallback: they are meant to read 0.
+================
+*/
+int d3d11_shadows_available(void)
+{
+   /* shadow volumes built on the GPU: not built by this backend, so the
+    * engine builds them on the CPU, as it does where Vulkan cannot either */
+   return 0;
+}
+
+int d3d11_depth_read_ready(void)
+{
+   /* The open target's depth is sampled through its read-only view, which
+    * d3d11_image_create_target makes beside the writable one.  Where the
+    * device would not make it there is nothing to sample. */
+   d3d11_image_t *depth = d3d11_frame_depth();
+
+   return (depth && depth->dsvRead) ? 1 : 0;
+}

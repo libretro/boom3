@@ -301,9 +301,7 @@ void d3d11_draw(const d3d11_draw_t *draw)
    if (draw->shadowVolume)
       d3d11.gpuShadowsDropped++;
 
-   if (!d3d11_state_bind(draw->stateBits, draw->cull, draw->stencil, draw->lineMode,
-         draw->mirror, draw->transmit, draw->stencilMask, draw->depthBias,
-         draw->stencilRef))
+   if (!d3d11_state_bind(draw))
       return;
 
    program = &dx11_draw_state.programs[draw->program];
