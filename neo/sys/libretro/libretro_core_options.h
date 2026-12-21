@@ -56,11 +56,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "doom_renderer",
       "Renderer (Restart Required)",
       NULL,
+#if defined(BOOM3_DEKO3D_RENDERER)
+      "Which renderer draws the game. 'Auto' takes the most capable one the build and the frontend offer, which on this console is 'deko3d' wherever the frontend serves it. 'deko3d' draws on the console's own API, straight into the image the frontend presents, with no GL translation layer in between. 'OpenGL ES 3.1' packs static geometry into a few shared buffers drawn with base-vertex draws, streams each frame's data through one persistently mapped ring and hands each light interaction its parameters in a uniform buffer: less driver work per draw, the same picture. It needs an OpenGL ES 3.1 context and falls back to 'OpenGL ES 3.0' where the device or frontend cannot provide one.",
+#else
       "Which renderer draws the game. 'Auto' takes the most capable one the build and the frontend offer. 'OpenGL ES 3.1' packs static geometry into a few shared buffers drawn with base-vertex draws, streams each frame's data through one persistently mapped ring and hands each light interaction its parameters in a uniform buffer: less driver work per draw, the same picture. It needs an OpenGL ES 3.1 context and falls back to 'OpenGL ES 3.0' where the device or frontend cannot provide one.",
+#endif
       NULL,
       NULL,
       {
          { "auto", "Auto" },
+#if defined(BOOM3_DEKO3D_RENDERER)
+         /* the Switch and Switch 2 targets build the deko3d renderer and
+          * are the only builds that offer it */
+         { "deko3d", "deko3d" },
+#endif
          { "es3",  "OpenGL ES 3.0" },
          { "es31", "OpenGL ES 3.1" },
          { NULL, NULL },
@@ -72,7 +81,11 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "doom_renderer",
       "Renderer (Restart Required)",
       NULL,
-      "Which renderer draws the game, and the context it asks for. 'Auto' follows the frontend's video driver: Vulkan on a Vulkan driver, 'ES3.1' on a core-profile OpenGL driver (glcore), 'ARB2' on a compatibility one (gl). 'ARB2' is the classic desktop path on a compatibility context. 'ES2', 'ES3' and 'ES3.1' are the GLSL renderers of the mobile builds on the desktop context matching their GLES version: OpenGL 2.1, OpenGL 3.3 Core and OpenGL 4.3 Core. 'ES3.1' packs static geometry into shared buffers drawn with base-vertex draws, streams each frame's data through one persistently mapped ring and gives each light interaction its parameters in a uniform buffer. It falls back to 'ES3' where the context lacks what it needs. 'Vulkan' draws straight into the frontend's image on a Vulkan device.",
+      "Which renderer draws the game, and the context it asks for. 'Auto' follows the frontend's video driver: Vulkan on a Vulkan driver, 'ES3.1' on a core-profile OpenGL driver (glcore), 'ARB2' on a compatibility one (gl). 'ARB2' is the classic desktop path on a compatibility context. 'ES2', 'ES3' and 'ES3.1' are the GLSL renderers of the mobile builds on the desktop context matching their GLES version: OpenGL 2.1, OpenGL 3.3 Core and OpenGL 4.3 Core. 'ES3.1' packs static geometry into shared buffers drawn with base-vertex draws, streams each frame's data through one persistently mapped ring and gives each light interaction its parameters in a uniform buffer. It falls back to 'ES3' where the context lacks what it needs. 'Vulkan' draws straight into the frontend's image on a Vulkan device."
+#if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER)
+      " The Direct3D renderers draw on the device the frontend's D3D driver already holds, with shader bytecode compiled ahead of the build rather than at a draw: 'Direct3D 11' on a feature level 11 device, 'Direct3D 12' with its pipeline states built when the backend comes up and when a material is parsed, never at a draw."
+#endif
+      ,
       NULL,
       NULL,
       {
@@ -83,6 +96,12 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          { "es31", "ES3.1 (OpenGL 4.3 Core)" },
 #if defined(BOOM3_VULKAN_RENDERER)
          { "vulkan", "Vulkan" },
+#endif
+#if defined(BOOM3_D3D11_RENDERER)
+         { "d3d11", "Direct3D 11" },
+#endif
+#if defined(BOOM3_D3D12_RENDERER)
+         { "d3d12", "Direct3D 12" },
 #endif
          { NULL, NULL },
       },

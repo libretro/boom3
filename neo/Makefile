@@ -10,6 +10,18 @@ HAVE_VR        ?= 0
 HAVE_GLSL_RENDERERS ?= 1
 # the Vulkan renderer, on desktop builds; the frontend serves it a Vulkan context
 HAVE_VULKAN_RENDERER ?= 1
+# The Direct3D renderers; the frontend serves them a device through
+# libretro_d3d11.h / libretro_d3d12.h, so they can only exist on Windows
+# targets, which the D3_OSTYPE test further down enforces.  Off until the
+# backend each one dispatches to is in the tree.
+HAVE_D3D11_RENDERER ?= 0
+HAVE_D3D12_RENDERER ?= 0
+# The deko3d renderer: Nintendo Switch and Switch 2 only, where deko3d is the
+# native API.  It is never defaulted on here - the libnx and libounce targets
+# turn it on themselves further down, so no other build offers it - and it
+# too waits for its backend.
+HAVE_DEKO3D_RENDERER ?= 0
+BOOM3_DEKO3D_READY   ?= 0
 
 ifneq ($(SANITIZER),)
    CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)
@@ -360,6 +372,28 @@ endif
 ifneq ($(HAVE_GLSL_RENDERERS),1)
    HAVE_VULKAN_RENDERER := 0
 endif
+
+# The Direct3D renderers need the Windows headers and a frontend that serves
+# a D3D device, so they go only where D3_OSTYPE says windows.  override,
+# because a variable set on the command line beats a plain assignment and
+# there is nothing to build from on another platform.
+ifneq ($(D3_OSTYPE), windows)
+   override HAVE_D3D11_RENDERER := 0
+   override HAVE_D3D12_RENDERER := 0
+endif
+
+# deko3d is the Switch's own API: the renderer is offered on the libnx and
+# libounce targets and on no other, which is also what keeps it out of the
+# renderer option everywhere else.
+override HAVE_DEKO3D_RENDERER := 0
+ifeq ($(BOOM3_DEKO3D_READY),1)
+ifeq ($(platform), libnx)
+   override HAVE_DEKO3D_RENDERER := 1
+endif
+ifeq ($(platform), libounce)
+   override HAVE_DEKO3D_RENDERER := 1
+endif
+endif
 ifneq ($(GLES),1)
 ifeq ($(HAVE_GLSL_RENDERERS),1)
    CFLAGS += -DHAVE_GLSL_RENDERERS
@@ -393,6 +427,24 @@ ifeq ($(HAVE_VULKAN_RENDERER),1)
    # the vendored Vulkan headers: no SDK on the build machine
    CFLAGS += -DHAVE_VULKAN_RENDERER -I$(CORE_DIR)/renderer/vk/include
    CXXFLAGS += -DHAVE_VULKAN_RENDERER -I$(CORE_DIR)/renderer/vk/include
+endif
+
+ifeq ($(HAVE_D3D11_RENDERER),1)
+   # mingw-w64 and the Windows SDK both carry d3d11.h and dxgi1_*.h, so
+   # unlike Vulkan there is nothing to vendor but the shader bytecode
+   CFLAGS   += -DHAVE_D3D11_RENDERER -DHAVE_D3D11
+   CXXFLAGS += -DHAVE_D3D11_RENDERER -DHAVE_D3D11
+endif
+ifeq ($(HAVE_D3D12_RENDERER),1)
+   CFLAGS   += -DHAVE_D3D12_RENDERER -DHAVE_D3D12
+   CXXFLAGS += -DHAVE_D3D12_RENDERER -DHAVE_D3D12
+endif
+ifeq ($(HAVE_DEKO3D_RENDERER),1)
+   # deko3d comes from devkitPro, whose include path the switch rules above
+   # have already put in CFLAGS
+   CFLAGS   += -DHAVE_DEKO3D_RENDERER
+   CXXFLAGS += -DHAVE_DEKO3D_RENDERER
+   LIBS     += -ldeko3d
 endif
 
 LDFLAGS += $(LIBM)

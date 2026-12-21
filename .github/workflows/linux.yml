@@ -46,6 +46,9 @@ jobs:
     - name: Directory listing cache tests
       run: |
         make -C tools/dir_cache check
+    - name: Renderers offered per target
+      run: |
+        sh tools/renderer_gate/check.sh
     - name: Stage artifact
       run: |
         export PKGDIR="boom3_libretro-linux-${{ matrix.arch }}-$(git rev-parse --short HEAD)"

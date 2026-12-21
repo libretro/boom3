@@ -815,6 +815,15 @@ int		backEndStartTime, backEndFinishTime;
 #ifdef BOOM3_VULKAN_RENDERER
 void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds );
 #endif
+#ifdef BOOM3_D3D11_RENDERER
+void RB_D3D11_ExecuteBackEndCommands( const emptyCommand_t *cmds );
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+void RB_D3D12_ExecuteBackEndCommands( const emptyCommand_t *cmds );
+#endif
+#ifdef BOOM3_DEKO3D_RENDERER
+void RB_DK3D_ExecuteBackEndCommands( const emptyCommand_t *cmds );
+#endif
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	int	c_draw3d = 0, c_draw2d = 0, c_setBuffers = 0, c_swapBuffers = 0, c_copyRenders = 0;
 
@@ -824,9 +833,29 @@ void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 
 	RB_MarkAlphaUnread( cmds );
 
+	// A renderer with an API of its own takes the whole command stream: the
+	// GL path below it calls no GL for it, and the present is the backend's.
 #ifdef BOOM3_VULKAN_RENDERER
 	if ( R_VulkanRenderer() ) {
 		RB_VK_ExecuteBackEndCommands( cmds );
+		return;
+	}
+#endif
+#ifdef BOOM3_D3D11_RENDERER
+	if ( R_D3D11Renderer() ) {
+		RB_D3D11_ExecuteBackEndCommands( cmds );
+		return;
+	}
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+	if ( R_D3D12Renderer() ) {
+		RB_D3D12_ExecuteBackEndCommands( cmds );
+		return;
+	}
+#endif
+#ifdef BOOM3_DEKO3D_RENDERER
+	if ( R_Deko3DRenderer() ) {
+		RB_DK3D_ExecuteBackEndCommands( cmds );
 		return;
 	}
 #endif

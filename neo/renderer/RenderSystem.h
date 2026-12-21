@@ -66,6 +66,30 @@ as well, run on the desktop GL contexts that match their GLES versions.
 #if defined(BOOM3_GLSL_ES2_RENDERER) || defined(BOOM3_GLSL_ES3_RENDERER)
 #define BOOM3_GLSL_RENDERERS
 #endif
+/*
+The Direct3D renderers are Windows-only and the deko3d one is the Switch's,
+so the Makefile decides both: it defines HAVE_D3D11_RENDERER and
+HAVE_D3D12_RENDERER on a Windows target and HAVE_DEKO3D_RENDERER on the libnx
+and libounce targets, and on no other.  Nothing here widens that.
+*/
+#if defined(HAVE_D3D11_RENDERER)
+#define BOOM3_D3D11_RENDERER
+#endif
+#if defined(HAVE_D3D12_RENDERER)
+#define BOOM3_D3D12_RENDERER
+#endif
+#if defined(HAVE_DEKO3D_RENDERER)
+#define BOOM3_DEKO3D_RENDERER
+#endif
+/*
+The renderers that draw through an API of their own rather than through GL.
+They share the GLSL renderers' engine side - the renderer option, the GL
+no-op entry points - and call no GL themselves.
+*/
+#if defined(BOOM3_VULKAN_RENDERER) || defined(BOOM3_D3D11_RENDERER) || \
+    defined(BOOM3_D3D12_RENDERER) || defined(BOOM3_DEKO3D_RENDERER)
+#define BOOM3_NATIVE_RENDERERS
+#endif
 
 // whether the renderer running is a GLSL one
 #if !defined(BOOM3_ARB2_RENDERER)
@@ -76,13 +100,17 @@ as well, run on the desktop GL contexts that match their GLES versions.
 #define R_GLSLRenderer()	false
 #endif
 
-// the renderer a context runs: the ARB2 path, one of the GLSL ones, or Vulkan
+// the renderer a context runs: the ARB2 path, one of the GLSL ones, or one
+// of the native-API ones
 typedef enum {
 	R_RENDERER_ARB2,
 	R_RENDERER_ES2,
 	R_RENDERER_ES3,
 	R_RENDERER_ES31,	// ES 3.1 on GLES, GL 4.3 on the desktop
-	R_RENDERER_VULKAN
+	R_RENDERER_VULKAN,
+	R_RENDERER_D3D11,
+	R_RENDERER_D3D12,
+	R_RENDERER_DEKO3D
 } rendererKind_t;
 
 // whether the renderer running is the Vulkan one; it counts as a GLSL one
@@ -91,6 +119,32 @@ typedef enum {
 #define R_VulkanRenderer()	( glConfig.renderer == R_RENDERER_VULKAN )
 #else
 #define R_VulkanRenderer()	false
+#endif
+
+#if defined(BOOM3_D3D11_RENDERER)
+#define R_D3D11Renderer()	( glConfig.renderer == R_RENDERER_D3D11 )
+#else
+#define R_D3D11Renderer()	false
+#endif
+
+#if defined(BOOM3_D3D12_RENDERER)
+#define R_D3D12Renderer()	( glConfig.renderer == R_RENDERER_D3D12 )
+#else
+#define R_D3D12Renderer()	false
+#endif
+
+#if defined(BOOM3_DEKO3D_RENDERER)
+#define R_Deko3DRenderer()	( glConfig.renderer == R_RENDERER_DEKO3D )
+#else
+#define R_Deko3DRenderer()	false
+#endif
+
+// whether the renderer running draws through an API of its own rather than
+// GL.  Code that would otherwise call GL asks this before it does.
+#if defined(BOOM3_NATIVE_RENDERERS)
+#define R_NativeRenderer()	( R_VulkanRenderer() || R_D3D11Renderer() || R_D3D12Renderer() || R_Deko3DRenderer() )
+#else
+#define R_NativeRenderer()	false
 #endif
 
 typedef struct glconfig_s {

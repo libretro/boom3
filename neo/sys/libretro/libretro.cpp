@@ -72,8 +72,25 @@ extern "C" {
 #include "renderer/vk/vk_backend.h"
 #include "renderer/vk/vk_hdr_block.h"
 #endif
+#ifdef BOOM3_D3D11_RENDERER
+#include "../libretro-common/include/libretro_d3d11.h"
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+#include "../libretro-common/include/libretro_d3d12.h"
+#endif
+#ifdef BOOM3_DEKO3D_RENDERER
+#include "../libretro-common/include/libretro_deko3d.h"
+#endif
 static bool lr_vulkan( void );
+static bool lr_d3d11( void );
+static bool lr_d3d12( void );
+static bool lr_deko3d( void );
+static bool lr_native( void );
 #define LR_VULKAN() lr_vulkan()
+#define LR_D3D11()  lr_d3d11()
+#define LR_D3D12()  lr_d3d12()
+#define LR_DEKO3D() lr_deko3d()
+#define LR_NATIVE() lr_native()
 
 /* the frontend's HDR state, queried on retro_run's thread (hdr_fe_query) */
 typedef struct hdr_frontend {
@@ -1167,6 +1184,37 @@ static bool lr_vulkan( void ) {
 #endif
 }
 
+static bool lr_d3d11( void ) {
+#ifdef BOOM3_D3D11_RENDERER
+	return libretro_renderer == R_RENDERER_D3D11;
+#else
+	return false;
+#endif
+}
+
+static bool lr_d3d12( void ) {
+#ifdef BOOM3_D3D12_RENDERER
+	return libretro_renderer == R_RENDERER_D3D12;
+#else
+	return false;
+#endif
+}
+
+static bool lr_deko3d( void ) {
+#ifdef BOOM3_DEKO3D_RENDERER
+	return libretro_renderer == R_RENDERER_DEKO3D;
+#else
+	return false;
+#endif
+}
+
+/* Any renderer that draws through an API of its own: there is no GL
+ * context, glsm is not set up, and the present passes are the backend's.
+ * Everything that asked LR_VULKAN() because it meant "not GL" asks this. */
+static bool lr_native( void ) {
+	return lr_vulkan() || lr_d3d11() || lr_d3d12() || lr_deko3d();
+}
+
 /* The display transform's lookup tables are GL textures, or the Vulkan
  * backend's images under the same ids. */
 static void hdr_tex_delete( GLuint *tex ) {
@@ -1189,6 +1237,18 @@ static retro_hw_context_type get_hw_context_type(void)
 #ifdef BOOM3_VULKAN_RENDERER
    if (LR_VULKAN())
       return RETRO_HW_CONTEXT_VULKAN;
+#endif
+#ifdef BOOM3_D3D11_RENDERER
+   if (LR_D3D11())
+      return RETRO_HW_CONTEXT_D3D11;
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+   if (LR_D3D12())
+      return RETRO_HW_CONTEXT_D3D12;
+#endif
+#ifdef BOOM3_DEKO3D_RENDERER
+   if (LR_DEKO3D())
+      return RETRO_HW_CONTEXT_DEKO3D;
 #endif
 #ifdef HAVE_OPENGLES
 #if defined(HAVE_OPENGLES_3_2)
@@ -4016,6 +4076,17 @@ static bool context_framebuffer_lock(void *data)
  * compatibility driver ARB2, the renderer written for it. */
 static rendererKind_t renderer_auto(void)
 {
+#if defined(BOOM3_DEKO3D_RENDERER)
+   /* On the Switch targets deko3d is the native API and the GLES context
+    * is an translation layer over it, so auto takes deko3d where the
+    * frontend offers it and the GLES renderer where it does not. */
+   {
+      unsigned preferred = RETRO_HW_CONTEXT_NONE;
+      environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred);
+      if (preferred == RETRO_HW_CONTEXT_DEKO3D)
+         return R_RENDERER_DEKO3D;
+   }
+#endif
 #if defined(HAVE_OPENGLES3)
 #if defined(HAVE_OPENGLES_3_1) || defined(HAVE_OPENGLES_3_2)
    return R_RENDERER_ES31;
@@ -4036,6 +4107,14 @@ static rendererKind_t renderer_auto(void)
       case RETRO_HW_CONTEXT_VULKAN:
          return R_RENDERER_VULKAN;
 #endif
+#ifdef BOOM3_D3D11_RENDERER
+      case RETRO_HW_CONTEXT_D3D11:
+         return R_RENDERER_D3D11;
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+      case RETRO_HW_CONTEXT_D3D12:
+         return R_RENDERER_D3D12;
+#endif
 #ifdef BOOM3_GLSL_RENDERERS
       case RETRO_HW_CONTEXT_OPENGL_CORE:
          return R_RENDERER_ES31;
@@ -4053,6 +4132,12 @@ static rendererKind_t renderer_option(void)
    var.value = NULL;
    if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
       return renderer_auto();
+#ifdef BOOM3_DEKO3D_RENDERER
+   /* only the Switch targets build this, which is the only place the
+    * option offers it */
+   if (!strcmp(var.value, "deko3d"))
+      return R_RENDERER_DEKO3D;
+#endif
 #if defined(HAVE_OPENGLES3)
    if (!strcmp(var.value, "es31"))
       return R_RENDERER_ES31;
@@ -4072,6 +4157,14 @@ static rendererKind_t renderer_option(void)
 #ifdef BOOM3_VULKAN_RENDERER
    if (!strcmp(var.value, "vulkan"))
       return R_RENDERER_VULKAN;
+#endif
+#ifdef BOOM3_D3D11_RENDERER
+   if (!strcmp(var.value, "d3d11"))
+      return R_RENDERER_D3D11;
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+   if (!strcmp(var.value, "d3d12"))
+      return R_RENDERER_D3D12;
 #endif
 #else
    return R_RENDERER_ARB2;

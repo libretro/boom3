@@ -35,3 +35,4 @@ tools/dir_cache/dentry_test
 tools/dir_cache/split_test
 tools/dir_cache/regular_file_test
 tools/dir_cache/*.inc
+tools/renderer_gate/*.exe
