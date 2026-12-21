@@ -21,6 +21,11 @@
  * n bytes from files over them.  Alpha is the frontend's to ignore and is
  * left out of the hash.
  *
+ * The interface's rules on the context lock are checked as the core runs:
+ * set_texture only with the lock held, wait_sync_index only without it,
+ * and the lock never held across video_refresh or a return from
+ * retro_run.  The host exits 3 when one is broken, naming the first.
+ *
  * Nothing compiles on the draw path: the core reports at unload how many
  * state objects it made at a draw rather than ahead of it, and the host
  * exits 3 unless that is 0.
@@ -65,6 +70,16 @@ static D3D11_TEXTURE2D_DESC staging_desc;
 static CRITICAL_SECTION context_lock;
 static DWORD context_core_thread;   /* the thread that last released it */
 static int context_used_by_host;
+static int context_depth;           /* how many times the core holds it */
+/* the interface's rules on when the lock may be held, broken */
+static long contract_violations;
+static const char *contract_first;
+
+static void contract(const char *what)
+{
+   if (!contract_violations++)
+      contract_first = what;
+}
 
 static ID3D11Texture2D *frame_texture;
 static unsigned sync_index;
@@ -141,12 +156,19 @@ static bool iface_lock_context(void *handle)
     * anyway: a real frontend would have drawn its whole frame */
    used = context_used_by_host != 0;
    context_used_by_host = 0;
+   context_depth++;
    return used;
 }
 
 static void iface_unlock_context(void *handle)
 {
    (void)handle;
+   if (context_depth <= 0)
+   {
+      contract("unlock_context without the lock");
+      return;
+   }
+   context_depth--;
    context_core_thread = GetCurrentThreadId();
    LeaveCriticalSection(&context_lock);
 }
@@ -154,12 +176,19 @@ static void iface_unlock_context(void *handle)
 static void iface_set_texture(void *handle, ID3D11Texture2D *texture)
 {
    (void)handle;
+   if (context_depth <= 0)
+      contract("set_texture without the lock");
    frame_texture = texture;
 }
 
 static unsigned iface_get_sync_index(void *handle) { (void)handle; return sync_index; }
 static unsigned iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << SYNC_COUNT) - 1; }
-static void iface_wait_sync_index(void *handle) { (void)handle; }
+static void iface_wait_sync_index(void *handle)
+{
+   (void)handle;
+   if (context_depth > 0)
+      contract("wait_sync_index with the lock held");
+}
 
 static int make_device(void)
 {
@@ -341,6 +370,8 @@ static void RETRO_CALLCONV video_refresh(const void *data, unsigned w, unsigned 
 {
    char hash[17];
    (void)pitch;
+   if (context_depth > 0)
+      contract("video_refresh with the lock held");
    if (data != RETRO_HW_FRAME_BUFFER_VALID)
       return;
    presented++;
@@ -600,7 +631,11 @@ int main(int argc, char **argv)
       hw.context_reset();
 
    for (frame_index = 0; frame_index < frames; frame_index++)
+   {
       r_run();
+      if (context_depth > 0)
+         contract("the lock held across a return from retro_run");
+   }
 
    if (ppm_path && presented && !shots)
       write_ppm(ppm_path, frame_w, frame_h);
@@ -609,6 +644,12 @@ int main(int argc, char **argv)
       hw.context_destroy();
    r_unload();
    r_deinit();
+   if (contract_violations)
+   {
+      fprintf(stderr, "d3d11_host: the render interface's locking rules broken %ld times, first: %s\n",
+            contract_violations, contract_first);
+      return 3;
+   }
    if (draw_path_pipelines < 0)
    {
       fprintf(stderr, "d3d11_host: the core did not report its draw path state objects\n");

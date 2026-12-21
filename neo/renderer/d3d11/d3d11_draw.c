@@ -51,6 +51,7 @@ typedef struct dx11_draw_state
    unsigned char         boundProgram;
    unsigned              boundVertexBuffer;
    unsigned              boundStride;
+   unsigned              boundInput;    /* the image at the input attachment's register */
    unsigned              boundIndexBuffer;
    unsigned char         boundIndexShort;
    unsigned              boundImage[DX11_MAX_IMAGES];
@@ -60,6 +61,9 @@ typedef struct dx11_draw_state
 
 /* no buffer number: 0 is the frame ring, so "nothing bound" needs its own */
 #define DX11_NO_BUFFER 0xffffffffu
+
+/* where the cross-compiled shaders read the input attachment (binding 8) */
+#define DX11_INPUT_REGISTER 8
 
 static dx11_draw_state_t dx11_draw_state;
 
@@ -348,6 +352,22 @@ void d3d11_draw(const vkb_draw_t *draw)
 
    dx11_bind_images(draw);
 
+   /* The in-place pass's own target, which Vulkan reads as an input
+    * attachment at binding 8: here the copy the target module made, as a
+    * texture the shader loads from at t8. */
+   {
+      unsigned input = d3d11_inplace_source();
+
+      if (input != dx11_draw_state.boundInput || !dx11_draw_state.haveBound)
+      {
+         d3d11_image_t *im = d3d11_image_get(input);
+         ID3D11ShaderResourceView *srv = im ? im->srv : NULL;
+
+         ID3D11DeviceContext_PSSetShaderResources(d3d11.context, DX11_INPUT_REGISTER, 1, &srv);
+         dx11_draw_state.boundInput = input;
+      }
+   }
+
    ID3D11DeviceContext_IASetPrimitiveTopology(d3d11.context,
          draw->lineMode ? D3D11_PRIMITIVE_TOPOLOGY_LINELIST
                         : D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -414,6 +434,79 @@ void d3d11_draw(const vkb_draw_t *draw)
 
       ID3D11DeviceContext_DrawIndexed(d3d11.context, draw->indexCount,
             draw->indexOffset / (draw->shortIndexes ? 2u : 4u), baseVertex);
+   }
+}
+
+/*
+================
+d3d11_clear
+
+The engine's clears are scissored, as GL's are and as the Vulkan backend's
+vkCmdClearAttachments is: the view's depth and stencil within a subview's
+rectangle, the stencil within each light's.  D3D11's own clears take the
+whole view, so they serve only when the scissor is the whole target.
+Inside a smaller one the colour goes through ClearView, which takes a
+rectangle, and the depth and stencil are drawn: one triangle over the
+scissor, writing no colour, with the viewport's depth pinned at the far
+plane and the stencil replaced by the reference.
+================
+*/
+void d3d11_clear(int color, int depth, int stencil, const float rgba[4], unsigned stencilValue)
+{
+   static const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+   ID3D11RenderTargetView *rtv = NULL;
+   ID3D11DepthStencilView *dsv = NULL;
+   D3D11_RECT rect;
+   unsigned width = 0;
+   int whole;
+
+   if (!d3d11.ready)
+      return;
+
+   d3d11_target_open(&rtv, &dsv, &width, depth || stencil);
+   whole = d3d11_frame_scissor(&rect, width);
+
+   if (color && rtv)
+   {
+      if (whole)
+         ID3D11DeviceContext_ClearRenderTargetView(d3d11.context, rtv, rgba ? rgba : black);
+      else if (dx11_draw_state.context1)
+         ID3D11DeviceContext1_ClearView(dx11_draw_state.context1, (ID3D11View *)rtv,
+               rgba ? rgba : black, &rect, 1);
+   }
+
+   if (!(depth || stencil) || !dsv)
+      return;
+
+   if (whole)
+   {
+      ID3D11DeviceContext_ClearDepthStencilView(d3d11.context, dsv,
+            (depth ? D3D11_CLEAR_DEPTH : 0) | (stencil ? D3D11_CLEAR_STENCIL : 0),
+            1.0f, (UINT8)stencilValue);
+      return;
+   }
+
+   {
+      const dx11_program_obj_t *program = &dx11_draw_state.programs[VKB_PROGRAM_BLIT];
+      ID3D11Buffer *none = NULL;
+      UINT stride = 0, offset = 0;
+
+      if (!program->vs || !program->ps)
+         return;
+
+      d3d11_clear_state_bind(depth, stencil, stencilValue);
+      d3d11_frame_depth_pin(1);
+      ID3D11DeviceContext_VSSetShader(d3d11.context, program->vs, NULL, 0);
+      ID3D11DeviceContext_PSSetShader(d3d11.context, program->ps, NULL, 0);
+      ID3D11DeviceContext_IASetInputLayout(d3d11.context, NULL);
+      ID3D11DeviceContext_IASetVertexBuffers(d3d11.context, 0, 1, &none, &stride, &offset);
+      ID3D11DeviceContext_IASetPrimitiveTopology(d3d11.context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+      ID3D11DeviceContext_Draw(d3d11.context, 3, 0);
+      d3d11_frame_depth_pin(0);
+
+      /* the next draw's program and geometry are not what is bound */
+      dx11_draw_state.boundProgram      = 0xff;
+      dx11_draw_state.boundVertexBuffer = DX11_NO_BUFFER;
    }
 }
 

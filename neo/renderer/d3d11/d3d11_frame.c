@@ -51,6 +51,7 @@ typedef struct dx11_frames
    unsigned            width;
    unsigned            height;
    DXGI_FORMAT         format;
+   unsigned char       engineFormat;  /* the same, as enum vkb_format */
    /* What the engine last asked for.  D3D11 carries the depth range in the
     * viewport, so setting a viewport would otherwise throw away the
     * weapon's range the way GL never does; and the scissor has to be
@@ -69,6 +70,7 @@ static dx11_frames_t dx11_frames;
 static void dx11_viewport_issue(void);
 static void dx11_scissor_issue(void);
 static void dx11_frame_release_to_frontend(void);
+static void dx11_frame_lock(void);
 static void dx11_frame_unlock(void);
 
 /*
@@ -109,10 +111,15 @@ static void dx11_frame_release_to_frontend(void)
 {
    if (!d3d11.iface)
       return;
-   if (dx11_frames.locked)
-      dx11_frame_unlock();
+   /* set_texture is called with the lock held, withdrawing included;
+    * wait_sync_index without it, because the frontend's own thread needs
+    * the lock to finish with what it has */
+   if (!dx11_frames.locked)
+      dx11_frame_lock();
    if (d3d11.iface->set_texture)
       d3d11.iface->set_texture(d3d11.iface->handle, NULL);
+   dx11_frame_unlock();
+   dx11_frames.lockDepth = 0;
    if (d3d11.iface->wait_sync_index)
       d3d11.iface->wait_sync_index(d3d11.iface->handle);
 }
@@ -362,10 +369,23 @@ int d3d11_frame_format(enum vkb_format format)
    if (dxgi == DXGI_FORMAT_UNKNOWN)
       return 0;
    if (dxgi == dx11_frames.format)
+   {
+      dx11_frames.engineFormat = (unsigned char)format;
       return 1;
+   }
    if (dx11_frames.open)
       return 0;
-   return dx11_frame_images_make(dx11_frames.width, dx11_frames.height, dxgi);
+   if (!dx11_frame_images_make(dx11_frames.width, dx11_frames.height, dxgi))
+      return 0;
+   dx11_frames.engineFormat = (unsigned char)format;
+   return 1;
+}
+
+/* the frame image's format as the engine names it, for an image that has
+ * to match it: the in-place pass's copy */
+enum vkb_format d3d11_frame_engine_format(void)
+{
+   return (enum vkb_format)dx11_frames.engineFormat;
 }
 
 /*
@@ -433,6 +453,9 @@ int d3d11_end_frame(void)
 {
    if (!dx11_frames.open)
       return 0;
+
+   /* a scene nothing has composited yet goes onto the frame image now */
+   d3d11_target_end_frame();
 
    if (d3d11.iface->set_texture)
       d3d11.iface->set_texture(d3d11.iface->handle,
@@ -522,36 +545,41 @@ void d3d11_depth_range(float near_, float far_)
 
 /*
 ================
-d3d11_clear
+d3d11_frame_scissor
+d3d11_frame_depth_pin
 
-Scissored, as the engine's clears are: D3D11's ClearRenderTargetView
-ignores the scissor, so a scissored clear is drawn instead by the draw
-module; this one is the whole-target case.
+For the clears.  The scissor as D3D11 has it, and whether it covers the
+whole of the open target; and the viewport's depth range pinned to the far
+plane and put back, which is how a drawn clear writes a depth of one
+whatever the triangle's own depth.
 ================
 */
-void d3d11_clear(int color, int depth, int stencil, const float rgba[4], unsigned stencilValue)
+int d3d11_frame_scissor(D3D11_RECT *rect, unsigned targetWidth)
 {
-   UINT flags = 0;
+   rect->left   = dx11_frames.scissorRect[0];
+   rect->right  = dx11_frames.scissorRect[0] + dx11_frames.scissorRect[2];
+   rect->top    = (int)dx11_frames.targetHeight
+         - (dx11_frames.scissorRect[1] + dx11_frames.scissorRect[3]);
+   rect->bottom = (int)dx11_frames.targetHeight - dx11_frames.scissorRect[1];
+   return rect->left <= 0 && rect->top <= 0
+         && rect->right >= (int)targetWidth && rect->bottom >= (int)dx11_frames.targetHeight;
+}
 
-   if (color && dx11_frames.open)
+void d3d11_frame_depth_pin(int pinned)
+{
+   if (pinned)
    {
-      static const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-      ID3D11DeviceContext_ClearRenderTargetView(d3d11.context,
-            dx11_frames.images[dx11_frames.index].rtv, rgba ? rgba : black);
-   }
+      D3D11_VIEWPORT vp;
 
-   if (depth)
-      flags |= D3D11_CLEAR_DEPTH;
-   if (stencil)
-      flags |= D3D11_CLEAR_STENCIL;
-
-   if (flags)
-   {
-      d3d11_image_t *dt = d3d11_image_get(dx11_frames.depth);
-      if (dt && dt->dsv)
-         ID3D11DeviceContext_ClearDepthStencilView(d3d11.context, dt->dsv, flags,
-               1.0f, (UINT8)stencilValue);
+      memset(&vp, 0, sizeof(vp));
+      vp.Width    = 16384.0f;   /* the scissor bounds the clear, not the viewport */
+      vp.Height   = 16384.0f;
+      vp.MinDepth = 1.0f;
+      vp.MaxDepth = 1.0f;
+      ID3D11DeviceContext_RSSetViewports(d3d11.context, 1, &vp);
    }
+   else
+      dx11_viewport_issue();
 }
 
 /*

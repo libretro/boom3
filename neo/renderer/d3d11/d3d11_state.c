@@ -554,6 +554,98 @@ unsigned d3d11_pipeline_count(void)
 
 /*
 ================
+dx11_clear_states_make
+d3d11_clear_state_bind
+
+A clear inside a scissor is drawn: D3D11's ClearDepthStencilView takes no
+rectangle.  Its state is fixed - no colour written, the depth test always
+passing, the stencil replaced - and made here once, in the three forms a
+clear comes in: depth, stencil, both.
+================
+*/
+static ID3D11BlendState        *dx11_clear_blend;
+static ID3D11RasterizerState   *dx11_clear_raster;
+static ID3D11DepthStencilState *dx11_clear_depth[3];  /* depth, stencil, both */
+
+static int dx11_clear_states_make(void)
+{
+   D3D11_BLEND_DESC bd;
+   D3D11_RASTERIZER_DESC rd;
+   unsigned i;
+
+   memset(&bd, 0, sizeof(bd));
+   bd.RenderTarget[0].SrcBlend       = D3D11_BLEND_ONE;
+   bd.RenderTarget[0].DestBlend      = D3D11_BLEND_ZERO;
+   bd.RenderTarget[0].BlendOp        = D3D11_BLEND_OP_ADD;
+   bd.RenderTarget[0].SrcBlendAlpha  = D3D11_BLEND_ONE;
+   bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+   bd.RenderTarget[0].BlendOpAlpha   = D3D11_BLEND_OP_ADD;
+   bd.RenderTarget[0].RenderTargetWriteMask = 0;
+   if (FAILED(ID3D11Device_CreateBlendState(d3d11.device, &bd, &dx11_clear_blend)))
+      return 0;
+
+   memset(&rd, 0, sizeof(rd));
+   rd.FillMode        = D3D11_FILL_SOLID;
+   rd.CullMode        = D3D11_CULL_NONE;
+   rd.DepthClipEnable = FALSE;      /* the depth is the viewport's, pinned to the far plane */
+   rd.ScissorEnable   = TRUE;
+   if (FAILED(ID3D11Device_CreateRasterizerState(d3d11.device, &rd, &dx11_clear_raster)))
+      return 0;
+
+   for (i = 0; i < 3; i++)
+   {
+      D3D11_DEPTH_STENCIL_DESC dd;
+      const int depth   = i != 1;
+      const int stencil = i != 0;
+
+      memset(&dd, 0, sizeof(dd));
+      dd.DepthEnable      = depth ? TRUE : FALSE;
+      dd.DepthWriteMask   = depth ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
+      dd.DepthFunc        = D3D11_COMPARISON_ALWAYS;
+      dd.StencilEnable    = stencil ? TRUE : FALSE;
+      dd.StencilReadMask  = 0xff;
+      dd.StencilWriteMask = 0xff;
+      dd.FrontFace.StencilFailOp      = D3D11_STENCIL_OP_REPLACE;
+      dd.FrontFace.StencilDepthFailOp = D3D11_STENCIL_OP_REPLACE;
+      dd.FrontFace.StencilPassOp      = D3D11_STENCIL_OP_REPLACE;
+      dd.FrontFace.StencilFunc        = D3D11_COMPARISON_ALWAYS;
+      dd.BackFace = dd.FrontFace;
+      if (FAILED(ID3D11Device_CreateDepthStencilState(d3d11.device, &dd, &dx11_clear_depth[i])))
+         return 0;
+   }
+   return 1;
+}
+
+static void dx11_clear_states_free(void)
+{
+   unsigned i;
+
+   if (dx11_clear_blend)
+      ID3D11BlendState_Release(dx11_clear_blend);
+   if (dx11_clear_raster)
+      ID3D11RasterizerState_Release(dx11_clear_raster);
+   for (i = 0; i < 3; i++)
+   {
+      if (dx11_clear_depth[i])
+         ID3D11DepthStencilState_Release(dx11_clear_depth[i]);
+      dx11_clear_depth[i] = NULL;
+   }
+   dx11_clear_blend  = NULL;
+   dx11_clear_raster = NULL;
+}
+
+void d3d11_clear_state_bind(int depth, int stencil, unsigned stencilValue)
+{
+   static const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+   ID3D11DeviceContext_OMSetBlendState(d3d11.context, dx11_clear_blend, blendFactor, 0xffffffffu);
+   ID3D11DeviceContext_OMSetDepthStencilState(d3d11.context,
+         dx11_clear_depth[depth && stencil ? 2 : stencil ? 1 : 0], stencilValue);
+   ID3D11DeviceContext_RSSetState(d3d11.context, dx11_clear_raster);
+}
+
+/*
+================
 d3d11_states_init
 
 The shader bytecode has to be in the tree for the renderer to draw
@@ -572,7 +664,7 @@ int d3d11_states_init(void)
    /* tools/d3d_shaders/compile.sh has not been run on a host with fxc */
    return 0;
 #else
-   return 1;
+   return dx11_clear_states_make();
 #endif
 }
 
@@ -596,4 +688,5 @@ void d3d11_states_shutdown(void)
    }
    memset(dx11_states, 0, sizeof(dx11_states));
    dx11_states_made = 0;
+   dx11_clear_states_free();
 }

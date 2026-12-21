@@ -118,17 +118,29 @@ d3d11_image_t *d3d11_frame_depth(void);
 unsigned                d3d11_frame_depth_id(void);
 ID3D11RenderTargetView *d3d11_frame_rtv(void);
 ID3D11Resource         *d3d11_frame_resource(void);
+enum vkb_format         d3d11_frame_engine_format(void);
 void                    d3d11_frame_extent(unsigned *width, unsigned *height);
 /* the open target's size, which the viewport and scissor flip against */
 void                    d3d11_frame_target_extent(unsigned width, unsigned height);
 /* an image's resource, for the copies */
 ID3D11Resource         *d3d11_image_resource(unsigned image);
 
+/* for the clears: the open pass's views, the scissor, the clear's state */
+void d3d11_target_open(ID3D11RenderTargetView **rtv, ID3D11DepthStencilView **dsv,
+      unsigned *width, int writeDepth);
+int  d3d11_frame_scissor(D3D11_RECT *rect, unsigned targetWidth);
+void d3d11_frame_depth_pin(int pinned);
+void d3d11_clear_state_bind(int depth, int stencil, unsigned stencilValue);
+
 int  d3d11_targets_init(void);
 void d3d11_targets_shutdown(void);
 /* the frame module asks the target module to open the frame's pass */
 int  d3d11_target_begin_frame(enum vkb_target target, unsigned width, unsigned height,
       enum vkb_format sceneFormat);
+/* what an in-place pass reads in place of an input attachment, or 0 */
+unsigned d3d11_inplace_source(void);
+/* and to close it: the scene onto the frame image if nothing has yet */
+void d3d11_target_end_frame(void);
 /* the composite the frame ends with */
 void d3d11_composite_get(unsigned char *program, float parms[4][4], unsigned *lut);
 

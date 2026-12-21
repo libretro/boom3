@@ -247,9 +247,12 @@ static int dx11_ring_open(d3d11_ring_buffer_t *rb)
    mode = rb->discarded ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;
 
    /* The front end writes its ring while the frame is being built, which is
-    * outside the frame's own hold on the context. */
+    * outside the frame's own hold on the context.  The context is taken for
+    * the Map and given straight back: writing mapped memory needs no
+    * context, and holding it for as long as the buffer stays open would
+    * keep the frontend's own thread out for the whole of the front end -
+    * and across a return from retro_run when no frame follows. */
    d3d11_context_enter();
-
    memset(&mapped, 0, sizeof(mapped));
    if (FAILED(ID3D11DeviceContext_Map(d3d11.context, (ID3D11Resource *)rb->buffer, 0,
          mode, 0, &mapped)) || !mapped.pData)
@@ -257,6 +260,7 @@ static int dx11_ring_open(d3d11_ring_buffer_t *rb)
       d3d11_context_leave();
       return 0;
    }
+   d3d11_context_leave();
 
    rb->mapped    = (unsigned char *)mapped.pData;
    rb->discarded = 1;
@@ -272,9 +276,10 @@ static void dx11_ring_close(d3d11_ring_buffer_t *rb)
 {
    if (!rb->mapped)
       return;
+   d3d11_context_enter();
    ID3D11DeviceContext_Unmap(d3d11.context, (ID3D11Resource *)rb->buffer, 0);
-   rb->mapped = NULL;
    d3d11_context_leave();
+   rb->mapped = NULL;
 }
 
 /*

@@ -28,8 +28,13 @@ typedef struct dx11_targets
    unsigned      scene;
    unsigned      sceneWidth;
    unsigned      sceneHeight;
+   unsigned      inplaceWidth;
+   unsigned      inplaceHeight;
+   unsigned char inplaceFormat;  /* enum vkb_format */
    unsigned char sceneFormat;
    unsigned char sceneInFrame;   /* the scene was drawn into the frame image */
+   unsigned char composited;     /* a pass onto the frame image has been opened this frame */
+   unsigned char inplaceOpen;    /* the open pass is the in-place one: it reads inplaceCopy */
 
    /* the image the in-place pass samples: a copy of the frame image */
    unsigned      inplaceCopy;
@@ -143,6 +148,13 @@ int d3d11_target_begin_frame(enum vkb_target target, unsigned width, unsigned he
 {
    unsigned depth = d3d11_frame_depth_id();
 
+   /* each frame starts with the plain copy as its composite, as the Vulkan
+    * backend's does; the display transform replaces it when it runs */
+   dx11_targets.composited       = 0;
+   dx11_targets.compositeProgram = VKB_PROGRAM_BLIT;
+   dx11_targets.compositeLut     = 0;
+   memset(dx11_targets.compositeParms, 0, sizeof(dx11_targets.compositeParms));
+
    if (target == VKB_TARGET_SCENE)
    {
       if (!dx11_scene_ensure(width, height, sceneFormat))
@@ -208,6 +220,33 @@ int d3d11_depth_read_begin(void)
    return 1;
 }
 
+/*
+================
+d3d11_target_open
+
+The views of the pass that is open, for the clears, with the depth writable:
+a clear writes it, so a pass that had it read-only has it bound for writing
+again from here, as the Vulkan backend's vkb_depth_writable does.
+================
+*/
+void d3d11_target_open(ID3D11RenderTargetView **rtv, ID3D11DepthStencilView **dsv,
+      unsigned *width, int writeDepth)
+{
+   d3d11_image_t *depth = d3d11_image_get(dx11_targets.openDepth);
+   d3d11_image_t *color = dx11_targets.openColor ? d3d11_image_get(dx11_targets.openColor) : NULL;
+
+   *rtv   = dx11_targets.openColor ? (color ? color->rtv : NULL) : d3d11_frame_rtv();
+   *dsv   = depth ? depth->dsv : NULL;
+   *width = dx11_targets.openWidth;
+
+   if (writeDepth && dx11_targets.depthReadOnly && *dsv)
+   {
+      /* the viewport and scissor stay as they are: only the binding changes */
+      ID3D11DeviceContext_OMSetRenderTargets(d3d11.context, 1, rtv, *dsv);
+      dx11_targets.depthReadOnly = 0;
+   }
+}
+
 unsigned d3d11_image_target_depth_ref(void)
 {
    return dx11_targets.depthReadOnly ? dx11_targets.openDepth : 0;
@@ -235,6 +274,8 @@ int d3d11_post_begin(unsigned target, unsigned width, unsigned height)
 
    /* nothing samples depth in a post pass */
    dx11_bind_target(target, 0, width, height, 0);
+   if (!target)
+      dx11_targets.composited = 1;
    return 1;
 }
 
@@ -244,7 +285,8 @@ void d3d11_post_end(void)
 
    /* let go of the target so the next pass may sample it */
    ID3D11DeviceContext_OMSetRenderTargets(d3d11.context, 1, &none, NULL);
-   dx11_targets.openColor = 0;
+   dx11_targets.openColor   = 0;
+   dx11_targets.inplaceOpen = 0;
 }
 
 /*
@@ -271,14 +313,23 @@ int d3d11_post_begin_inplace(void)
 
    /* the image the pass samples: the frame image as it stands */
    if (     !dx11_targets.inplaceCopy
-         || dx11_targets.sceneWidth != w
-         || dx11_targets.sceneHeight != h)
+         || dx11_targets.inplaceWidth != w
+         || dx11_targets.inplaceHeight != h
+         || dx11_targets.inplaceFormat != (unsigned char)d3d11_frame_engine_format())
    {
+      /* its own size, not the scene's: compared against the scene's this
+       * was remade every frame the two differed */
       if (dx11_targets.inplaceCopy)
          d3d11_image_destroy(dx11_targets.inplaceCopy);
-      dx11_targets.inplaceCopy = d3d11_image_create_target(w, h, VKB_FORMAT_RGBA8);
+      /* in the frame image's format: CopyResource copies between like
+       * formats and nothing else, and in this mode the frame image is the
+       * scene's, not RGBA8 */
+      dx11_targets.inplaceCopy = d3d11_image_create_target(w, h, d3d11_frame_engine_format());
       if (!dx11_targets.inplaceCopy)
          return 0;
+      dx11_targets.inplaceFormat = (unsigned char)d3d11_frame_engine_format();
+      dx11_targets.inplaceWidth  = w;
+      dx11_targets.inplaceHeight = h;
    }
 
    {
@@ -292,7 +343,67 @@ int d3d11_post_begin_inplace(void)
    }
 
    dx11_bind_target(0, 0, w, h, 0);
+   dx11_targets.composited  = 1;
+   dx11_targets.inplaceOpen = 1;
    return 1;
+}
+
+/*
+================
+d3d11_inplace_source
+
+The image an in-place pass reads where the Vulkan one reads its input
+attachment: the copy of the frame image, while such a pass is open.
+================
+*/
+unsigned d3d11_inplace_source(void)
+{
+   return dx11_targets.inplaceOpen ? dx11_targets.inplaceCopy : 0;
+}
+
+/*
+================
+d3d11_target_end_frame
+
+A frame drawn into the scene image that nothing has put onto the frame
+image yet - no display transform ran - gets there here, through the
+composite program the engine set or the plain copy: what the Vulkan
+backend's vkb_composite does at the same point.
+================
+*/
+void d3d11_target_end_frame(void)
+{
+   vkb_draw_block_t block;
+   vkb_draw_t d;
+   unsigned fw = 0, fh = 0;
+
+   if (dx11_targets.sceneInFrame || dx11_targets.composited || !dx11_targets.scene)
+      return;
+
+   d3d11_frame_extent(&fw, &fh);
+   if (!fw || !fh || !dx11_targets.sceneWidth || !dx11_targets.sceneHeight)
+      return;
+
+   dx11_bind_target(0, 0, fw, fh, 0);
+   dx11_targets.composited = 1;
+
+   memset(&block, 0, sizeof(block));
+   memcpy(block.vertexParms, dx11_targets.compositeParms, sizeof(block.vertexParms));
+   block.screenParms[0] = 1.0f / (float)dx11_targets.sceneWidth;
+   block.screenParms[1] = 1.0f / (float)dx11_targets.sceneHeight;
+   block.screenParms[2] = (float)dx11_targets.sceneWidth / (float)fw;
+   block.screenParms[3] = (float)dx11_targets.sceneHeight / (float)fh;
+   block.glColor[0] = block.glColor[1] = block.glColor[2] = block.glColor[3] = 1.0f;
+
+   memset(&d, 0, sizeof(d));
+   d.block     = &block;
+   d.image[0]  = dx11_targets.scene;
+   d.image[1]  = dx11_targets.compositeLut;
+   d.program   = dx11_targets.compositeProgram;
+   d.layout    = VKB_VERTEX_DRAWVERT;
+   d.cull      = VKB_CULL_NONE;
+   d.stateBits = 0x00010000u /* GLS_DEPTHFUNC_ALWAYS */ | 0x00000100u /* GLS_DEPTHMASK */;
+   d3d11_draw_fullscreen(&d);
 }
 
 unsigned d3d11_inplace_copies(void)
