@@ -19,16 +19,20 @@
 #
 #   GLSL  -> SPIR-V   glslangValidator      anywhere
 #   SPIR-V-> HLSL     spirv-cross           anywhere   (temporary)
-#   HLSL  -> DXBC     fxc                   Windows only
+#   HLSL  -> DXBC     fxc, or               Windows only
+#                     vkd3d-compiler        anywhere (vkd3d 2.1 or later:
+#                                           earlier ones lack intrinsics
+#                                           the display transform uses)
 #   HLSL  -> DXIL     dxc                   anywhere to compile, Windows
 #                                           to sign (dxil.dll); D3D12 will
 #                                           not load unsigned bytecode
 #                                           outside developer mode
 #
-# So a Linux host can run as far as the cross-compile, which is enough to
-# check that every variant still comes through; a Windows host with the SDK
-# produces the bytecode the core carries.  Pass stages=cross to stop before
-# the bytecode deliberately.
+# fxc is used where it is on the path, vkd3d-compiler otherwise, and each
+# generated header says which made it.  D3D11 gets the vertex and pixel
+# shaders only: its backend builds no shadow volumes on the GPU, so the
+# compute shaders are DXIL's alone.  Pass stages=cross to stop before the
+# bytecode deliberately, which is what CI's check does.
 #
 #   ./compile.sh [stages=cross|all]      from tools/d3d_shaders
 set -e
@@ -38,6 +42,8 @@ dxbcout="$here/../../neo/renderer/d3d11/dxbc"
 dxilout="$here/../../neo/renderer/d3d12/dxil"
 
 stages=all
+dxbc_cc=
+dxbc_by=
 for arg in "$@"; do
 	case $arg in
 		stages=*) stages=${arg#stages=} ;;
@@ -50,7 +56,15 @@ have() { command -v "$1" > /dev/null 2>&1; }
 have glslangValidator || { echo "glslangValidator not found (glslang-tools)" >&2; exit 1; }
 have spirv-cross     || { echo "spirv-cross not found (spirv-cross)" >&2; exit 1; }
 if [ "$stages" = all ]; then
-	have fxc || echo "note: fxc not found, DXBC not built (Windows SDK only)" >&2
+	if have fxc; then
+		dxbc_cc=fxc
+		dxbc_by="fxc"
+	elif have vkd3d-compiler && vkd3d-compiler --print-source-types 2>/dev/null | grep -q '^ *hlsl '; then
+		dxbc_cc=vkd3d
+		dxbc_by=$(vkd3d-compiler --version | sed 's/^vkd3d shader compiler version /vkd3d-compiler /')
+	else
+		echo "note: neither fxc nor an HLSL-capable vkd3d-compiler found, DXBC not built" >&2
+	fi
 	have dxc || echo "note: dxc not found, DXIL not built" >&2
 fi
 
@@ -125,9 +139,12 @@ glsl_stage() {
 # Emit a bytecode file as the C array the core carries, in the shape
 # tools/vk_shaders/compile.sh emits SPIR-V in.
 emit() {
-	# emit <file> <symbol> <out.h> <provenance>
+	# emit <file> <symbol> <out.h> <provenance> [<built by> <source hash>]
 	{
-		echo "/* $4 - made by tools/d3d_shaders/compile.sh, do not edit */"
+		echo "/* $4 - made by tools/d3d_shaders/compile.sh, do not edit"
+		[ -n "$5" ] && echo " * built by: $5"
+		[ -n "$6" ] && echo " * source-sha256: $6"
+		echo " */"
 		echo "static const unsigned char $2[] = {"
 		od -An -tx1 -v -w16 "$1" | sed 's/ \([0-9a-f][0-9a-f]\)/ 0x\1,/g'
 		echo "};"
@@ -155,12 +172,19 @@ echo "$variants" | while read -r name file profile defines; do
 		continue
 	fi
 
-	if have fxc; then
+	if [ -n "$dxbc_cc" ] && [ "$profile" != cs ]; then
 		mkdir -p "$dxbcout"
-		fxc /nologo /T "${profile}_5_0" /E main /O3 /Fo "$tmp/$name.dxbc" \
-			"$hlsltmp/$name.sm50.hlsl" > "$tmp/log" 2>&1 \
-			|| { echo "$name: HLSL to DXBC failed"; cat "$tmp/log"; exit 1; }
-		emit "$tmp/$name.dxbc" "dxbc_$name" "$dxbcout/$name.h" "$file $defines"
+		if [ "$dxbc_cc" = fxc ]; then
+			fxc /nologo /T "${profile}_5_0" /E main /O3 /Fo "$tmp/$name.dxbc" \
+				"$hlsltmp/$name.sm50.hlsl" > "$tmp/log" 2>&1 \
+				|| { echo "$name: HLSL to DXBC failed"; cat "$tmp/log"; exit 1; }
+		else
+			vkd3d-compiler -x hlsl -b dxbc-tpf -p "${profile}_5_0" -e main \
+				-o "$tmp/$name.dxbc" "$hlsltmp/$name.sm50.hlsl" > "$tmp/log" 2>&1 \
+				|| { echo "$name: HLSL to DXBC failed"; cat "$tmp/log"; exit 1; }
+		fi
+		emit "$tmp/$name.dxbc" "dxbc_$name" "$dxbcout/$name.h" "$file $defines" \
+			"$dxbc_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
 	fi
 
 	if have dxc; then
@@ -173,6 +197,13 @@ echo "$variants" | while read -r name file profile defines; do
 
 	echo "$name: $(stat -c %s "$tmp/$name.spv") bytes SPIR-V"
 done
+
+# The D3D11 program table, from the Vulkan backend's, and a look over what
+# was just written.
+if [ -n "$dxbc_cc" ]; then
+	python3 "$here/dxbc.py" index
+	python3 "$here/dxbc.py" check
+fi
 
 # the trap removes $tmp, and the HLSL inside it with it
 echo "done"

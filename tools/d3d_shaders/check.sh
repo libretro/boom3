@@ -2,13 +2,13 @@
 # Every shader the Vulkan renderer draws with still gets as far as the
 # bytecode the Direct3D renderers carry.
 #
-# What the core carries is DXBC for D3D11 and DXIL for D3D12, and building
-# either needs the Windows SDK, so what CI can check is the stages before
-# it: that no change under neo/renderer/vk/shaders has left a variant that
-# glslang or spirv-cross cannot get through. Nothing is written into the
-# tree - the HLSL fxc and dxc have to be handed lives in a temporary
-# directory and goes with it - so there is nothing here to compare against,
-# only a run that has to succeed for all of them.
+# What the core carries is DXBC for D3D11 and DXIL for D3D12.  CI does not
+# rebuild either; it checks the stages before them - that no change under
+# neo/renderer/vk/shaders has left a variant that glslang or spirv-cross
+# cannot get through - and then that the committed D3D11 bytecode is whole
+# and was built from the GLSL as it now is (dxbc.py check).  The HLSL the
+# bytecode compilers have to be handed lives in a temporary directory and
+# goes with it; none may appear in the tree.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -44,3 +44,6 @@ if [ -n "$stray" ]; then
 fi
 
 echo "$n shader variants reach the bytecode stage, no HLSL left in the tree"
+
+# the D3D11 bytecode the tree carries: whole, and built from this GLSL
+python3 "$here/dxbc.py" check
