@@ -108,14 +108,57 @@ static int d3d11_image_levels(unsigned width, unsigned height, int levels)
 
 /*
 ================
-d3d11_level_pitch
+dx11_expand_row
+
+One row of a format D3D11 stores wider than the engine hands it over, as
+the Vulkan backend's view swizzle shows the same texels to a shader:
+A8 as (1, 1, 1, a), I16 as (i, i, i, i), LA16 as (l, l, l, a).
+================
+*/
+static void dx11_expand_row(unsigned char *dst, const unsigned char *src, unsigned width, int expand)
+{
+   unsigned x;
+
+   switch (expand)
+   {
+      case DX11_EXPAND_A8:
+         for (x = 0; x < width; x++, dst += 4)
+         {
+            dst[0] = dst[1] = dst[2] = 255;
+            dst[3] = src[x];
+         }
+         break;
+      case DX11_EXPAND_I16:
+         for (x = 0; x < width; x++, dst += 8, src += 2)
+         {
+            dst[0] = dst[2] = dst[4] = dst[6] = src[0];
+            dst[1] = dst[3] = dst[5] = dst[7] = src[1];
+         }
+         break;
+      case DX11_EXPAND_LA16:
+         for (x = 0; x < width; x++, dst += 8, src += 4)
+         {
+            dst[0] = dst[2] = dst[4] = src[0];
+            dst[1] = dst[3] = dst[5] = src[1];
+            dst[6] = src[2];
+            dst[7] = src[3];
+         }
+         break;
+      default:
+         break;
+   }
+}
+
+/*
+================
+dx11_level_pitch
 
 The bytes a level's row takes, which is what UpdateSubresource and the
 initial data want.  A block format's "row" is a row of 4x4 blocks, so the
 height is in blocks too.
 ================
 */
-static unsigned d3d11_level_pitch(enum vkb_format format, unsigned width)
+static unsigned dx11_level_pitch(enum vkb_format format, unsigned width)
 {
    unsigned bytes = d3d11_format_block_bytes(format);
 
@@ -129,7 +172,7 @@ static unsigned d3d11_level_pitch(enum vkb_format format, unsigned width)
    return width * bytes;
 }
 
-static unsigned d3d11_level_rows(enum vkb_format format, unsigned height)
+static unsigned dx11_level_rows(enum vkb_format format, unsigned height)
 {
    if (d3d11_format_is_block(format))
    {

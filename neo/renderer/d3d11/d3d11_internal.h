@@ -144,7 +144,25 @@ unsigned    d3d11_format_block_bytes(enum vkb_format format);
 int         d3d11_format_is_block(enum vkb_format format);
 /* bytes a texel takes in the engine's own data, before any widening */
 unsigned    d3d11_format_src_bytes(enum vkb_format format);
-/* how the texels are rearranged on upload; enum dx11_expand in d3d11_device.c */
+/* The two interface identifiers QueryInterface is handed.  They are the
+ * backend's own copies so that nothing has to be linked for them: which
+ * import library carries which IID differs between the Windows SDK and
+ * mingw-w64, and mingw-w64's dxguid has no IID_ID3D11DeviceContext1 at all. */
+extern const GUID dx11_iid_dxgi_device;     /* IDXGIDevice */
+extern const GUID dx11_iid_context1;        /* ID3D11DeviceContext1 */
+
+/* How the texels are rearranged on upload.  D3D11 has no view swizzle, so
+ * the formats the Vulkan backend stores narrow and reads through one are
+ * stored as the four channels the shaders see. */
+enum dx11_expand
+{
+   DX11_EXPAND_NONE = 0,
+   DX11_EXPAND_A8,     /* a -> (1, 1, 1, a), one byte to four */
+   DX11_EXPAND_I16,    /* i -> (i, i, i, i), one 16-bit channel to four */
+   DX11_EXPAND_LA16    /* (l, a) -> (l, l, l, a), two 16-bit channels to four */
+};
+void        d3d11_ring_commit(void);
+void       *d3d11_block_alloc(size_t bytes, size_t align, unsigned *offset);
 int         d3d11_format_expand(enum vkb_format format);
 
 #endif

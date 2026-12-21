@@ -38,13 +38,12 @@ and is the only way to get the same pixels.
 */
 /* How a format's texels are rearranged on upload, to stand in for the view
  * swizzle Vulkan reads them through. */
-enum dx11_expand
-{
-   DX11_EXPAND_NONE = 0,
-   DX11_EXPAND_A8,     /* a -> (1, 1, 1, a), one byte to four */
-   DX11_EXPAND_I16,    /* i -> (i, i, i, i), one 16-bit channel to four */
-   DX11_EXPAND_LA16    /* (l, a) -> (l, l, l, a), two 16-bit channels to four */
-};
+const GUID dx11_iid_dxgi_device =
+   { 0x54ec77fa, 0x1377, 0x44e6, { 0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c } };
+const GUID dx11_iid_context1 =
+   { 0xbb2c6faa, 0xb5fb, 0x4082, { 0x8e, 0x6b, 0x38, 0x8b, 0x8c, 0xfa, 0x90, 0xe1 } };
+
+/* enum dx11_expand is d3d11_internal.h's: the upload path reads it too */
 
 typedef struct d3d11_format_info
 {
@@ -154,7 +153,7 @@ static void d3d11_query_device_name(void)
 
    strcpy(d3d11.deviceName, "Direct3D 11");
 
-   if (FAILED(ID3D11Device_QueryInterface(d3d11.device, &IID_IDXGIDevice, (void **)&dxgiDevice))
+   if (FAILED(ID3D11Device_QueryInterface(d3d11.device, &dx11_iid_dxgi_device, (void **)&dxgiDevice))
          || !dxgiDevice)
       return;
 

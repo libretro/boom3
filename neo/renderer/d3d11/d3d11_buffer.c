@@ -82,14 +82,16 @@ static d3d11_buffers_t d3d11_buf;
 
 /*
 ================
-d3d11_align_up
+dx11_align_up
 ================
 */
-static unsigned d3d11_align_up(unsigned value, unsigned align)
+static unsigned dx11_align_up(unsigned value, unsigned align)
 {
+   /* by division: the engine aligns its vertices to their stride, which is
+    * 60 bytes and no power of two, so that an offset is a whole base vertex */
    if (align < 1)
       align = 1;
-   return (value + align - 1) & ~(align - 1);
+   return (value + align - 1) / align * align;
 }
 
 /*
@@ -140,7 +142,7 @@ int d3d11_static_alloc(size_t bytes, int indexes, unsigned *buffer, unsigned *of
       return 0;
 
    /* 16 bytes keeps a vertex's float4s aligned and costs nothing */
-   need = d3d11_align_up((unsigned)bytes, 16);
+   need = dx11_align_up((unsigned)bytes, 16);
 
    for (i = 0; i < DX11_MAX_STATIC_BUFFERS; i++)
    {
@@ -331,30 +333,47 @@ void *d3d11_ring_alloc(size_t bytes, size_t align, unsigned *buffer, unsigned *o
 ================
 d3d11_ring_alloc_frame
 
-The backend's own writes during a frame's recording: the view block and each
-draw's block.  A draw may not read a buffer that is currently mapped, so
-this closes the buffer before returning - the caller has written by then.
+The engine's writes while a frame is being recorded: the indexes of
+geometry that has none in a static buffer.  A draw names them as buffer 0
+like the rest of the frame's geometry, so they go into the geometry buffer
+of the frame being drawn - not the one the front end has moved on to, and
+not the block buffer, which D3D11 lets be bound as nothing but constants.
+d3d11_ring_commit closes it again before a draw reads it.
 ================
 */
 void *d3d11_ring_alloc_frame(size_t bytes, size_t align, unsigned *buffer, unsigned *offset)
 {
-   d3d11_ring_buffer_t *rb = &d3d11_buf.blocks[d3d11_buf.frameIndex];
-   void *at = dx11_ring_alloc_in(rb, bytes, align, buffer, offset);
+   return dx11_ring_alloc_in(&d3d11_buf.geom[d3d11_buf.frameIndex], bytes, align,
+         buffer, offset);
+}
 
-   return at;
+/*
+================
+d3d11_block_alloc
+
+The backend's own writes during a frame's recording: the view block and
+each draw's block, in the buffer the constant ranges are bound from.
+================
+*/
+void *d3d11_block_alloc(size_t bytes, size_t align, unsigned *offset)
+{
+   return dx11_ring_alloc_in(&d3d11_buf.blocks[d3d11_buf.frameIndex], bytes, align,
+         NULL, offset);
 }
 
 /*
 ================
 d3d11_ring_commit
 
-Closes the block buffer so the draws that follow may read it.  Called once
-the frame's writes for this draw are done.
+Closes the frame's two buffers so the draw that follows may read them: a
+draw may not read a buffer that is mapped.  Called once a draw's writes are
+done; closing one that is not open costs a test.
 ================
 */
 void d3d11_ring_commit(void)
 {
    dx11_ring_close(&d3d11_buf.blocks[d3d11_buf.frameIndex]);
+   dx11_ring_close(&d3d11_buf.geom[d3d11_buf.frameIndex]);
 }
 
 /*

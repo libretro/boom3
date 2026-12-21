@@ -173,6 +173,29 @@ static D3D11_BLEND dx11_blend_dst(unsigned bits)
 
 /*
 ================
+dx11_blend_alpha_of
+
+A colour factor as the alpha channel's.  D3D11 refuses the _COLOR factors
+in SrcBlendAlpha and DestBlendAlpha - the blend state fails to create -
+where GL and Vulkan read them as the alpha of the same colour; and
+saturate's alpha factor is one.
+================
+*/
+static D3D11_BLEND dx11_blend_alpha_of(D3D11_BLEND factor)
+{
+   switch (factor)
+   {
+      case D3D11_BLEND_SRC_COLOR:      return D3D11_BLEND_SRC_ALPHA;
+      case D3D11_BLEND_INV_SRC_COLOR:  return D3D11_BLEND_INV_SRC_ALPHA;
+      case D3D11_BLEND_DEST_COLOR:     return D3D11_BLEND_DEST_ALPHA;
+      case D3D11_BLEND_INV_DEST_COLOR: return D3D11_BLEND_INV_DEST_ALPHA;
+      case D3D11_BLEND_SRC_ALPHA_SAT:  return D3D11_BLEND_ONE;
+      default:                         return factor;
+   }
+}
+
+/*
+================
 dx11_blend_make
 
 A draw blends when its factors are not one-and-zero.  The alpha channel

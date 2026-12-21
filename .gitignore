@@ -38,3 +38,6 @@ tools/dir_cache/*.inc
 tools/renderer_gate/*.exe
 tools/d3d_shaders/hlsl/
 *.hlsl
+
+# hosts built for Windows
+*.exe

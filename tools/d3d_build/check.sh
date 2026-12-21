@@ -47,7 +47,7 @@ done
 for src in $sources; do
 	printf '%s: ' "${src#$neo/}"
 	if "$CC" -std=c89 -pedantic -Wall -Wextra -Wno-long-long -Wno-unused-parameter \
-			-c -o /dev/null "$src" \
+			-Werror=implicit-function-declaration -c -o /dev/null "$src" \
 			-I"$neo" -I"$neo/sys/libretro-common/include" \
 			-I"$neo/renderer" -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DBOOM3_NATIVE_DISPATCH 2>"$here/err.log"; then
 		echo ok
@@ -71,9 +71,9 @@ if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/nul
 			-I"$neo" -I"$neo/sys/libretro-common/include" \
 			-I"$neo/renderer" -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DBOOM3_NATIVE_DISPATCH 2> /dev/null || true
 	done
-	defined=$("$NM" --defined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* [TtDdBb] //p' | sort -u)
+	defined=$("$NM" --defined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* [TtDdBbRr] //p' | sort -u)
 	wanted=$("$NM" --undefined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* U //p' | sort -u \
-		| grep -E '^d3d1[12]_' || true)
+		| grep -E '^(d3d1[12]|dx1[12])_' || true)
 	missing=""
 	for sym in $wanted; do
 		echo "$defined" | grep -qx "$sym" || missing="$missing $sym"
@@ -88,6 +88,21 @@ if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/nul
 	else
 		echo "every backend function the backends call is defined"
 	fi
+fi
+
+# The host the renderer is run under (tools/d3d11_host) builds with the same
+# compiler, so a change to the render interface it serves is caught here.
+if [ -f "$here/../d3d11_host/d3d11_host.c" ]; then
+	printf 'tools/d3d11_host/d3d11_host.c: '
+	if "$CC" -std=c89 -pedantic -Wall -Wno-long-long -c -o /dev/null "$here/../d3d11_host/d3d11_host.c" \
+			-I"$neo/sys/libretro-common/include" 2>"$here/err.log"; then
+		echo ok
+	else
+		echo FAILED
+		cat "$here/err.log"
+		fail=1
+	fi
+	rm -f "$here/err.log"
 fi
 
 # The description itself needs no comparing any more: d3d11_backend.h is
