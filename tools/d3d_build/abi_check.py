@@ -47,6 +47,10 @@ BACKEND_COUNTERS = {
     "gpu_shadows_dropped":
         "this backend does not build shadow volumes on the GPU, so a draw "
         "that asked for one was made from the indexes it already had",
+    "inplace_copies":
+        "D3D11 has no input attachment, so the pass that reads and writes "
+        "the frame image takes a copy of it; this counts them, because the "
+        "Vulkan path makes none",
 }
 
 VK = os.path.join(NEO, "renderer", "vk", "vk_backend.h")
@@ -102,10 +106,36 @@ def enum_members(text, name):
 
 def functions(text, prefix):
     """The function names a header declares, with the prefix stripped."""
-    out = set()
-    for m in re.finditer(r"^[A-Za-z_][A-Za-z_0-9 \t*]*?\b%s_([A-Za-z_0-9]+)\s*\(" % re.escape(prefix),
-                         strip_comments(text), re.M):
-        out.add(m.group(1))
+    return set(signatures(text, prefix))
+
+
+def signatures(text, prefix):
+    """name -> parameter count, for every function the header declares.
+
+    The arity matters as much as the name: a backend whose begin_frame takes
+    two parameters where the engine side passes four is a renderer the
+    shared engine side cannot call, and comparing names alone says nothing
+    about it.
+    """
+    out = {}
+    body = strip_comments(text)
+    for m in re.finditer(
+            r"^[A-Za-z_][A-Za-z_0-9 \t*]*?\b%s_([A-Za-z_0-9]+)\s*\(([^;{]*)\)" % re.escape(prefix),
+            body, re.M | re.S):
+        params = m.group(2).strip()
+        if params in ("", "void"):
+            n = 0
+        else:
+            depth = 0
+            n = 1
+            for ch in params:
+                if ch in "([":
+                    depth += 1
+                elif ch in ")]":
+                    depth -= 1
+                elif ch == "," and depth == 0:
+                    n += 1
+        out[m.group(1)] = n
     return out
 
 
@@ -183,8 +213,22 @@ def main():
         # one the Vulkan backend has and this one does not is a renderer
         # that cannot be driven; one this backend has alone is a capability
         # the engine side has no way to ask about.
-        vk_fns = functions(vk, "vkb")
-        other = functions(text, prefix)
+        vk_sig = signatures(vk, "vkb")
+        other_sig = signatures(text, prefix)
+        vk_fns = set(vk_sig)
+        other = set(other_sig)
+
+        # where both have a function, they have to take the same number of
+        # parameters: the engine side passes one argument list
+        arity = []
+        for name in sorted(vk_fns & other):
+            if vk_sig[name] != other_sig[name]:
+                arity.append("    %s: Vulkan takes %d, %s takes %d"
+                             % (name, vk_sig[name], side, other_sig[name]))
+        if arity:
+            failures.append("\n".join(
+                ["signatures: the %s backend does not take what the engine side passes" % side]
+                + arity))
         only_vk = sorted(vk_fns - other - set(VULKAN_ONLY))
         only_other = sorted(other - vk_fns - set(BACKEND_COUNTERS))
 

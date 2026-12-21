@@ -59,6 +59,7 @@ typedef struct dx11_frames
    int                 viewportRect[4];
    int                 scissorRect[4];
    float               depthRange[2];
+   unsigned            targetHeight;  /* the open target's, which the flip uses */
 } dx11_frames_t;
 
 static dx11_frames_t dx11_frames;
@@ -289,6 +290,52 @@ void d3d11_frame_state_bound(void)
 
 /*
 ================
+d3d11_frame_depth_id
+d3d11_frame_rtv
+d3d11_frame_resource
+d3d11_frame_extent
+d3d11_frame_target_extent
+
+What the target module needs of the frame's own image.  The flip the
+viewport and scissor make is against the open target's height, not the
+frame's, so the target module tells the frame module which that is.
+================
+*/
+unsigned d3d11_frame_depth_id(void)
+{
+   return dx11_frames.depth;
+}
+
+ID3D11RenderTargetView *d3d11_frame_rtv(void)
+{
+   if (!dx11_frames.open || dx11_frames.index >= dx11_frames.count)
+      return NULL;
+   return dx11_frames.images[dx11_frames.index].rtv;
+}
+
+ID3D11Resource *d3d11_frame_resource(void)
+{
+   if (dx11_frames.index >= dx11_frames.count)
+      return NULL;
+   return (ID3D11Resource *)dx11_frames.images[dx11_frames.index].texture;
+}
+
+void d3d11_frame_extent(unsigned *width, unsigned *height)
+{
+   if (width)
+      *width = dx11_frames.width;
+   if (height)
+      *height = dx11_frames.height;
+}
+
+void d3d11_frame_target_extent(unsigned width, unsigned height)
+{
+   dx11_frames.targetHeight = height;
+   (void)width;
+}
+
+/*
+================
 d3d11_frame_depth
 
 The frame's depth target, which the capability queries ask about.
@@ -331,7 +378,8 @@ own thread needs the lock to finish - then takes the context and binds the
 frame's target.
 ================
 */
-int d3d11_begin_frame(unsigned width, unsigned height)
+int d3d11_begin_frame(enum dx11_target target, unsigned width, unsigned height,
+      enum dx11_format sceneFormat)
 {
    if (!d3d11.ready || dx11_frames.open)
       return 0;
@@ -355,31 +403,20 @@ int d3d11_begin_frame(unsigned width, unsigned height)
 
    dx11_frame_lock();
 
-   {
-      d3d11_image_t *depth = d3d11_image_get(dx11_frames.depth);
-      ID3D11RenderTargetView *rtv = dx11_frames.images[dx11_frames.index].rtv;
-
-      ID3D11DeviceContext_OMSetRenderTargets(d3d11.context, 1, &rtv,
-            depth ? depth->dsv : NULL);
-   }
-
-   /* The whole frame, and the scissor with it: every rasterizer state has
-    * ScissorEnable set, so a frame that did not issue one would be clipped
-    * by whatever rectangle the frontend left behind. */
-   dx11_frames.viewportRect[0] = 0;
-   dx11_frames.viewportRect[1] = 0;
-   dx11_frames.viewportRect[2] = (int)width;
-   dx11_frames.viewportRect[3] = (int)height;
-   dx11_frames.scissorRect[0]  = 0;
-   dx11_frames.scissorRect[1]  = 0;
-   dx11_frames.scissorRect[2]  = (int)width;
-   dx11_frames.scissorRect[3]  = (int)height;
-   dx11_frames.depthRange[0]   = 0.0f;
-   dx11_frames.depthRange[1]   = 1.0f;
-   dx11_viewport_issue();
-   dx11_scissor_issue();
-
    dx11_frames.open = 1;
+
+   /* The target module opens the pass, which also puts the viewport and the
+    * scissor on the whole of it: every rasterizer state has ScissorEnable
+    * set, so a frame that did not issue one would be clipped by whatever
+    * rectangle the frontend left behind. */
+   dx11_frames.depthRange[0] = 0.0f;
+   dx11_frames.depthRange[1] = 1.0f;
+   if (!d3d11_target_begin_frame(target, width, height, sceneFormat))
+   {
+      dx11_frames.open = 0;
+      dx11_frame_unlock();
+      return 0;
+   }
    return 1;
 }
 
@@ -421,7 +458,7 @@ static void dx11_viewport_issue(void)
 
    memset(&vp, 0, sizeof(vp));
    vp.TopLeftX = (FLOAT)dx11_frames.viewportRect[0];
-   vp.TopLeftY = (FLOAT)((int)dx11_frames.height
+   vp.TopLeftY = (FLOAT)((int)dx11_frames.targetHeight
          - (dx11_frames.viewportRect[1] + dx11_frames.viewportRect[3]));
    vp.Width    = (FLOAT)dx11_frames.viewportRect[2];
    vp.Height   = (FLOAT)dx11_frames.viewportRect[3];
@@ -437,9 +474,9 @@ static void dx11_scissor_issue(void)
 
    rect.left   = dx11_frames.scissorRect[0];
    rect.right  = dx11_frames.scissorRect[0] + dx11_frames.scissorRect[2];
-   rect.top    = (int)dx11_frames.height
+   rect.top    = (int)dx11_frames.targetHeight
          - (dx11_frames.scissorRect[1] + dx11_frames.scissorRect[3]);
-   rect.bottom = (int)dx11_frames.height - dx11_frames.scissorRect[1];
+   rect.bottom = (int)dx11_frames.targetHeight - dx11_frames.scissorRect[1];
    ID3D11DeviceContext_RSSetScissorRects(d3d11.context, 1, &rect);
 }
 

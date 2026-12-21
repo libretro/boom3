@@ -114,6 +114,23 @@ int  d3d11_has_inplace(void);
 
 /* the frame's depth target, for the capability queries */
 d3d11_image_t *d3d11_frame_depth(void);
+/* what the target module needs of the frame's own image */
+unsigned                d3d11_frame_depth_id(void);
+ID3D11RenderTargetView *d3d11_frame_rtv(void);
+ID3D11Resource         *d3d11_frame_resource(void);
+void                    d3d11_frame_extent(unsigned *width, unsigned *height);
+/* the open target's size, which the viewport and scissor flip against */
+void                    d3d11_frame_target_extent(unsigned width, unsigned height);
+/* an image's resource, for the copies */
+ID3D11Resource         *d3d11_image_resource(unsigned image);
+
+int  d3d11_targets_init(void);
+void d3d11_targets_shutdown(void);
+/* the frame module asks the target module to open the frame's pass */
+int  d3d11_target_begin_frame(enum dx11_target target, unsigned width, unsigned height,
+      enum dx11_format sceneFormat);
+/* the composite the frame ends with */
+void d3d11_composite_get(unsigned char *program, float parms[4][4], unsigned *lut);
 
 /* the image table, for the modules that bind and resolve images */
 d3d11_image_t *d3d11_image_get(unsigned id);

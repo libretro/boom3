@@ -1,0 +1,531 @@
+/*
+ * d3d11_target: what the frame draws into, and the passes after it.
+ *
+ * The frame draws either straight into the image the frontend will read, or
+ * into a scene image the display transform reads afterwards - the HDR and
+ * supersampled paths.  The post chain then runs on target images, and the
+ * composite puts the result into the frame image.
+ *
+ * Switching targets is what a Vulkan render pass does and what D3D11 does
+ * with OMSetRenderTargets; the difference that matters is the in-place pass.
+ * Vulkan reads the frame image through an input attachment while writing it,
+ * which D3D11 has no equivalent for below feature level 12.0's rasterizer
+ * ordered views, so this takes a copy and samples that instead.  The copy is
+ * counted, because it is a full-resolution copy a frame that the Vulkan path
+ * does not make.
+ *
+ * C89, and MSVC builds it.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "d3d11_internal.h"
+
+typedef struct dx11_targets
+{
+   /* the scene image and its reference, when the frame does not draw
+    * straight into the frontend's image */
+   unsigned      scene;
+   unsigned      sceneWidth;
+   unsigned      sceneHeight;
+   unsigned char sceneFormat;
+   unsigned char sceneInFrame;   /* the scene was drawn into the frame image */
+
+   /* the image the in-place pass samples: a copy of the frame image */
+   unsigned      inplaceCopy;
+   unsigned      inplaceCopies;  /* how many were taken, reported at unload */
+
+   /* the open pass */
+   unsigned      openColor;      /* 0: the frame image */
+   unsigned      openDepth;
+   unsigned      openWidth;
+   unsigned      openHeight;
+   unsigned char depthReadOnly;  /* the depth is bound read-only and sampled */
+
+   /* what the scene's depth was, while a side target draws */
+   unsigned      sceneDepth;
+
+   /* the composite the frame ends with */
+   unsigned char compositeProgram;
+   float         compositeParms[4][4];
+   unsigned      compositeLut;
+
+   /* the capture the game asks for, delivered once the frame is off the GPU */
+   d3d11_capture_sink_t sink;
+} dx11_targets_t;
+
+static dx11_targets_t dx11_targets;
+
+/*
+================
+dx11_bind_target
+
+Binds a colour image and a depth image as the pass's targets, and puts the
+viewport and scissor on all of them.  A colour image of 0 is the frame
+image, which the frame module owns.
+================
+*/
+static void dx11_bind_target(unsigned color, unsigned depth, unsigned width, unsigned height,
+      int depthReadOnly)
+{
+   ID3D11RenderTargetView *rtv = NULL;
+   ID3D11DepthStencilView *dsv = NULL;
+   d3d11_image_t *im;
+
+   if (color)
+   {
+      im = d3d11_image_get(color);
+      if (im)
+         rtv = im->rtv;
+   }
+   else
+      rtv = d3d11_frame_rtv();
+
+   if (depth)
+   {
+      im = d3d11_image_get(depth);
+      if (im)
+         dsv = depthReadOnly && im->dsvRead ? im->dsvRead : im->dsv;
+   }
+
+   ID3D11DeviceContext_OMSetRenderTargets(d3d11.context, 1, &rtv, dsv);
+
+   dx11_targets.openColor     = color;
+   dx11_targets.openDepth     = depth;
+   dx11_targets.openWidth     = width;
+   dx11_targets.openHeight    = height;
+   dx11_targets.depthReadOnly = (unsigned char)(depthReadOnly != 0);
+
+   d3d11_frame_target_extent(width, height);
+   d3d11_viewport(0, 0, (int)width, (int)height);
+   d3d11_scissor(0, 0, (int)width, (int)height);
+}
+
+/*
+================
+dx11_scene_ensure
+
+The scene image, remade when its size or format changes.  That is an event -
+a resolution or an option change - and never something a frame does.
+================
+*/
+static int dx11_scene_ensure(unsigned width, unsigned height, enum dx11_format format)
+{
+   if (     dx11_targets.scene
+         && dx11_targets.sceneWidth  == width
+         && dx11_targets.sceneHeight == height
+         && dx11_targets.sceneFormat == (unsigned char)format)
+      return 1;
+
+   if (dx11_targets.scene)
+      d3d11_image_destroy(dx11_targets.scene);
+
+   dx11_targets.scene = d3d11_image_create_target(width, height, format);
+   if (!dx11_targets.scene)
+      return 0;
+
+   dx11_targets.sceneWidth  = width;
+   dx11_targets.sceneHeight = height;
+   dx11_targets.sceneFormat = (unsigned char)format;
+   return 1;
+}
+
+/*
+================
+d3d11_target_begin_frame
+
+Called by the frame module once it has the context and its own image: binds
+whichever target the frame draws into.
+================
+*/
+int d3d11_target_begin_frame(enum dx11_target target, unsigned width, unsigned height,
+      enum dx11_format sceneFormat)
+{
+   unsigned depth = d3d11_frame_depth_id();
+
+   if (target == DX11_TARGET_SCENE)
+   {
+      if (!dx11_scene_ensure(width, height, sceneFormat))
+         return 0;
+      dx11_targets.sceneInFrame = 0;
+      dx11_bind_target(dx11_targets.scene, depth, width, height, 0);
+      return 1;
+   }
+
+   dx11_targets.sceneInFrame = 1;
+   dx11_bind_target(0, depth, width, height, 0);
+   return 1;
+}
+
+/*
+================
+d3d11_image_scene_ref
+
+The scene image as something to sample, or 0 when the frame drew straight
+into the frontend's image and there is nothing separate to read.
+================
+*/
+unsigned d3d11_image_scene_ref(void)
+{
+   return dx11_targets.sceneInFrame ? 0 : dx11_targets.scene;
+}
+
+int d3d11_scene_in_frame(void)
+{
+   return dx11_targets.sceneInFrame;
+}
+
+void d3d11_target_extent(unsigned *width, unsigned *height)
+{
+   if (width)
+      *width = dx11_targets.openWidth;
+   if (height)
+      *height = dx11_targets.openHeight;
+}
+
+/*
+================
+d3d11_depth_read_begin
+
+Rebinds the open target with its depth read-only, so a pass may sample the
+depth it is testing against - which is what the soft particles do.  D3D11
+refuses to have the same resource bound for writing and reading at once, so
+this is the switch that makes it legal, and it holds until the pass writes
+depth or stencil again.
+================
+*/
+int d3d11_depth_read_begin(void)
+{
+   d3d11_image_t *depth = d3d11_image_get(dx11_targets.openDepth);
+
+   if (!depth || !depth->dsvRead)
+      return 0;
+   if (dx11_targets.depthReadOnly)
+      return 1;
+
+   dx11_bind_target(dx11_targets.openColor, dx11_targets.openDepth,
+         dx11_targets.openWidth, dx11_targets.openHeight, 1);
+   return 1;
+}
+
+unsigned d3d11_image_target_depth_ref(void)
+{
+   return dx11_targets.depthReadOnly ? dx11_targets.openDepth : 0;
+}
+
+unsigned d3d11_image_scene_depth_ref(void)
+{
+   return dx11_targets.sceneDepth;
+}
+
+/*
+================
+d3d11_post_begin
+
+A colour-only pass on a target image, drawn with fullscreen triangles.
+Beginning a pass ends the one before it, so its image can be sampled - which
+on D3D11 means unbinding it as a target, because a resource cannot be a
+render target and a shader resource at once.
+================
+*/
+int d3d11_post_begin(unsigned target, unsigned width, unsigned height)
+{
+   if (target && !d3d11_image_get(target))
+      return 0;
+
+   /* nothing samples depth in a post pass */
+   dx11_bind_target(target, 0, width, height, 0);
+   return 1;
+}
+
+void d3d11_post_end(void)
+{
+   ID3D11RenderTargetView *none = NULL;
+
+   /* let go of the target so the next pass may sample it */
+   ID3D11DeviceContext_OMSetRenderTargets(d3d11.context, 1, &none, NULL);
+   dx11_targets.openColor = 0;
+}
+
+/*
+================
+d3d11_post_begin_inplace
+
+The frame image read and written in one pass: the display transform without
+a second image.  Vulkan does it through an input attachment, which D3D11 has
+no equivalent for below feature level 12.0's rasterizer ordered views, so a
+copy of the frame image is made and the pass samples that.
+
+The copy is what the Vulkan path does not do, so it is counted; where the
+device has ROVs the pass could read the target itself, and the engine side
+is told by what this returns rather than being left to assume.
+================
+*/
+int d3d11_post_begin_inplace(void)
+{
+   unsigned w = 0, h = 0;
+
+   d3d11_frame_extent(&w, &h);
+   if (!w || !h)
+      return 0;
+
+   /* the image the pass samples: the frame image as it stands */
+   if (     !dx11_targets.inplaceCopy
+         || dx11_targets.sceneWidth != w
+         || dx11_targets.sceneHeight != h)
+   {
+      if (dx11_targets.inplaceCopy)
+         d3d11_image_destroy(dx11_targets.inplaceCopy);
+      dx11_targets.inplaceCopy = d3d11_image_create_target(w, h, DX11_FORMAT_RGBA8);
+      if (!dx11_targets.inplaceCopy)
+         return 0;
+   }
+
+   {
+      d3d11_image_t *copy = d3d11_image_get(dx11_targets.inplaceCopy);
+      ID3D11Resource *frame = d3d11_frame_resource();
+
+      if (!copy || !frame)
+         return 0;
+      ID3D11DeviceContext_CopyResource(d3d11.context, copy->resource, frame);
+      dx11_targets.inplaceCopies++;
+   }
+
+   dx11_bind_target(0, 0, w, h, 0);
+   return 1;
+}
+
+unsigned d3d11_inplace_copies(void)
+{
+   return dx11_targets.inplaceCopies;
+}
+
+/*
+================
+d3d11_side_begin
+
+A side target: a colour image and a depth image of one size, drawn with the
+scene's state.  The scene's depth becomes something to sample while this
+runs, which is what d3d11_image_scene_depth_ref answers.
+================
+*/
+int d3d11_side_begin(unsigned color, unsigned depth)
+{
+   d3d11_image_t *im = d3d11_image_get(color);
+
+   if (!im || !d3d11_image_get(depth))
+      return 0;
+
+   dx11_targets.sceneDepth = d3d11_frame_depth_id();
+   dx11_bind_target(color, depth, im->width, im->height, 0);
+   return 1;
+}
+
+void d3d11_side_end(void)
+{
+   unsigned w = 0, h = 0;
+
+   dx11_targets.sceneDepth = 0;
+   d3d11_frame_extent(&w, &h);
+
+   /* back to whatever the frame was drawing into, depth writable again */
+   dx11_bind_target(dx11_targets.sceneInFrame ? 0 : dx11_targets.scene,
+         d3d11_frame_depth_id(), w, h, 0);
+}
+
+/*
+================
+d3d11_copy_color
+d3d11_copy_depth
+d3d11_copy_color_part
+
+The frame's scene copies, for the stages that read them: _currentRender and
+_currentDepth.  The engine's rectangle is measured from the bottom, as GL
+has it, so it is flipped here.
+================
+*/
+static void dx11_copy_region(unsigned image, ID3D11Resource *src, int x, int y, int w, int h,
+      int dstX, int dstY)
+{
+   d3d11_image_t *im = d3d11_image_get(image);
+   D3D11_BOX box;
+   unsigned th = 0, tw = 0;
+
+   if (!im || !src || w <= 0 || h <= 0)
+      return;
+   d3d11_target_extent(&tw, &th);
+   if (!th)
+      return;
+
+   memset(&box, 0, sizeof(box));
+   box.left   = (UINT)x;
+   box.right  = (UINT)(x + w);
+   box.top    = (UINT)((int)th - (y + h));
+   box.bottom = (UINT)((int)th - y);
+   box.front  = 0;
+   box.back   = 1;
+
+   ID3D11DeviceContext_CopySubresourceRegion(d3d11.context, im->resource, 0,
+         (UINT)dstX, (UINT)dstY, 0, src, 0, &box);
+}
+
+void d3d11_copy_color(unsigned image, int x, int y, int w, int h)
+{
+   ID3D11Resource *src = dx11_targets.openColor
+         ? d3d11_image_resource(dx11_targets.openColor) : d3d11_frame_resource();
+
+   dx11_copy_region(image, src, x, y, w, h, 0, 0);
+}
+
+void d3d11_copy_color_part(unsigned image, int x, int y, int w, int h,
+      int px, int py, int pw, int ph)
+{
+   ID3D11Resource *src = dx11_targets.openColor
+         ? d3d11_image_resource(dx11_targets.openColor) : d3d11_frame_resource();
+
+   /* the part px, py, pw, ph of that rectangle, from its corner */
+   dx11_copy_region(image, src, x + px, y + py, pw, ph, (unsigned)px, (unsigned)py);
+}
+
+void d3d11_copy_depth(unsigned image, int x, int y, int w, int h)
+{
+   dx11_copy_region(image, d3d11_image_resource(dx11_targets.openDepth), x, y, w, h, 0, 0);
+}
+
+/*
+================
+d3d11_set_composite
+
+The composite the frame ends with: the scene image into the frame image with
+the given program, its parameters, and a lookup image where the program
+takes one.  The frame module runs it at end_frame.
+================
+*/
+void d3d11_set_composite(enum dx11_program program, const float parms[4][4], unsigned lut)
+{
+   dx11_targets.compositeProgram = (unsigned char)program;
+   if (parms)
+      memcpy(dx11_targets.compositeParms, parms, sizeof(dx11_targets.compositeParms));
+   else
+      memset(dx11_targets.compositeParms, 0, sizeof(dx11_targets.compositeParms));
+   dx11_targets.compositeLut = lut;
+}
+
+void d3d11_composite_get(unsigned char *program, float parms[4][4], unsigned *lut)
+{
+   if (program)
+      *program = dx11_targets.compositeProgram;
+   if (parms)
+      memcpy(parms, dx11_targets.compositeParms, sizeof(dx11_targets.compositeParms));
+   if (lut)
+      *lut = dx11_targets.compositeLut;
+}
+
+/*
+================
+d3d11_flush
+
+Submits what the frame has recorded so far and records on.  D3D11's
+immediate context has nothing to submit - the driver is already taking the
+commands - so this is where the Vulkan backend's mid-frame submit happens
+and here it is nothing.  It stays in the ABI because the engine side calls
+it and a backend that needs it has it.
+================
+*/
+void d3d11_flush(void)
+{
+}
+
+/*
+================
+d3d11_presented
+
+After the frontend was given the frame.  The textures are per sync index and
+the frontend says when it is done with one, so there is nothing to release
+here either.
+================
+*/
+void d3d11_presented(void)
+{
+}
+
+/*
+================
+d3d11_set_capture_sink
+d3d11_capture
+
+The objective screenshots the game asks for in play.  A read back is the one
+thing AGENTS.md allows to leave the GPU, and never with a wait: the
+rectangle is copied into a staging texture the GPU fills, and the pixels are
+taken when the frame is off the GPU - a frame or three later, polled, never
+waited for.
+
+Not yet wired: the staging texture and its poll belong with the frame's own
+per-index resources, so this is where they will go.  Until then a capture is
+refused rather than silently returning a black image, and the engine side
+sees the refusal.
+================
+*/
+void d3d11_set_capture_sink(d3d11_capture_sink_t sink)
+{
+   dx11_targets.sink = sink;
+}
+
+int d3d11_capture(int x, int y, int w, int h, const char *name)
+{
+   (void)x;
+   (void)y;
+   (void)w;
+   (void)h;
+   (void)name;
+   return 0;
+}
+
+/*
+================
+d3d11_shadow_queue
+d3d11_shadow_find
+
+Shadow volumes built on the GPU.  This backend does not build them, which
+d3d11_shadows_available() says, so the engine builds them on the CPU and
+never gets here; these answer 0 so that a caller which did get here draws
+the triangles it already has rather than nothing.
+================
+*/
+unsigned d3d11_shadow_queue(const void *key, const d3d11_shadow_volume_t *volume)
+{
+   (void)key;
+   (void)volume;
+   return 0;
+}
+
+unsigned d3d11_shadow_find(const void *key)
+{
+   (void)key;
+   return 0;
+}
+
+/*
+================
+d3d11_targets_init
+================
+*/
+int d3d11_targets_init(void)
+{
+   memset(&dx11_targets, 0, sizeof(dx11_targets));
+   return 1;
+}
+
+/*
+================
+d3d11_targets_shutdown
+================
+*/
+void d3d11_targets_shutdown(void)
+{
+   if (dx11_targets.scene)
+      d3d11_image_destroy(dx11_targets.scene);
+   if (dx11_targets.inplaceCopy)
+      d3d11_image_destroy(dx11_targets.inplaceCopy);
+   memset(&dx11_targets, 0, sizeof(dx11_targets));
+}

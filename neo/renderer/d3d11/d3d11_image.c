@@ -48,6 +48,20 @@ d3d11_image_t *d3d11_image_get(unsigned id)
 
 /*
 ================
+d3d11_image_resource
+
+An image's resource, for the copies the target module makes.
+================
+*/
+ID3D11Resource *d3d11_image_resource(unsigned image)
+{
+   d3d11_image_t *im = d3d11_image_get(image);
+
+   return im ? im->resource : NULL;
+}
+
+/*
+================
 d3d11_image_slot
 
 The lowest free slot.  Slot 0 is never handed out, so an id of 0 is always

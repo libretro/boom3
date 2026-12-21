@@ -258,6 +258,7 @@ int d3d11_init(const struct retro_hw_render_interface_d3d11 *iface,
    if (     !d3d11_images_init()
          || !d3d11_buffers_init()
          || !d3d11_states_init()
+         || !d3d11_targets_init()
          || !d3d11_frames_init()
          || !d3d11_draws_init())
    {
@@ -283,6 +284,7 @@ void d3d11_shutdown(void)
    d3d11.ready = 0;
    d3d11_draws_shutdown();
    d3d11_frames_shutdown();
+   d3d11_targets_shutdown();
    d3d11_states_shutdown();
    d3d11_buffers_shutdown();
    d3d11_images_shutdown();

@@ -119,30 +119,6 @@ unsigned d3d11_image_create_target(unsigned width, unsigned height, enum dx11_fo
 void     d3d11_image_destroy(unsigned image);
 void     d3d11_image_filter(unsigned image, enum dx11_filter filter, enum dx11_wrap wrap, int anisotropy);
 
-/* --- the frame ----------------------------------------------------------- */
-
-/* Waits for the frontend to be done with this frame's texture, takes the
- * device context and binds the frame's target.  0 when the frame cannot be
- * started, in which case nothing was taken. */
-int  d3d11_begin_frame(unsigned width, unsigned height);
-/* Hands the texture to the frontend and gives the context back.  The
- * caller then calls video_refresh; the lock may not be held across it. */
-int  d3d11_end_frame(void);
-
-/* The frame image's format.  The frontend reads it as it is, so a PQ frame
- * is 10-bit.  A change remakes the images, so it is refused during a
- * frame. */
-int  d3d11_frame_format(enum dx11_format format);
-
-/* viewport and scissor in window pixels, origin bottom-left as the engine
- * has them; the backend flips */
-void d3d11_viewport(int x, int y, int w, int h);
-void d3d11_scissor(int x, int y, int w, int h);
-/* the weapon's halved depth range */
-void d3d11_depth_range(float near_, float far_);
-/* colour, depth and stencil to the given value */
-void d3d11_clear(int color, int depth, int stencil, const float rgba[4], unsigned stencilValue);
-
 /* The frame's render target, chosen at begin: the frontend's image itself
  * (zero copies) or the scene image the composite reads. */
 enum dx11_target
@@ -158,6 +134,74 @@ enum dx11_pass
    DX11_PASS_POST,       /* a colour-only post pass (d3d11_post_begin) */
    DX11_PASS_INPLACE     /* the frame image read and written in place */
 };
+
+/* --- the frame ----------------------------------------------------------- */
+
+/* Waits for the frontend to be done with this frame's texture, takes the
+ * device context and opens the pass on the target of the given size: the
+ * frontend's image itself, or a scene image the composite reads.  0 when
+ * the frame cannot be started, in which case nothing was taken. */
+int  d3d11_begin_frame(enum dx11_target target, unsigned width, unsigned height,
+      enum dx11_format sceneFormat);
+/* Hands the texture to the frontend and gives the context back.  The
+ * caller then calls video_refresh; the lock may not be held across it. */
+int  d3d11_end_frame(void);
+
+/* The frame image's format.  The frontend reads it as it is, so a PQ frame
+ * is 10-bit.  A change remakes the images, so it is refused during a
+ * frame. */
+int  d3d11_frame_format(enum dx11_format format);
+
+/* submits what the frame has recorded so far, and records on */
+void d3d11_flush(void);
+/* after the frontend was given the frame */
+void d3d11_presented(void);
+
+/* The post chain, after the scene and before the frame image: passes on
+ * target images, or on the frame image itself (target 0), each drawn with
+ * fullscreen triangles.  Beginning a pass ends the one before it, so its
+ * image can be sampled. */
+int  d3d11_post_begin(unsigned target, unsigned width, unsigned height);
+void d3d11_post_end(void);
+/* The frame image read and written in one pass.  D3D11 has no input
+ * attachment, so this takes a copy of the frame image and the pass samples
+ * that; d3d11_inplace_copies counts them. */
+int  d3d11_post_begin_inplace(void);
+unsigned d3d11_inplace_copies(void);
+/* whether this frame's scene was drawn into the frame image itself */
+int  d3d11_scene_in_frame(void);
+
+/* the scene image as something to sample; 0 when the frame drew straight
+ * into the frontend's image */
+unsigned d3d11_image_scene_ref(void);
+/* The open target's depth, sampled in place: begin rebinds the pass with the
+ * depth read-only, and the reference samples it there. */
+int      d3d11_depth_read_begin(void);
+unsigned d3d11_image_target_depth_ref(void);
+void     d3d11_target_extent(unsigned *width, unsigned *height);
+/* the scene's depth while a side target draws */
+unsigned d3d11_image_scene_depth_ref(void);
+
+/* A side target: a colour image and a depth image of one size, drawn with
+ * the scene's state.  End reopens the frame's own target. */
+int  d3d11_side_begin(unsigned color, unsigned depth);
+void d3d11_side_end(void);
+
+/* the frame's scene copies for the stages that read them; the engine's
+ * rectangle is measured from the bottom and is flipped by the backend */
+void d3d11_copy_color(unsigned image, int x, int y, int w, int h);
+void d3d11_copy_depth(unsigned image, int x, int y, int w, int h);
+void d3d11_copy_color_part(unsigned image, int x, int y, int w, int h,
+      int px, int py, int pw, int ph);
+
+/* viewport and scissor in window pixels, origin bottom-left as the engine
+ * has them; the backend flips */
+void d3d11_viewport(int x, int y, int w, int h);
+void d3d11_scissor(int x, int y, int w, int h);
+/* the weapon's halved depth range */
+void d3d11_depth_range(float near_, float far_);
+/* colour, depth and stencil to the given value */
+void d3d11_clear(int color, int depth, int stencil, const float rgba[4], unsigned stencilValue);
 
 /* --- the state a draw binds ---------------------------------------------- *
  *
@@ -311,6 +355,44 @@ typedef struct d3d11_draw
    unsigned char transmit;      /* alpha keeps what is left of the destination */
    unsigned shadowVolume;       /* a volume built on the GPU: its indexes replace the draw's */
 } d3d11_draw_t;
+
+/* The engine's rectangle of the current target, into a staging buffer the
+ * GPU fills; the sink gets the pixels once the frame is off the GPU, on the
+ * main thread, never waited for. */
+typedef void (*d3d11_capture_sink_t)(const unsigned char *pixels, unsigned width,
+      unsigned height, enum dx11_format format, const char *name);
+void d3d11_set_capture_sink(d3d11_capture_sink_t sink);
+int  d3d11_capture(int x, int y, int w, int h, const char *name);
+
+/* What R_CreateVertexProgramTurboShadowVolume would build from a surface,
+ * built by compute instead.  This backend does not build them, which
+ * d3d11_shadows_available() says; the shape is here because the engine side
+ * names it. */
+typedef struct d3d11_shadow_volume
+{
+   unsigned vertexBuffer;       /* the shadow cache: per vertex w 1, then w 0 */
+   unsigned vertexOffset;       /* bytes */
+   unsigned indexBuffer;        /* the surface's triangles */
+   unsigned indexOffset;        /* bytes */
+   unsigned numIndexes;
+   unsigned silBuffer;          /* per sil edge v1 v2 p1 p2 */
+   unsigned silOffset;          /* bytes */
+   unsigned numSilEdges;
+   unsigned planeBuffer;        /* the CPU's face planes, an idPlane per triangle */
+   unsigned planeOffset;        /* bytes */
+   unsigned cullPlanes;         /* bit i: cull against clipPlanes[i] */
+   float lightOrigin[3];        /* facing's, in surface space */
+   float clipPlanes[6][4];      /* the light frustum, in surface space */
+   unsigned char shortIndexes;
+   unsigned char dotOrder;      /* R_ShadowDotOrder */
+} d3d11_shadow_volume_t;
+
+unsigned d3d11_shadow_queue(const void *key, const d3d11_shadow_volume_t *volume);
+unsigned d3d11_shadow_find(const void *key);
+
+/* the composite: the scene image into the frame image with the given
+ * program, its parms, and a LUT image when the program takes one */
+void d3d11_set_composite(enum dx11_program program, const float parms[4][4], unsigned lut);
 
 void d3d11_set_view(const d3d11_view_block_t *view);
 void d3d11_draw(const d3d11_draw_t *draw);
