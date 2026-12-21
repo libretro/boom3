@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""dxbc.py: the bookkeeping around the D3D11 renderer's shader bytecode.
+"""dxbc.py: the bookkeeping around the Direct3D renderers' shader bytecode.
 
   dxbc.py srchash <shader> [defines...]   the hash a generated header records
-  dxbc.py index                           write neo/renderer/d3d11/dxbc/dxbc_index.h
-  dxbc.py check                           the committed bytecode is whole and current
+  dxbc.py index [d3d11|d3d12]             write that renderer's index header
+  dxbc.py check [d3d11|d3d12]             the committed bytecode is whole and current
+  dxbc.py sign <container>                write a container's hash in place
 
 The bytecode is built by compile.sh and committed; nothing here compiles a
 shader.  What this does is the part that can be checked anywhere:
@@ -30,7 +31,6 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 SHADERS = os.path.join(ROOT, "neo", "renderer", "vk", "shaders")
 PIPELINE = os.path.join(ROOT, "neo", "renderer", "vk", "vk_pipeline.c")
 BACKEND = os.path.join(ROOT, "neo", "renderer", "vk", "vk_backend.h")
-OUT = os.path.join(ROOT, "neo", "renderer", "d3d11", "dxbc")
 COMPILE = os.path.join(HERE, "compile.sh")
 
 
@@ -126,8 +126,29 @@ def dxbc_checksum(blob):
 
 # --- the generated headers --------------------------------------------------
 
-def read_header(name):
-    path = os.path.join(OUT, name + ".h")
+# What differs between the two renderers' bytecode: where it lives, what its
+# symbols are called, and which chunk holds the code.  The DXIL container is
+# the DXBC container with other chunks in it, hashed the same way; what
+# dxil.dll does when it "signs" one is write that hash.
+KINDS = {
+    "d3d11": {
+        "dir": os.path.join(ROOT, "neo", "renderer", "d3d11", "dxbc"),
+        "index": "dxbc_index.h", "sym": "dxbc", "px": "DX11", "tpx": "dx11",
+        "present": "DX11_DXBC_PRESENT", "guard": "DX11_DXBC_INDEX_H",
+        "code": ("SHEX", "SHDR"), "what": "D3D11 renderer", "compute": False,
+    },
+    "d3d12": {
+        "dir": os.path.join(ROOT, "neo", "renderer", "d3d12", "dxil"),
+        "index": "dxil_index.h", "sym": "dxil", "px": "DX12", "tpx": "dx12",
+        "present": "DX12_DXIL_PRESENT", "guard": "DX12_DXIL_INDEX_H",
+        "code": ("DXIL",), "what": "D3D12 renderer", "compute": True,
+    },
+}
+OUT = KINDS["d3d11"]["dir"]
+
+
+def read_header(name, kind="d3d11"):
+    path = os.path.join(KINDS[kind]["dir"], name + ".h")
     text = open(path).read()
     src = re.search(r"source-sha256: ([0-9a-f]{64})", text)
     data = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", text.split("{", 1)[1]))
@@ -147,41 +168,53 @@ def chunks(blob):
 def input_semantics(blob):
     """(name, index) of each element of a shader's input signature."""
     c = chunks(blob)
-    sig = c.get("ISGN") or c.get("ISG1")
+    if "ISG1" in c:
+        sig, size, at = c["ISG1"], 32, 4      # a stream number leads each element
+    else:
+        sig, size, at = c["ISGN"], 24, 0
     count = struct.unpack_from("<I", sig, 0)[0]
     out = []
     for i in range(count):
-        name_off, index = struct.unpack_from("<II", sig, 8 + i * 24)
+        name_off, index = struct.unpack_from("<II", sig, 8 + i * size + at)
         end = sig.index(b"\0", name_off)
         out.append((sig[name_off:end].decode(), index))
     return out
 
 
-def cmd_index():
+def used_shaders(kind):
+    used = []
+    for vs, ps in programs():
+        for n in (vs, ps):
+            if n not in used:
+                used.append(n)
+    if KINDS[kind]["compute"]:
+        used += [n for n, v in variants().items() if v[1] == "cs"]
+    return used
+
+
+def cmd_index(kind):
+    k = KINDS[kind]
     progs = programs()
     names = program_names()
     if len(progs) != len(names):
         sys.exit("vk_pipeline.c has %d programs, vk_backend.h names %d" % (len(progs), len(names)))
-    used = []
-    for vs, ps in progs:
-        for n in (vs, ps):
-            if n not in used:
-                used.append(n)
-    with open(os.path.join(OUT, "dxbc_index.h"), "w") as f:
+    used = used_shaders(kind)
+    px, tpx, sym = k["px"], k["tpx"], k["sym"]
+    with open(os.path.join(k["dir"], k["index"]), "w") as f:
         f.write("""/*
- * dxbc_index: the shader bytecode the D3D11 renderer draws with.
+ * %s: the shader bytecode the %s draws with.
  *
  * Made by tools/d3d_shaders/compile.sh (dxbc.py index), do not edit.  The
  * table is the Vulkan backend's program table (vk_pipeline.c, sources[])
  * read in its order, so a program number means the same shaders under
  * either backend.
  */
-#ifndef DX11_DXBC_INDEX_H
-#define DX11_DXBC_INDEX_H
+#ifndef %s
+#define %s
 
-#define DX11_DXBC_PRESENT 1
+#define %s 1
 
-typedef struct dx11_program_source
+typedef struct %s_program_source
 {
    const unsigned char *vs;
    unsigned             vsBytes;
@@ -189,43 +222,40 @@ typedef struct dx11_program_source
    unsigned             psBytes;
    unsigned char        layout;       /* enum vkb_vertex_layout */
    unsigned char        fullscreen;   /* takes its triangle from the vertex index */
-} dx11_program_source_t;
+} %s_program_source_t;
 
-""")
+""" % (k["index"][:-2], k["what"], k["guard"], k["guard"], k["present"], tpx, tpx))
         for n in used:
             f.write('#include "%s.h"\n' % n)
-        f.write("\n#define DX11_BC(name) dxbc_##name, (unsigned)sizeof(dxbc_##name)\n\n")
-        f.write("static const dx11_program_source_t dx11_program_sources[VKB_PROGRAM_COUNT] =\n{\n")
+        f.write("\n#define %s_BC(name) %s_##name, (unsigned)sizeof(%s_##name)\n\n" % (px, sym, sym))
+        f.write("static const %s_program_source_t %s_program_sources[VKB_PROGRAM_COUNT] =\n{\n" % (tpx, tpx))
         for i, (vs, ps) in enumerate(progs):
             layout = "VKB_VERTEX_SHADOW" if vs == "shadow_vert" else "VKB_VERTEX_DRAWVERT"
-            f.write("   { DX11_BC(%s), DX11_BC(%s), %s, %d }%s /* %s */\n" % (
-                vs, ps, layout, 1 if vs == "blit_vert" else 0,
+            f.write("   { %s_BC(%s), %s_BC(%s), %s, %d }%s /* %s */\n" % (
+                px, vs, px, ps, layout, 1 if vs == "blit_vert" else 0,
                 "," if i + 1 < len(progs) else " ", names[i]))
-        f.write("};\n\n#undef DX11_BC\n\n#endif\n")
-    print("dxbc_index.h: %d programs, %d shaders" % (len(progs), len(used)))
+        f.write("};\n\n#undef %s_BC\n\n#endif\n" % px)
+    print("%s: %d programs, %d shaders" % (k["index"], len(progs), len(used)))
 
 
-def cmd_check():
-    index = os.path.join(OUT, "dxbc_index.h")
-    if "#define DX11_DXBC_PRESENT 1" not in open(index).read():
-        print("D3D11 bytecode not built yet (placeholder index); nothing to check")
-        return
+def cmd_check(kind):
+    k = KINDS[kind]
+    index = os.path.join(k["dir"], k["index"])
+    if not os.path.exists(index) or ("#define %s 1" % k["present"]) not in open(index).read():
+        print("%s bytecode not built yet; nothing to check" % k["what"])
+        return 0
     var = variants()
     bad = 0
-    used = []
-    for vs, ps in programs():
-        for n in (vs, ps):
-            if n not in used:
-                used.append(n)
+    used = used_shaders(kind)
     index_text = open(index).read()
-    expect = "".join("DX11_BC(%s), DX11_BC(%s)," % p for p in programs())
-    got = "".join(re.findall(r"DX11_BC\(\w+\), DX11_BC\(\w+\),", index_text))
+    expect = "".join("%s_BC(%s), %s_BC(%s)," % (k["px"], p[0], k["px"], p[1]) for p in programs())
+    got = "".join(re.findall(r"%s_BC\(\w+\), %s_BC\(\w+\)," % (k["px"], k["px"]), index_text))
     if expect != got:
-        print("FAILED: dxbc_index.h is not vk_pipeline.c's program table; run compile.sh")
+        print("FAILED: %s is not vk_pipeline.c's program table; run compile.sh" % k["index"])
         bad += 1
     for n in used:
         try:
-            src, blob = read_header(n)
+            src, blob = read_header(n, kind)
         except OSError:
             print("FAILED: %s: no bytecode" % n)
             bad += 1
@@ -240,20 +270,23 @@ def cmd_check():
                 n, struct.unpack_from("<I", blob, 24)[0], len(blob)))
             bad += 1
         if dxbc_checksum(blob) != blob[4:20]:
-            print("FAILED: %s: checksum does not match; the runtime would refuse it" % n)
+            print("FAILED: %s: hash does not match; the runtime would refuse it" % n)
             bad += 1
         c = chunks(blob)
-        if not ("SHEX" in c or "SHDR" in c):
-            print("FAILED: %s: no shader code chunk" % n)
+        code = None
+        for tag in k["code"]:
+            code = code or c.get(tag)
+        if not code:
+            print("FAILED: %s: no %s chunk" % (n, "/".join(k["code"])))
             bad += 1
         else:
-            code = c.get("SHEX") or c.get("SHDR")
-            kind = struct.unpack_from("<I", code, 0)[0] >> 16
-            if kind != {"ps": 0, "vs": 1}[profile]:
+            # both begin with the program version: the stage in its top half
+            stage = struct.unpack_from("<I", code, 0)[0] >> 16
+            if stage != {"ps": 0, "vs": 1, "cs": 5}[profile]:
                 print("FAILED: %s: is not a %s" % (n, profile))
                 bad += 1
         if profile == "vs":
-            # what the input layouts in d3d11_draw.c declare
+            # what the input layouts in the draw module declare
             have = 1 if n == "shadow_vert" else 6
             for name, idx in input_semantics(blob):
                 if name == "SV_VertexID":
@@ -264,9 +297,18 @@ def cmd_check():
         if src != srchash(file, defines):
             print("FAILED: %s: %s or what it includes changed since the bytecode was built; run compile.sh" % (n, file))
             bad += 1
-    if bad:
-        sys.exit(1)
-    print("%d D3D11 shaders: containers whole, checksums good, current with the GLSL" % len(used))
+    if not bad:
+        print("%d %s shaders: containers whole, hashes good, current with the GLSL" % (len(used), k["what"].split()[0]))
+    return bad
+
+
+def cmd_sign(path):
+    """Write a container's hash in place, as dxil.dll's validator does."""
+    blob = bytearray(open(path, "rb").read())
+    if blob[:4] != b"DXBC" or struct.unpack_from("<I", blob, 24)[0] != len(blob):
+        sys.exit("%s: not a DXBC container" % path)
+    blob[4:20] = dxbc_checksum(bytes(blob))
+    open(path, "wb").write(blob)
 
 
 if __name__ == "__main__":
@@ -274,8 +316,12 @@ if __name__ == "__main__":
     if cmd == "srchash":
         print(srchash(sys.argv[2], sys.argv[3:]))
     elif cmd == "index":
-        cmd_index()
+        cmd_index(sys.argv[2] if len(sys.argv) > 2 else "d3d11")
     elif cmd == "check":
-        cmd_check()
+        kinds = sys.argv[2:] or sorted(KINDS)
+        if sum(cmd_check(kind) for kind in kinds):
+            sys.exit(1)
+    elif cmd == "sign":
+        cmd_sign(sys.argv[2])
     else:
         sys.exit(__doc__)

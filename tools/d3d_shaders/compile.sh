@@ -23,10 +23,16 @@
 #                     vkd3d-compiler        anywhere (vkd3d 2.1 or later:
 #                                           earlier ones lack intrinsics
 #                                           the display transform uses)
-#   HLSL  -> DXIL     dxc                   anywhere to compile, Windows
-#                                           to sign (dxil.dll); D3D12 will
-#                                           not load unsigned bytecode
-#                                           outside developer mode
+#   HLSL  -> DXIL     dxc, or               anywhere
+#   SPIR-V-> DXIL     spirv2dxil            anywhere (Mesa's translator,
+#                                           -Dspirv-to-dxil=true; it takes
+#                                           the SPIR-V itself, so that path
+#                                           has no HLSL in it at all)
+#
+# D3D12 will not load a DXIL container without its hash.  The hash is the
+# DXBC container's own checksum, which is all dxil.dll's "signing" writes
+# once its validator has passed the module; dxbc.py sign writes it here, so
+# no Windows host is needed for that either.
 #
 # fxc is used where it is on the path, vkd3d-compiler otherwise, and each
 # generated header says which made it.  D3D11 gets the vertex and pixel
@@ -44,6 +50,8 @@ dxilout="$here/../../neo/renderer/d3d12/dxil"
 stages=all
 dxbc_cc=
 dxbc_by=
+dxil_cc=
+dxil_by=
 for arg in "$@"; do
 	case $arg in
 		stages=*) stages=${arg#stages=} ;;
@@ -65,7 +73,16 @@ if [ "$stages" = all ]; then
 	else
 		echo "note: neither fxc nor an HLSL-capable vkd3d-compiler found, DXBC not built" >&2
 	fi
-	have dxc || echo "note: dxc not found, DXIL not built" >&2
+	if have dxc; then
+		dxil_cc=dxc
+		dxil_by=$(dxc --version 2>/dev/null | head -n 1)
+		[ -n "$dxil_by" ] || dxil_by=dxc
+	elif have spirv2dxil; then
+		dxil_cc=spirv2dxil
+		dxil_by="spirv2dxil (Mesa ${MESA_VERSION:-, version not given})"
+	else
+		echo "note: neither dxc nor spirv2dxil found, DXIL not built" >&2
+	fi
 fi
 
 tmp=$(mktemp -d)
@@ -136,6 +153,15 @@ glsl_stage() {
 	esac
 }
 
+# spirv2dxil's name for a profile's stage
+dxil_stage() {
+	case $1 in
+		vs) echo vertex ;;
+		ps) echo fragment ;;
+		cs) echo compute ;;
+	esac
+}
+
 # Emit a bytecode file as the C array the core carries, in the shape
 # tools/vk_shaders/compile.sh emits SPIR-V in.
 emit() {
@@ -187,12 +213,27 @@ echo "$variants" | while read -r name file profile defines; do
 			"$dxbc_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
 	fi
 
-	if have dxc; then
+	if [ -n "$dxil_cc" ]; then
 		mkdir -p "$dxilout"
-		dxc -nologo -T "${profile}_6_0" -E main -O3 -Fo "$tmp/$name.dxil" \
-			"$hlsltmp/$name.sm60.hlsl" > "$tmp/log" 2>&1 \
-			|| { echo "$name: HLSL to DXIL failed"; cat "$tmp/log"; exit 1; }
-		emit "$tmp/$name.dxil" "dxil_$name" "$dxilout/$name.h" "$file $defines"
+		if [ "$dxil_cc" = dxc ]; then
+			dxc -nologo -T "${profile}_6_0" -E main -O3 -Fo "$tmp/$name.dxil" \
+				"$hlsltmp/$name.sm60.hlsl" > "$tmp/log" 2>&1 \
+				|| { echo "$name: HLSL to DXIL failed"; cat "$tmp/log"; exit 1; }
+		else
+			# -m is the minor version: shader model 6.0, which every
+			# D3D12 driver takes.  It exits 0 on a failed conversion, so
+			# what is checked is that it wrote something.
+			rm -f "$tmp/$name.dxil"
+			spirv2dxil -s "$(dxil_stage "$profile")" -e main -m 0 \
+				-o "$tmp/$name.dxil" "$tmp/$name.spv" > "$tmp/log" 2>&1 || true
+			[ -s "$tmp/$name.dxil" ] \
+				|| { echo "$name: SPIR-V to DXIL failed"; cat "$tmp/log"; exit 1; }
+		fi
+		# the container's hash, whoever made it: dxc leaves it for dxil.dll
+		# where that is not beside it, spirv2dxil always
+		python3 "$here/dxbc.py" sign "$tmp/$name.dxil"
+		emit "$tmp/$name.dxil" "dxil_$name" "$dxilout/$name.h" "$file $defines" \
+			"$dxil_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
 	fi
 
 	echo "$name: $(stat -c %s "$tmp/$name.spv") bytes SPIR-V"
@@ -201,8 +242,12 @@ done
 # The D3D11 program table, from the Vulkan backend's, and a look over what
 # was just written.
 if [ -n "$dxbc_cc" ]; then
-	python3 "$here/dxbc.py" index
-	python3 "$here/dxbc.py" check
+	python3 "$here/dxbc.py" index d3d11
+	python3 "$here/dxbc.py" check d3d11
+fi
+if [ -n "$dxil_cc" ]; then
+	python3 "$here/dxbc.py" index d3d12
+	python3 "$here/dxbc.py" check d3d12
 fi
 
 # the trap removes $tmp, and the HLSL inside it with it
