@@ -1936,6 +1936,7 @@ bool RB_VK_Deferred( void );   // a frame is on the thread: EndFrame leaves its 
 void RB_VK_Sync( void );
 void RB_VK_Shutdown( void );
 void RB_VK_WarmPipelines( void );
+bool RB_VK_OffsetsChanged( void );  // a polygon offset cvar moved: warm again
 void RB_VK_WarmMaterial( const idMaterial *shader );
 void RB_VK_SceneSize( int *width, int *height );   // the frame's scene size, as handed over
 void RB_VK_ShadowsUp( void );     // after vkb_init: whether shadow volumes are built on the GPU

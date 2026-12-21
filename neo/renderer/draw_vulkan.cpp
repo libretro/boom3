@@ -2596,6 +2596,37 @@ static void RB_VK_WarmStage( vkb_draw_t *draw, enum vkb_format format, unsigned 
 
 /*
 ====================
+RB_VK_WarmDepthFill
+
+The depth fill's pipelines for one cull and one polygon offset: opaque and
+alpha tested, each plain and with the subview blend, with and without a
+clip plane.
+====================
+*/
+static void RB_VK_WarmDepthFill( int cull, bool hasOffset, float offset, enum vkb_format format ) {
+	vkb_draw_t draw;
+	int clip;
+	for ( clip = 0; clip < 2; clip++ ) {
+		memset( &draw, 0, sizeof( draw ) );
+		draw.cull = (unsigned char)cull;
+		if ( hasOffset ) {
+			RB_VK_PolygonOffset( &draw, offset );
+		}
+		draw.program = clip ? VKB_PROGRAM_ZFILL_CLIP : VKB_PROGRAM_ZFILL_OPAQUE;
+		draw.stateBits = GLS_DEPTHFUNC_LESS;
+		RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
+		draw.stateBits = GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS;
+		RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
+		draw.program = clip ? VKB_PROGRAM_ZFILL_CLIP : VKB_PROGRAM_ZFILL;
+		draw.stateBits = GLS_DEPTHFUNC_LESS;
+		RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
+		draw.stateBits = GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS;
+		RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
+	}
+}
+
+/*
+====================
 RB_VK_WarmMaterial
 
 The pipelines a material's stages bind, as R_VK_MaterialParsed calls it
@@ -2616,6 +2647,10 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 	if ( !vkb_ready() ) {
 		return;
 	}
+	// its depth fill, with the offset the material is filled with
+	if ( shader->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
+		RB_VK_WarmDepthFill( shader->GetCullType(), true, shader->GetPolygonOffset(), format );
+	}
 	for ( i = 0; i < shader->GetNumStages(); i++ ) {
 		const shaderStage_t *pStage = shader->GetStage( i );
 		if ( pStage->lighting != SL_AMBIENT ) {
@@ -2623,8 +2658,13 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 		}
 		memset( &draw, 0, sizeof( draw ) );
 		draw.cull = (unsigned char)shader->GetCullType();
-		if ( pStage->privatePolygonOffset || shader->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
-			draw.depthBias[0] = draw.depthBias[1] = 1.0f;	// the key records only that there is one
+		// the offset the stage is drawn with, value and all: the Vulkan
+		// pipeline key records only that there is one, but a backend whose
+		// depth bias lives in a state object needs that object made now
+		if ( pStage->privatePolygonOffset ) {
+			RB_VK_PolygonOffset( &draw, pStage->privatePolygonOffset );
+		} else if ( shader->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
+			RB_VK_PolygonOffset( &draw, shader->GetPolygonOffset() );
 		}
 		if ( pStage->newStage ) {
 			if ( pStage->newStage->glslProgram > GLSL_STAGE_NONE && pStage->newStage->glslProgram < GLSL_STAGE_COUNT ) {
@@ -2703,32 +2743,18 @@ material is warmed for the new format.
 void RB_VK_WarmPipelines( void ) {
 	const enum vkb_format format = RB_VK_SceneFormat();
 	vkb_draw_t draw;
-	int cull, clip, offset, i;
+	int cull, offset, i;
 
 	if ( !vkb_ready() ) {
 		return;
 	}
 
-	// depth fill: the material's cull and offset, the subview blend, a clip plane
+	// depth fill: the material's cull, the subview blend, a clip plane;
+	// with the default offset here, and with each material's own as the
+	// material is warmed
 	for ( cull = CT_FRONT_SIDED; cull <= CT_TWO_SIDED; cull++ ) {
 		for ( offset = 0; offset < 2; offset++ ) {
-			for ( clip = 0; clip < 2; clip++ ) {
-				memset( &draw, 0, sizeof( draw ) );
-				draw.cull = (unsigned char)cull;
-				if ( offset ) {
-					draw.depthBias[0] = draw.depthBias[1] = 1.0f;	// the key records only that there is one
-				}
-				draw.program = clip ? VKB_PROGRAM_ZFILL_CLIP : VKB_PROGRAM_ZFILL_OPAQUE;
-				draw.stateBits = GLS_DEPTHFUNC_LESS;
-				RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
-				draw.stateBits = GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS;
-				RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
-				draw.program = clip ? VKB_PROGRAM_ZFILL_CLIP : VKB_PROGRAM_ZFILL;
-				draw.stateBits = GLS_DEPTHFUNC_LESS;
-				RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
-				draw.stateBits = GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS;
-				RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
-			}
+			RB_VK_WarmDepthFill( cull, offset != 0, 1.0f, format );
 		}
 	}
 
@@ -2742,8 +2768,12 @@ void RB_VK_WarmPipelines( void ) {
 			draw.stateBits = GLS_DEPTHMASK | GLS_COLORMASK | GLS_ALPHAMASK | GLS_DEPTHFUNC_LESS;
 			draw.stencil = i ? VKB_STENCIL_SHADOW_PASS : VKB_STENCIL_SHADOW_FAIL;
 			if ( offset ) {
-				draw.depthBias[0] = -1.0f;
-				draw.depthBias[1] = 1.0f;
+				// as RB_VK_StencilShadowPass sets it, or not at all
+				if ( !r_shadowPolygonFactor.GetFloat() && !r_shadowPolygonOffset.GetFloat() ) {
+					continue;
+				}
+				draw.depthBias[0] = -r_shadowPolygonOffset.GetFloat();
+				draw.depthBias[1] = r_shadowPolygonFactor.GetFloat();
 			}
 			RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
 		}
@@ -2809,6 +2839,27 @@ void RB_VK_WarmPipelines( void ) {
 			}
 		}
 	}
+}
+
+/*
+====================
+RB_VK_OffsetsChanged
+
+Whether a polygon offset cvar has moved since this was last asked.  The
+pipelines warmed with an offset carry its value where the depth bias is
+part of a state object, so a change means warming again - before a frame,
+which is where RB_VK_BeginFrame asks.
+====================
+*/
+bool RB_VK_OffsetsChanged( void ) {
+	static float warmed[4];
+	const float now[4] = { r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat(),
+		r_shadowPolygonFactor.GetFloat(), r_shadowPolygonOffset.GetFloat() };
+	if ( !memcmp( now, warmed, sizeof( now ) ) ) {
+		return false;
+	}
+	memcpy( warmed, now, sizeof( now ) );
+	return true;
 }
 
 void RB_VK_Shutdown( void ) {

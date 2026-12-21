@@ -10291,7 +10291,10 @@ void RB_VK_BeginFrame( void ) {
 	 * pipelines: built here, before the frame, not at its draws */
 	{
 		static enum vkb_format warmed = VKB_FORMAT_COUNT;
-		if ( RB_VK_SceneFormat() != warmed ) {
+		/* and so does a changed polygon offset; asked first so that it is
+		 * asked every frame */
+		const bool offsets = RB_VK_OffsetsChanged();
+		if ( RB_VK_SceneFormat() != warmed || offsets ) {
 			warmed = RB_VK_SceneFormat();
 			RB_VK_WarmPipelines();
 			hdr_vk_warm();
