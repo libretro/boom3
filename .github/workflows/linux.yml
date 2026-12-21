@@ -53,6 +53,10 @@ jobs:
       run: |
         sudo apt-get install -y glslang-tools spirv-cross
         sh tools/d3d_shaders/check.sh
+    - name: Direct3D backends compile
+      run: |
+        sudo apt-get install -y gcc-mingw-w64-x86-64
+        sh tools/d3d_build/check.sh
     - name: Stage artifact
       run: |
         export PKGDIR="boom3_libretro-linux-${{ matrix.arch }}-$(git rev-parse --short HEAD)"

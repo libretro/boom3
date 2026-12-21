@@ -1,0 +1,102 @@
+/*
+ * d3d11_internal: what the D3D11 backend's own modules share.
+ *
+ * Nothing outside neo/renderer/d3d11 includes this; the engine side sees
+ * d3d11_backend.h alone.
+ *
+ * C89, and MSVC builds it: declarations at the top of a block, no // and
+ * no long long.
+ */
+#ifndef D3D11_INTERNAL_H
+#define D3D11_INTERNAL_H
+
+#include <stddef.h>
+
+#define COBJMACROS
+#include <d3d11.h>
+#include <dxgi1_2.h>
+
+#include "d3d11_backend.h"
+
+/* The D3D11 renderer draws into images it hands the frontend, which keeps
+ * as many in flight as its sync index mask says.  Three is what the
+ * Vulkan backend keeps and what the interface's mask allows for. */
+#define DX11_FRAMES 3
+
+/* The sampled images a program can take, which is the Vulkan backend's
+ * image[6] and the t2..t7 registers the cross-compiled HLSL asks for. */
+#define DX11_MAX_IMAGES 6
+
+/* the register the first sampled image lands on; b0 is the view block and
+ * b1 the draw block, so the images start at t2 to match the HLSL that
+ * spirv-cross generates from the Vulkan bindings */
+#define DX11_IMAGE_REGISTER0 2
+
+typedef struct d3d11_image
+{
+   ID3D11Resource          *resource;
+   ID3D11ShaderResourceView *srv;
+   ID3D11RenderTargetView  *rtv;      /* a target image only */
+   ID3D11DepthStencilView  *dsv;      /* a depth target only */
+   ID3D11DepthStencilView  *dsvRead;  /* the same depth, read-only */
+   ID3D11SamplerState      *sampler;  /* owned by the sampler cache, not freed here */
+   unsigned                 width;
+   unsigned                 height;
+   int                      levels;
+   unsigned char            cube;
+   unsigned char            format;   /* enum dx11_format */
+   unsigned char            target;   /* made by d3d11_image_create_target */
+   unsigned char            used;
+} d3d11_image_t;
+
+typedef struct d3d11_state
+{
+   ID3D11Device            *device;
+   ID3D11DeviceContext     *context;
+   const struct retro_hw_render_interface_d3d11 *iface;
+
+   D3D_FEATURE_LEVEL        featureLevel;
+   char                     deviceName[128];
+   unsigned                 maxTextureSize;
+   unsigned char            hasBC;
+   unsigned char            hasBC7;
+   unsigned char            hasAnisotropy;
+   /* Rasterizer ordered views, feature level 12.0 and up: what lets the
+    * display transform read and write the frame image in one pass the way
+    * the Vulkan backend's input attachment does.  Without them that pass
+    * takes a copy. */
+   unsigned char            hasROV;
+   /* The depth bounds test has no D3D11 equivalent outside vendor
+    * extensions, so a draw that asks for one is drawn without it.  Counted
+    * rather than silently dropped. */
+   unsigned                 depthBoundsDropped;
+
+   unsigned                 frameWidth;
+   unsigned                 frameHeight;
+   unsigned char            ready;
+} d3d11_state_t;
+
+extern d3d11_state_t d3d11;
+
+/* --- the modules' init and teardown, in the order d3d11_init runs them -- */
+int  d3d11_images_init(void);
+void d3d11_images_shutdown(void);
+int  d3d11_buffers_init(void);
+void d3d11_buffers_shutdown(void);
+int  d3d11_states_init(void);
+void d3d11_states_shutdown(void);
+int  d3d11_frames_init(void);
+void d3d11_frames_shutdown(void);
+
+/* the image table, for the modules that bind and resolve images */
+d3d11_image_t *d3d11_image_get(unsigned id);
+
+/* The DXGI format an image format is stored as, and the one it is read
+ * as; they differ where a format is sampled through a swizzle the engine
+ * expects (A8, I16, LA16). */
+DXGI_FORMAT d3d11_dxgi_format(enum dx11_format format);
+DXGI_FORMAT d3d11_dxgi_view_format(enum dx11_format format);
+unsigned    d3d11_format_block_bytes(enum dx11_format format);
+int         d3d11_format_is_block(enum dx11_format format);
+
+#endif
