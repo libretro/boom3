@@ -56,7 +56,7 @@ typedef struct d3d11_format_info
    unsigned char expand;       /* enum dx11_expand */
 } d3d11_format_info_t;
 
-static const d3d11_format_info_t d3d11_format_table[DX11_FORMAT_COUNT] =
+static const d3d11_format_info_t d3d11_format_table[VKB_FORMAT_COUNT] =
 {
    /*                 stored                          view                               src st bl expand */
    /* RGBA8    */ { DXGI_FORMAT_R8G8B8A8_UNORM,     DXGI_FORMAT_R8G8B8A8_UNORM,       4,  4, 0, DX11_EXPAND_NONE },
@@ -76,44 +76,44 @@ static const d3d11_format_info_t d3d11_format_table[DX11_FORMAT_COUNT] =
    /* RG32F    */ { DXGI_FORMAT_R32G32_FLOAT,       DXGI_FORMAT_R32G32_FLOAT,         8,  8, 0, DX11_EXPAND_NONE }
 };
 
-DXGI_FORMAT d3d11_dxgi_format(enum dx11_format format)
+DXGI_FORMAT d3d11_dxgi_format(enum vkb_format format)
 {
-   if ((unsigned)format >= DX11_FORMAT_COUNT)
+   if ((unsigned)format >= VKB_FORMAT_COUNT)
       return DXGI_FORMAT_UNKNOWN;
    return d3d11_format_table[format].stored;
 }
 
-DXGI_FORMAT d3d11_dxgi_view_format(enum dx11_format format)
+DXGI_FORMAT d3d11_dxgi_view_format(enum vkb_format format)
 {
-   if ((unsigned)format >= DX11_FORMAT_COUNT)
+   if ((unsigned)format >= VKB_FORMAT_COUNT)
       return DXGI_FORMAT_UNKNOWN;
    return d3d11_format_table[format].view;
 }
 
-unsigned d3d11_format_block_bytes(enum dx11_format format)
+unsigned d3d11_format_block_bytes(enum vkb_format format)
 {
-   if ((unsigned)format >= DX11_FORMAT_COUNT)
+   if ((unsigned)format >= VKB_FORMAT_COUNT)
       return 0;
    return d3d11_format_table[format].blockBytes;
 }
 
-int d3d11_format_is_block(enum dx11_format format)
+int d3d11_format_is_block(enum vkb_format format)
 {
-   if ((unsigned)format >= DX11_FORMAT_COUNT)
+   if ((unsigned)format >= VKB_FORMAT_COUNT)
       return 0;
    return d3d11_format_table[format].block;
 }
 
-unsigned d3d11_format_src_bytes(enum dx11_format format)
+unsigned d3d11_format_src_bytes(enum vkb_format format)
 {
-   if ((unsigned)format >= DX11_FORMAT_COUNT)
+   if ((unsigned)format >= VKB_FORMAT_COUNT)
       return 0;
    return d3d11_format_table[format].srcBytes;
 }
 
-int d3d11_format_expand(enum dx11_format format)
+int d3d11_format_expand(enum vkb_format format)
 {
-   if ((unsigned)format >= DX11_FORMAT_COUNT)
+   if ((unsigned)format >= VKB_FORMAT_COUNT)
       return 0;
    return d3d11_format_table[format].expand;
 }
@@ -221,7 +221,7 @@ static void d3d11_query_caps(void)
 d3d11_init
 ================
 */
-int d3d11_init(const struct retro_hw_render_interface_d3d11 *iface,
+int d3d11_start(const struct retro_hw_render_interface_d3d11 *iface,
       unsigned width, unsigned height)
 {
    memset(&d3d11, 0, sizeof(d3d11));
@@ -361,4 +361,43 @@ int d3d11_depth_read_ready(void)
    d3d11_image_t *depth = d3d11_frame_depth();
 
    return (depth && depth->dsvRead) ? 1 : 0;
+}
+
+/*
+================
+d3d11_negotiation
+d3d11_init
+d3d11_owner_violations
+d3d11_upload_spills
+
+The four functions of the shared description that exist for the Vulkan
+backend alone.  They are here because the dispatcher's table has a slot for
+every function, and a slot that is empty is a crash where one that answers
+"nothing" is not.
+================
+*/
+const struct retro_hw_render_context_negotiation_interface_vulkan *d3d11_negotiation(void)
+{
+   /* Direct3D is handed a device; there is nothing to negotiate */
+   return NULL;
+}
+
+int d3d11_init(const struct retro_hw_render_interface_vulkan *iface,
+      unsigned width, unsigned height)
+{
+   /* this is the Vulkan interface; the backend comes up through d3d11_start */
+   (void)iface;
+   (void)width;
+   (void)height;
+   return 0;
+}
+
+unsigned d3d11_owner_violations(void)
+{
+   return 0;
+}
+
+unsigned d3d11_upload_spills(void)
+{
+   return 0;
 }

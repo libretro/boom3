@@ -46,7 +46,7 @@ typedef struct d3d11_image
    unsigned                 height;
    int                      levels;
    unsigned char            cube;
-   unsigned char            format;   /* enum dx11_format */
+   unsigned char            format;   /* enum vkb_format */
    unsigned char            target;   /* made by d3d11_image_create_target */
    unsigned char            used;
 } d3d11_image_t;
@@ -108,7 +108,7 @@ void d3d11_context_leave(void);
 
 int  d3d11_frame_state_lost(void);
 void d3d11_frame_state_bound(void);
-int  d3d11_state_bind(const struct d3d11_draw *draw);
+int  d3d11_state_bind(const struct vkb_draw *draw);
 int  d3d11_has_bc7(void);
 int  d3d11_has_inplace(void);
 
@@ -127,8 +127,8 @@ ID3D11Resource         *d3d11_image_resource(unsigned image);
 int  d3d11_targets_init(void);
 void d3d11_targets_shutdown(void);
 /* the frame module asks the target module to open the frame's pass */
-int  d3d11_target_begin_frame(enum dx11_target target, unsigned width, unsigned height,
-      enum dx11_format sceneFormat);
+int  d3d11_target_begin_frame(enum vkb_target target, unsigned width, unsigned height,
+      enum vkb_format sceneFormat);
 /* the composite the frame ends with */
 void d3d11_composite_get(unsigned char *program, float parms[4][4], unsigned *lut);
 
@@ -138,13 +138,13 @@ d3d11_image_t *d3d11_image_get(unsigned id);
 /* The DXGI format an image format is stored as, and the one it is read
  * as; they differ where a format is sampled through a swizzle the engine
  * expects (A8, I16, LA16). */
-DXGI_FORMAT d3d11_dxgi_format(enum dx11_format format);
-DXGI_FORMAT d3d11_dxgi_view_format(enum dx11_format format);
-unsigned    d3d11_format_block_bytes(enum dx11_format format);
-int         d3d11_format_is_block(enum dx11_format format);
+DXGI_FORMAT d3d11_dxgi_format(enum vkb_format format);
+DXGI_FORMAT d3d11_dxgi_view_format(enum vkb_format format);
+unsigned    d3d11_format_block_bytes(enum vkb_format format);
+int         d3d11_format_is_block(enum vkb_format format);
 /* bytes a texel takes in the engine's own data, before any widening */
-unsigned    d3d11_format_src_bytes(enum dx11_format format);
+unsigned    d3d11_format_src_bytes(enum vkb_format format);
 /* how the texels are rearranged on upload; enum dx11_expand in d3d11_device.c */
-int         d3d11_format_expand(enum dx11_format format);
+int         d3d11_format_expand(enum vkb_format format);
 
 #endif

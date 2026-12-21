@@ -355,7 +355,7 @@ The frame image's format.  The frontend reads it as it is, so a PQ frame is
 frame does.
 ================
 */
-int d3d11_frame_format(enum dx11_format format)
+int d3d11_frame_format(enum vkb_format format)
 {
    DXGI_FORMAT dxgi = d3d11_dxgi_format(format);
 
@@ -378,8 +378,8 @@ own thread needs the lock to finish - then takes the context and binds the
 frame's target.
 ================
 */
-int d3d11_begin_frame(enum dx11_target target, unsigned width, unsigned height,
-      enum dx11_format sceneFormat)
+int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
+      enum vkb_format sceneFormat)
 {
    if (!d3d11.ready || dx11_frames.open)
       return 0;
@@ -578,7 +578,7 @@ int d3d11_frames_init(void)
       return 0;
 
    dx11_frames.depth = d3d11_image_create_target(d3d11.frameWidth, d3d11.frameHeight,
-         DX11_FORMAT_DEPTH);
+         VKB_FORMAT_DEPTH);
    if (!dx11_frames.depth)
    {
       dx11_frame_images_free();

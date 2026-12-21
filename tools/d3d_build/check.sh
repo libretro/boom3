@@ -16,6 +16,8 @@ if ! command -v "$CC" > /dev/null 2>&1; then
 fi
 
 sources=$(find "$neo/renderer/d3d11" "$neo/renderer/d3d12" -name '*.c' 2>/dev/null | sort)
+# the dispatcher holds the backend in its table, so it is compiled with it
+[ -n "$sources" ] && sources="$sources $neo/renderer/native_dispatch.c"
 if [ -z "$sources" ]; then
 	echo "no Direct3D sources yet"
 	exit 0
@@ -47,7 +49,7 @@ for src in $sources; do
 	if "$CC" -std=c89 -pedantic -Wall -Wextra -Wno-long-long -Wno-unused-parameter \
 			-c -o /dev/null "$src" \
 			-I"$neo" -I"$neo/sys/libretro-common/include" \
-			-DHAVE_D3D11 -DHAVE_D3D12 2>"$here/err.log"; then
+			-I"$neo/renderer" -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DBOOM3_NATIVE_DISPATCH 2>"$here/err.log"; then
 		echo ok
 	else
 		echo FAILED
@@ -67,7 +69,7 @@ if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/nul
 	for src in $sources; do
 		"$CC" -std=c89 -c -o "$objdir/$(basename "$src" .c).o" "$src" \
 			-I"$neo" -I"$neo/sys/libretro-common/include" \
-			-DHAVE_D3D11 -DHAVE_D3D12 2> /dev/null || true
+			-I"$neo/renderer" -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DBOOM3_NATIVE_DISPATCH 2> /dev/null || true
 	done
 	defined=$("$NM" --defined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* [TtDdBb] //p' | sort -u)
 	wanted=$("$NM" --undefined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* U //p' | sort -u \
@@ -88,11 +90,13 @@ if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/nul
 	fi
 fi
 
-# and the backends describe a frame the way the Vulkan one does, or the
-# engine side cannot fill one description for all of them
-if command -v python3 > /dev/null 2>&1; then
-	python3 -I "$here/abi_check.py" || fail=1
-fi
+# The description itself needs no comparing any more: d3d11_backend.h is
+# expanded from the same list as the dispatcher's table, with the types
+# vk_backend.h declares, so a backend that took a different struct or
+# argument list would not have compiled above.  What is left to check is
+# that the table links - that every one of the functions it names is
+# defined - which the loop above did, with the dispatcher among the
+# sources.
 
 [ $fail -eq 0 ] || { echo FAILED; exit 1; }
 echo "the Direct3D backends compile"

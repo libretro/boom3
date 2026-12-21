@@ -61,11 +61,30 @@ static const struct native_backend native_vulkan =
 };
 #endif
 
+/* --- the Direct3D 11 backend -------------------------------------------- */
+
+#ifdef HAVE_D3D11_RENDERER
+/* d3d11_backend.h declares these with the same list, so the table below is
+ * checked against the definitions by the compiler */
+#include "d3d11/d3d11_backend.h"
+
+static const struct native_backend native_d3d11 =
+{
+#define NATIVE_FN(ret, name, params, args)  d3d11_##name,
+#define NATIVE_VOID(name, params, args)     d3d11_##name,
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+#endif
+
 /* The backend that is up.  Chosen once, before the context is asked for,
  * and not changed while a context lives.  It starts on Vulkan because the
  * Vulkan negotiation interface is asked for before any context exists. */
-#ifdef HAVE_VULKAN_RENDERER
+#if defined(HAVE_VULKAN_RENDERER)
 static const struct native_backend *native_up = &native_vulkan;
+#elif defined(HAVE_D3D11_RENDERER)
+static const struct native_backend *native_up = &native_d3d11;
 #else
 static const struct native_backend *native_up = NULL;
 #endif
@@ -77,6 +96,11 @@ int native_dispatch_select(enum native_dispatch_backend backend)
 #ifdef HAVE_VULKAN_RENDERER
       case NATIVE_DISPATCH_VULKAN:
          native_up = &native_vulkan;
+         return 1;
+#endif
+#ifdef HAVE_D3D11_RENDERER
+      case NATIVE_DISPATCH_D3D11:
+         native_up = &native_d3d11;
          return 1;
 #endif
       default:

@@ -51,7 +51,7 @@ typedef struct dx11_targets
    unsigned      compositeLut;
 
    /* the capture the game asks for, delivered once the frame is off the GPU */
-   d3d11_capture_sink_t sink;
+   vkb_capture_sink_t sink;
 } dx11_targets_t;
 
 static dx11_targets_t dx11_targets;
@@ -109,7 +109,7 @@ The scene image, remade when its size or format changes.  That is an event -
 a resolution or an option change - and never something a frame does.
 ================
 */
-static int dx11_scene_ensure(unsigned width, unsigned height, enum dx11_format format)
+static int dx11_scene_ensure(unsigned width, unsigned height, enum vkb_format format)
 {
    if (     dx11_targets.scene
          && dx11_targets.sceneWidth  == width
@@ -138,12 +138,12 @@ Called by the frame module once it has the context and its own image: binds
 whichever target the frame draws into.
 ================
 */
-int d3d11_target_begin_frame(enum dx11_target target, unsigned width, unsigned height,
-      enum dx11_format sceneFormat)
+int d3d11_target_begin_frame(enum vkb_target target, unsigned width, unsigned height,
+      enum vkb_format sceneFormat)
 {
    unsigned depth = d3d11_frame_depth_id();
 
-   if (target == DX11_TARGET_SCENE)
+   if (target == VKB_TARGET_SCENE)
    {
       if (!dx11_scene_ensure(width, height, sceneFormat))
          return 0;
@@ -276,7 +276,7 @@ int d3d11_post_begin_inplace(void)
    {
       if (dx11_targets.inplaceCopy)
          d3d11_image_destroy(dx11_targets.inplaceCopy);
-      dx11_targets.inplaceCopy = d3d11_image_create_target(w, h, DX11_FORMAT_RGBA8);
+      dx11_targets.inplaceCopy = d3d11_image_create_target(w, h, VKB_FORMAT_RGBA8);
       if (!dx11_targets.inplaceCopy)
          return 0;
    }
@@ -401,7 +401,7 @@ the given program, its parameters, and a lookup image where the program
 takes one.  The frame module runs it at end_frame.
 ================
 */
-void d3d11_set_composite(enum dx11_program program, const float parms[4][4], unsigned lut)
+void d3d11_set_composite(enum vkb_program program, const float parms[4][4], unsigned lut)
 {
    dx11_targets.compositeProgram = (unsigned char)program;
    if (parms)
@@ -466,7 +466,7 @@ refused rather than silently returning a black image, and the engine side
 sees the refusal.
 ================
 */
-void d3d11_set_capture_sink(d3d11_capture_sink_t sink)
+void d3d11_set_capture_sink(vkb_capture_sink_t sink)
 {
    dx11_targets.sink = sink;
 }
@@ -492,7 +492,7 @@ never gets here; these answer 0 so that a caller which did get here draws
 the triangles it already has rather than nothing.
 ================
 */
-unsigned d3d11_shadow_queue(const void *key, const d3d11_shadow_volume_t *volume)
+unsigned d3d11_shadow_queue(const void *key, const vkb_shadow_volume_t *volume)
 {
    (void)key;
    (void)volume;

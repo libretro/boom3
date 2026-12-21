@@ -411,9 +411,21 @@ ifeq ($(HAVE_VULKAN_RENDERER),1)
 		$(CORE_DIR)/renderer/vk/vk_shadow.c \
 		$(CORE_DIR)/renderer/vk/vk_thread.c
 endif
+ifeq ($(HAVE_D3D11_RENDERER),1)
+	# the Direct3D 11 renderer's device side; its engine side is the one
+	# the Vulkan renderer has, reached through the dispatcher
+	SRC_D3D11 := \
+		$(CORE_DIR)/renderer/d3d11/d3d11_device.c \
+		$(CORE_DIR)/renderer/d3d11/d3d11_image.c \
+		$(CORE_DIR)/renderer/d3d11/d3d11_buffer.c \
+		$(CORE_DIR)/renderer/d3d11/d3d11_state.c \
+		$(CORE_DIR)/renderer/d3d11/d3d11_frame.c \
+		$(CORE_DIR)/renderer/d3d11/d3d11_target.c \
+		$(CORE_DIR)/renderer/d3d11/d3d11_draw.c
+endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)
 	# more than one native renderer: the dispatcher owns the vkb_ names
-	SRC_VULKAN += $(CORE_DIR)/renderer/native_dispatch.c
+	SRC_NATIVE_DISPATCH := $(CORE_DIR)/renderer/native_dispatch.c
 endif
 endif
 
@@ -447,6 +459,8 @@ SOURCES_C	:=\
 	$(CORE_DIR)/renderer/range_alloc.c \
 	$(CORE_DIR)/renderer/gles_pack.c \
 	$(SRC_VULKAN) \
+	$(SRC_D3D11) \
+	$(SRC_NATIVE_DISPATCH) \
 	$(LIBRETRO_COMM_DIR)/formats/data_transfer.c $(LIBRETRO_COMM_DIR)/streams/data_transfer_file.c \
 	$(LIBRETRO_COMM_DIR)/memmap/memmap.c \
 	$(SRC_GLAD) \

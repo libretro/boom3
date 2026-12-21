@@ -24,7 +24,7 @@ typedef struct dx11_program_source
    unsigned             vsBytes;
    const unsigned char *ps;
    unsigned             psBytes;
-   unsigned char        layout;       /* enum dx11_vertex_layout */
+   unsigned char        layout;       /* enum vkb_vertex_layout */
    unsigned char        fullscreen;   /* takes its triangle from the vertex index */
 } dx11_program_source_t;
 

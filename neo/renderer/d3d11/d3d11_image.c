@@ -115,7 +115,7 @@ initial data want.  A block format's "row" is a row of 4x4 blocks, so the
 height is in blocks too.
 ================
 */
-static unsigned d3d11_level_pitch(enum dx11_format format, unsigned width)
+static unsigned d3d11_level_pitch(enum vkb_format format, unsigned width)
 {
    unsigned bytes = d3d11_format_block_bytes(format);
 
@@ -129,7 +129,7 @@ static unsigned d3d11_level_pitch(enum dx11_format format, unsigned width)
    return width * bytes;
 }
 
-static unsigned d3d11_level_rows(enum dx11_format format, unsigned height)
+static unsigned d3d11_level_rows(enum vkb_format format, unsigned height)
 {
    if (d3d11_format_is_block(format))
    {
@@ -150,7 +150,7 @@ Returns NULL only when the cache is full or the device refuses, which the
 caller treats as an image it could not make.
 ================
 */
-static ID3D11SamplerState *d3d11_sampler(enum dx11_filter filter, enum dx11_wrap wrap,
+static ID3D11SamplerState *d3d11_sampler(enum vkb_filter filter, enum vkb_wrap wrap,
       int anisotropy, int mips)
 {
    D3D11_SAMPLER_DESC desc;
@@ -192,16 +192,16 @@ static ID3D11SamplerState *d3d11_sampler(enum dx11_filter filter, enum dx11_wrap
    {
       switch (filter)
       {
-         case DX11_FILTER_NEAREST:
+         case VKB_FILTER_NEAREST:
             desc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
             break;
-         case DX11_FILTER_LINEAR_NOMIP:
+         case VKB_FILTER_LINEAR_NOMIP:
             desc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
             break;
-         case DX11_FILTER_LINEAR_MIP_NEAREST:
+         case VKB_FILTER_LINEAR_MIP_NEAREST:
             desc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
             break;
-         case DX11_FILTER_LINEAR:
+         case VKB_FILTER_LINEAR:
          default:
             desc.Filter = mips ? D3D11_FILTER_MIN_MAG_MIP_LINEAR
                                : D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
@@ -211,14 +211,14 @@ static ID3D11SamplerState *d3d11_sampler(enum dx11_filter filter, enum dx11_wrap
 
    switch (wrap)
    {
-      case DX11_WRAP_CLAMP:
+      case VKB_WRAP_CLAMP:
          desc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
          break;
-      case DX11_WRAP_CLAMP_TO_ZERO:
-      case DX11_WRAP_CLAMP_TO_ZERO_ALPHA:
+      case VKB_WRAP_CLAMP_TO_ZERO:
+      case VKB_WRAP_CLAMP_TO_ZERO_ALPHA:
          desc.AddressU = D3D11_TEXTURE_ADDRESS_BORDER;
          break;
-      case DX11_WRAP_REPEAT:
+      case VKB_WRAP_REPEAT:
       default:
          desc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
          break;
@@ -232,13 +232,13 @@ static ID3D11SamplerState *d3d11_sampler(enum dx11_filter filter, enum dx11_wrap
    desc.BorderColor[0] = 0.0f;
    desc.BorderColor[1] = 0.0f;
    desc.BorderColor[2] = 0.0f;
-   desc.BorderColor[3] = (wrap == DX11_WRAP_CLAMP_TO_ZERO) ? 1.0f : 0.0f;
+   desc.BorderColor[3] = (wrap == VKB_WRAP_CLAMP_TO_ZERO) ? 1.0f : 0.0f;
 
    desc.MaxAnisotropy = (UINT)anisotropy;
    desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
    desc.MinLOD = 0.0f;
    /* LINEAR_NOMIP reads mip 0 alone; everything else reads the chain */
-   desc.MaxLOD = (filter == DX11_FILTER_LINEAR_NOMIP) ? 0.0f : D3D11_FLOAT32_MAX;
+   desc.MaxLOD = (filter == VKB_FILTER_LINEAR_NOMIP) ? 0.0f : D3D11_FLOAT32_MAX;
 
    if (FAILED(ID3D11Device_CreateSamplerState(d3d11.device, &desc, &state)) || !state)
       return NULL;
@@ -297,7 +297,7 @@ static int d3d11_image_make_srv(d3d11_image_t *im)
    D3D11_SHADER_RESOURCE_VIEW_DESC desc;
 
    memset(&desc, 0, sizeof(desc));
-   desc.Format = d3d11_dxgi_view_format((enum dx11_format)im->format);
+   desc.Format = d3d11_dxgi_view_format((enum vkb_format)im->format);
 
    if (im->cube)
    {
@@ -320,14 +320,14 @@ d3d11_image_create
 ================
 */
 unsigned d3d11_image_create(unsigned width, unsigned height, int levels, int cube,
-      enum dx11_format format, enum dx11_filter filter, enum dx11_wrap wrap, int anisotropy)
+      enum vkb_format format, enum vkb_filter filter, enum vkb_wrap wrap, int anisotropy)
 {
    D3D11_TEXTURE2D_DESC desc;
    ID3D11Texture2D *texture = NULL;
    d3d11_image_t *im;
    unsigned id;
 
-   if (!d3d11.device || !width || !height || (unsigned)format >= DX11_FORMAT_COUNT)
+   if (!d3d11.device || !width || !height || (unsigned)format >= VKB_FORMAT_COUNT)
       return 0;
 
    id = d3d11_image_slot();
@@ -385,7 +385,7 @@ d3d11_image_upload
 int d3d11_image_upload(unsigned image, int level, int face, const void *data, size_t bytes)
 {
    d3d11_image_t *im = d3d11_image_get(image);
-   enum dx11_format format;
+   enum vkb_format format;
    unsigned subresource;
    unsigned width, height;
    unsigned srcPitch, dstPitch, rows;
@@ -397,7 +397,7 @@ int d3d11_image_upload(unsigned image, int level, int face, const void *data, si
    if (face < 0 || face >= (im->cube ? 6 : 1))
       return 0;
 
-   format = (enum dx11_format)im->format;
+   format = (enum vkb_format)im->format;
    expand = d3d11_format_expand(format);
 
    width  = im->width;
@@ -472,7 +472,7 @@ read it that way, and it is how the Vulkan backend's read-only depth
 layout is reproduced.
 ================
 */
-unsigned d3d11_image_create_target(unsigned width, unsigned height, enum dx11_format format)
+unsigned d3d11_image_create_target(unsigned width, unsigned height, enum vkb_format format)
 {
    D3D11_TEXTURE2D_DESC desc;
    ID3D11Texture2D *texture = NULL;
@@ -480,10 +480,10 @@ unsigned d3d11_image_create_target(unsigned width, unsigned height, enum dx11_fo
    unsigned id;
    int depth;
 
-   if (!d3d11.device || !width || !height || (unsigned)format >= DX11_FORMAT_COUNT)
+   if (!d3d11.device || !width || !height || (unsigned)format >= VKB_FORMAT_COUNT)
       return 0;
 
-   depth = (format == DX11_FORMAT_DEPTH);
+   depth = (format == VKB_FORMAT_DEPTH);
 
    id = d3d11_image_slot();
    if (!id)
@@ -557,7 +557,7 @@ unsigned d3d11_image_create_target(unsigned width, unsigned height, enum dx11_fo
 
    /* A target is sampled by the post passes, which read it whole and
     * clamped; there is no mip chain to choose between. */
-   im->sampler = d3d11_sampler(DX11_FILTER_LINEAR_NOMIP, DX11_WRAP_CLAMP, 0, 0);
+   im->sampler = d3d11_sampler(VKB_FILTER_LINEAR_NOMIP, VKB_WRAP_CLAMP, 0, 0);
    if (!im->sampler)
    {
       d3d11_image_release(im);
@@ -589,7 +589,7 @@ anisotropy changes.  Only the sampler changes, and samplers are shared, so
 this is a lookup.
 ================
 */
-void d3d11_image_filter(unsigned image, enum dx11_filter filter, enum dx11_wrap wrap,
+void d3d11_image_filter(unsigned image, enum vkb_filter filter, enum vkb_wrap wrap,
       int anisotropy)
 {
    d3d11_image_t *im = d3d11_image_get(image);

@@ -116,11 +116,11 @@ static void dx11_state_key_normalize(dx11_state_key_t *key)
 
    /* a mirror view swaps the stencil's faces; with the stencil off, or a
     * face-symmetric test, the state is the same one */
-   if (key->stencil == DX11_STENCIL_OFF || key->stencil == DX11_STENCIL_TEST)
+   if (key->stencil == VKB_STENCIL_OFF || key->stencil == VKB_STENCIL_TEST)
       key->mirror = 0;
 
    /* with the stencil off the masks are not read */
-   if (key->stencil == DX11_STENCIL_OFF)
+   if (key->stencil == VKB_STENCIL_OFF)
       key->stencilMask = 0;
    else if (!key->stencilMask)
       key->stencilMask = 0xff;
@@ -243,31 +243,31 @@ static void dx11_stencil_face(D3D11_DEPTH_STENCILOP_DESC *face, unsigned char st
 
    switch (stencil)
    {
-      case DX11_STENCIL_TEST:
+      case VKB_STENCIL_TEST:
          /* passes where the stencil is at most the reference */
          face->StencilFunc = D3D11_COMPARISON_GREATER_EQUAL;
          break;
-      case DX11_STENCIL_SHADOW_PASS:
+      case VKB_STENCIL_SHADOW_PASS:
          /* depth-pass volumes: the back faces increment, the front
           * decrement, both on the test passing */
          face->StencilPassOp = back ? D3D11_STENCIL_OP_INCR_SAT : D3D11_STENCIL_OP_DECR_SAT;
          break;
-      case DX11_STENCIL_SHADOW_FAIL:
+      case VKB_STENCIL_SHADOW_FAIL:
          /* depth-fail volumes: the back faces decrement, the front
           * increment, both where the depth test fails */
          face->StencilDepthFailOp = back ? D3D11_STENCIL_OP_DECR_SAT : D3D11_STENCIL_OP_INCR_SAT;
          break;
-      case DX11_STENCIL_MARK:
+      case VKB_STENCIL_MARK:
          /* the reference written wherever the draw passes */
          face->StencilPassOp = D3D11_STENCIL_OP_REPLACE;
          break;
-      case DX11_STENCIL_MARKED:
+      case VKB_STENCIL_MARKED:
          face->StencilFunc = D3D11_COMPARISON_EQUAL;
          break;
-      case DX11_STENCIL_UNMARKED:
+      case VKB_STENCIL_UNMARKED:
          face->StencilFunc = D3D11_COMPARISON_NOT_EQUAL;
          break;
-      case DX11_STENCIL_OFF:
+      case VKB_STENCIL_OFF:
       default:
          break;
    }
@@ -297,7 +297,7 @@ static ID3D11DepthStencilState *dx11_depth_make(const dx11_state_key_t *key)
    else
       desc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
 
-   desc.StencilEnable    = (key->stencil != DX11_STENCIL_OFF) ? TRUE : FALSE;
+   desc.StencilEnable    = (key->stencil != VKB_STENCIL_OFF) ? TRUE : FALSE;
    desc.StencilReadMask  = (UINT8)(key->stencilMask ? key->stencilMask : 0xff);
    desc.StencilWriteMask = (UINT8)(key->stencilMask ? key->stencilMask : 0xff);
 
@@ -340,9 +340,9 @@ static ID3D11RasterizerState *dx11_raster_make(const dx11_state_key_t *key)
     * match this same convention: all three move together or none do. */
    switch (key->cull)
    {
-      case DX11_CULL_BACK:   desc.CullMode = D3D11_CULL_FRONT; break;
-      case DX11_CULL_FRONT:  desc.CullMode = D3D11_CULL_BACK;  break;
-      case DX11_CULL_NONE:
+      case VKB_CULL_BACK:   desc.CullMode = D3D11_CULL_FRONT; break;
+      case VKB_CULL_FRONT:  desc.CullMode = D3D11_CULL_BACK;  break;
+      case VKB_CULL_NONE:
       default:               desc.CullMode = D3D11_CULL_NONE;  break;
    }
 
@@ -429,7 +429,7 @@ One place derives the key, so a warm and the draw it was warmed for cannot
 disagree: d3d11_warm and the bind both come through here.
 ================
 */
-static void dx11_state_key_from_draw(dx11_state_key_t *key, const struct d3d11_draw *draw)
+static void dx11_state_key_from_draw(dx11_state_key_t *key, const struct vkb_draw *draw)
 {
    memset(key, 0, sizeof(*key));
    key->stateBits    = draw->stateBits;
@@ -452,7 +452,7 @@ Built ahead of any draw: at init for the passes whose state is fixed, as a
 material is parsed for its stages.  Idempotent.
 ================
 */
-void d3d11_warm(const struct d3d11_draw *draw, enum dx11_format format, enum dx11_pass pass)
+void d3d11_warm(const struct vkb_draw *draw, enum vkb_format format, enum vkb_pass pass)
 {
    dx11_state_key_t key;
 
@@ -482,7 +482,7 @@ been warmed; one that was not is made here so the draw still renders, and
 counted, because that is state created on the draw path.
 ================
 */
-static dx11_state_entry_t *dx11_state_get(const struct d3d11_draw *draw)
+static dx11_state_entry_t *dx11_state_get(const struct vkb_draw *draw)
 {
    dx11_state_key_t key;
    dx11_state_entry_t *entry;
@@ -502,7 +502,7 @@ static dx11_state_entry_t *dx11_state_get(const struct d3d11_draw *draw)
 d3d11_state_bind
 ================
 */
-int d3d11_state_bind(const struct d3d11_draw *draw)
+int d3d11_state_bind(const struct vkb_draw *draw)
 {
    static const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
    dx11_state_entry_t *entry;

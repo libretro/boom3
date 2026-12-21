@@ -34,14 +34,14 @@ typedef struct dx11_program_obj
 {
    ID3D11VertexShader *vs;
    ID3D11PixelShader  *ps;
-   unsigned char       layout;      /* enum dx11_vertex_layout */
+   unsigned char       layout;      /* enum vkb_vertex_layout */
    unsigned char       fullscreen;  /* takes its triangle from the vertex index */
 } dx11_program_obj_t;
 
 typedef struct dx11_draw_state
 {
    ID3D11DeviceContext1 *context1;      /* for the constant buffer ranges */
-   dx11_program_obj_t        programs[DX11_PROGRAM_COUNT];
+   dx11_program_obj_t        programs[VKB_PROGRAM_COUNT];
    ID3D11InputLayout    *layouts[2];
 
    /* the view block, written once a view and read by every draw in it */
@@ -96,7 +96,7 @@ static int dx11_programs_make(void)
 {
    unsigned i;
 
-   for (i = 0; i < DX11_PROGRAM_COUNT; i++)
+   for (i = 0; i < VKB_PROGRAM_COUNT; i++)
    {
       const dx11_program_source_t *src = &dx11_program_sources[i];
 
@@ -144,17 +144,17 @@ static int dx11_layouts_make(void)
       { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }
    };
 
-   const dx11_program_source_t *dv = &dx11_program_sources[DX11_PROGRAM_DIFFUSE];
-   const dx11_program_source_t *sh = &dx11_program_sources[DX11_PROGRAM_SHADOW];
+   const dx11_program_source_t *dv = &dx11_program_sources[VKB_PROGRAM_DIFFUSE];
+   const dx11_program_source_t *sh = &dx11_program_sources[VKB_PROGRAM_SHADOW];
 
    if (FAILED(ID3D11Device_CreateInputLayout(d3d11.device, drawvert,
          (UINT)(sizeof(drawvert) / sizeof(drawvert[0])), dv->vs, dv->vsBytes,
-         &dx11_draw_state.layouts[DX11_VERTEX_DRAWVERT])))
+         &dx11_draw_state.layouts[VKB_VERTEX_DRAWVERT])))
       return 0;
 
    if (FAILED(ID3D11Device_CreateInputLayout(d3d11.device, shadow,
          (UINT)(sizeof(shadow) / sizeof(shadow[0])), sh->vs, sh->vsBytes,
-         &dx11_draw_state.layouts[DX11_VERTEX_SHADOW])))
+         &dx11_draw_state.layouts[VKB_VERTEX_SHADOW])))
       return 0;
 
    return 1;
@@ -194,7 +194,7 @@ static int dx11_bind_constants(const void *block, unsigned blockBytes)
    d3d11_ring_commit();
 
    first[0] = dx11_draw_state.viewOffset / 16;
-   count[0] = (UINT)((sizeof(d3d11_view_block_t) + 255) / 256) * 16;
+   count[0] = (UINT)((sizeof(vkb_view_block_t) + 255) / 256) * 16;
    ID3D11DeviceContext1_VSSetConstantBuffers1(dx11_draw_state.context1, 0, 1, &ring,
          first, count);
    ID3D11DeviceContext1_PSSetConstantBuffers1(dx11_draw_state.context1, 0, 1, &ring,
@@ -217,7 +217,7 @@ The view block, written into the frame's ring once a view.  Every draw in
 the view reads it from there.
 ================
 */
-void d3d11_set_view(const d3d11_view_block_t *view)
+void d3d11_set_view(const vkb_view_block_t *view)
 {
    void *dst;
 
@@ -239,7 +239,7 @@ matching s registers, which is where the Vulkan bindings land once
 cross-compiled.  Only what changed is bound.
 ================
 */
-static void dx11_bind_images(const d3d11_draw_t *draw)
+static void dx11_bind_images(const vkb_draw_t *draw)
 {
    unsigned i;
 
@@ -285,12 +285,12 @@ objects, the shaders and layout, the constant ranges, the textures, the
 geometry, then the draw call.
 ================
 */
-void d3d11_draw(const d3d11_draw_t *draw)
+void d3d11_draw(const vkb_draw_t *draw)
 {
    const dx11_program_obj_t *program;
    unsigned blockBytes;
 
-   if (!draw || !d3d11.ready || draw->program >= DX11_PROGRAM_COUNT)
+   if (!draw || !d3d11.ready || draw->program >= VKB_PROGRAM_COUNT)
       return;
 
    /* the frontend may have used the context since the last draw */
@@ -330,7 +330,7 @@ void d3d11_draw(const d3d11_draw_t *draw)
       dx11_draw_state.boundLayout = draw->layout;
    }
 
-   blockBytes = draw->blockBytes ? draw->blockBytes : (unsigned)sizeof(d3d11_draw_block_t);
+   blockBytes = draw->blockBytes ? draw->blockBytes : (unsigned)sizeof(vkb_draw_block_t);
    if (!dx11_bind_constants(draw->block, blockBytes))
       return;
 
@@ -356,7 +356,7 @@ void d3d11_draw(const d3d11_draw_t *draw)
    {
       ID3D11Buffer *vb = d3d11_static_buffer(draw->vertexBuffer);
       ID3D11Buffer *ib = d3d11_static_buffer(draw->indexBuffer);
-      UINT stride = (draw->layout == DX11_VERTEX_SHADOW) ? 16u : 60u;
+      UINT stride = (draw->layout == VKB_VERTEX_SHADOW) ? 16u : 60u;
       UINT offset = 0;
       INT  baseVertex;
 
@@ -398,9 +398,9 @@ d3d11_draw_fullscreen
 A post pass's fullscreen triangle: no geometry, the block and the textures.
 ================
 */
-void d3d11_draw_fullscreen(const d3d11_draw_t *draw)
+void d3d11_draw_fullscreen(const vkb_draw_t *draw)
 {
-   d3d11_draw_t local;
+   vkb_draw_t local;
 
    if (!draw)
       return;
@@ -446,7 +446,7 @@ void d3d11_draws_shutdown(void)
 {
    unsigned i;
 
-   for (i = 0; i < DX11_PROGRAM_COUNT; i++)
+   for (i = 0; i < VKB_PROGRAM_COUNT; i++)
    {
       if (dx11_draw_state.programs[i].vs)
          ID3D11VertexShader_Release(dx11_draw_state.programs[i].vs);
