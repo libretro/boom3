@@ -14,6 +14,16 @@
 #include "vk_thread.h"
 #include "../../sys/libretro-common/include/retro_atomic.h"
 #include "../range_alloc.h"
+/* In a build with more than one native renderer the vkb_ names belong to
+ * the dispatcher (native_dispatch.c), which forwards to whichever backend
+ * is up, and this backend's definitions step aside as vk_impl_.  It is done
+ * here, by name, so that not one line of the backend differs between the
+ * two kinds of build; where Vulkan is the only native renderer nothing is
+ * renamed and the engine side calls these functions directly, as it always
+ * has. */
+#ifdef BOOM3_NATIVE_DISPATCH
+#include "vk_impl_names.h"
+#endif
 #include "vk_backend.h"
 
 /* --- the entry points, loaded through the frontend's proc addresses -------- */

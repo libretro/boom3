@@ -1,0 +1,94 @@
+/*
+ * native_dispatch: one engine side, several native renderers.
+ *
+ * The engine side (draw_vulkan.cpp, and the display transform in
+ * libretro.cpp) describes a frame through the vkb_ functions of
+ * vk/vk_backend.h, and there is nothing Vulkan in that description: images,
+ * buffers, a program and the state bits of a draw.  On a build that has
+ * more than one renderer speaking it - Windows, where Vulkan and the
+ * Direct3D ones are all compiled in and the core option picks one at
+ * load - this file owns the vkb_ names and forwards each to the backend
+ * that is up.  The backends' own definitions are renamed out of the way by
+ * the preprocessor (vk/vk_impl_names.h), so neither the engine side nor a
+ * backend has a line that differs between the two kinds of build.
+ *
+ * On a build with one native renderer this file is not compiled at all and
+ * the engine side calls the backend directly.
+ *
+ * The cost here is one load of a pointer that never changes after the
+ * renderer is chosen, on a call that already crossed a translation unit:
+ * once per draw, not per state change, because a draw's whole description
+ * is one struct.
+ *
+ * Both lists below are expanded from native_abi.inc, which
+ * tools/native_abi/gen.py makes from vk_backend.h and CI checks against
+ * it, so a function added to the ABI cannot be forgotten here.
+ *
+ * C89, and MSVC builds it.
+ */
+#include <stddef.h>
+
+#include "vk/vk_backend.h"
+#include "native_dispatch.h"
+
+/* --- the table: one pointer per function of the ABI --------------------- */
+
+struct native_backend
+{
+#define NATIVE_FN(ret, name, params, args)  ret (*name) params;
+#define NATIVE_VOID(name, params, args)     void (*name) params;
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+
+/* --- the Vulkan backend ------------------------------------------------- */
+
+#ifdef HAVE_VULKAN_RENDERER
+#define NATIVE_FN(ret, name, params, args)  ret vk_impl_##name params;
+#define NATIVE_VOID(name, params, args)     void vk_impl_##name params;
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+
+static const struct native_backend native_vulkan =
+{
+#define NATIVE_FN(ret, name, params, args)  vk_impl_##name,
+#define NATIVE_VOID(name, params, args)     vk_impl_##name,
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+#endif
+
+/* The backend that is up.  Chosen once, before the context is asked for,
+ * and not changed while a context lives.  It starts on Vulkan because the
+ * Vulkan negotiation interface is asked for before any context exists. */
+#ifdef HAVE_VULKAN_RENDERER
+static const struct native_backend *native_up = &native_vulkan;
+#else
+static const struct native_backend *native_up = NULL;
+#endif
+
+int native_dispatch_select(enum native_dispatch_backend backend)
+{
+   switch (backend)
+   {
+#ifdef HAVE_VULKAN_RENDERER
+      case NATIVE_DISPATCH_VULKAN:
+         native_up = &native_vulkan;
+         return 1;
+#endif
+      default:
+         break;
+   }
+   return 0;
+}
+
+/* --- the vkb_ names, forwarded ------------------------------------------ */
+
+#define NATIVE_FN(ret, name, params, args)  ret vkb_##name params { return native_up->name args; }
+#define NATIVE_VOID(name, params, args)     void vkb_##name params { native_up->name args; }
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID

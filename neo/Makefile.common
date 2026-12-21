@@ -411,6 +411,10 @@ ifeq ($(HAVE_VULKAN_RENDERER),1)
 		$(CORE_DIR)/renderer/vk/vk_shadow.c \
 		$(CORE_DIR)/renderer/vk/vk_thread.c
 endif
+ifeq ($(BOOM3_NATIVE_DISPATCH),1)
+	# more than one native renderer: the dispatcher owns the vkb_ names
+	SRC_VULKAN += $(CORE_DIR)/renderer/native_dispatch.c
+endif
 endif
 
 SOURCES_DIR =

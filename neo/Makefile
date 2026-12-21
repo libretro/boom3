@@ -447,6 +447,31 @@ ifeq ($(HAVE_DEKO3D_RENDERER),1)
    LIBS     += -ldeko3d
 endif
 
+# One engine side drives every native renderer through the vkb_ functions.
+# Where a build has more than one of them the dispatcher owns those names
+# and forwards to the renderer that is up (renderer/native_dispatch.c);
+# where it has one, the engine side calls it directly and none of this is
+# compiled.  It can be forced on with a single renderer, which is how the
+# dispatcher is gated against the Vulkan frame hashes on Linux.
+BOOM3_NATIVE_DISPATCH ?= 0
+ifeq ($(HAVE_VULKAN_RENDERER),1)
+ifeq ($(HAVE_D3D11_RENDERER),1)
+   BOOM3_NATIVE_DISPATCH := 1
+endif
+ifeq ($(HAVE_D3D12_RENDERER),1)
+   BOOM3_NATIVE_DISPATCH := 1
+endif
+endif
+ifeq ($(HAVE_D3D11_RENDERER),1)
+ifeq ($(HAVE_D3D12_RENDERER),1)
+   BOOM3_NATIVE_DISPATCH := 1
+endif
+endif
+ifeq ($(BOOM3_NATIVE_DISPATCH),1)
+   CFLAGS   += -DBOOM3_NATIVE_DISPATCH
+   CXXFLAGS += -DBOOM3_NATIVE_DISPATCH
+endif
+
 LDFLAGS += $(LIBM)
 
 ifeq ($(DEBUG),1)

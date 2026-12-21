@@ -57,6 +57,9 @@ jobs:
       run: |
         sudo apt-get install -y gcc-mingw-w64-x86-64
         sh tools/d3d_build/check.sh
+    - name: Native renderer ABI lists
+      run: |
+        python3 tools/native_abi/gen.py --check
     - name: Stage artifact
       run: |
         export PKGDIR="boom3_libretro-linux-${{ matrix.arch }}-$(git rev-parse --short HEAD)"
@@ -66,6 +69,17 @@ jobs:
         cp COPYING.txt publish/$PKGDIR/ 2>/dev/null || true
         echo "boom3_libretro for ${{ matrix.arch }} Linux, built $(date)" > publish/$PKGDIR/README.txt
         echo "from ${{ github.ref_name }} commit ${{ github.sha }}" >> publish/$PKGDIR/README.txt
+    - name: Native renderer dispatcher links
+      run: |
+        # The dispatcher is only built where a core has more than one native
+        # renderer, which no Linux build does; forced on with Vulkan alone it
+        # still has to link, with the engine side reaching the backend through
+        # it and nothing calling past it.
+        rm -f neo/renderer/vk/*.o neo/boom3_libretro.so
+        make -C neo -j$(nproc) BOOM3_NATIVE_DISPATCH=1
+        nm neo/boom3_libretro.so | grep -q ' [Tt] vk_impl_draw$' || { echo "the Vulkan backend did not step aside"; exit 1; }
+        nm neo/boom3_libretro.so | grep -q ' [Tt] native_dispatch_select$' || { echo "no dispatcher in a dispatch build"; exit 1; }
+        rm -f neo/renderer/vk/*.o neo/renderer/native_dispatch.o neo/boom3_libretro.so
     - name: Build and link without threads
       run: |
         make -C neo -j$(nproc) HAVE_THREADS=0
