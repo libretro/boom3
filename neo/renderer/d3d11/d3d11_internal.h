@@ -41,6 +41,7 @@ typedef struct d3d11_image
    ID3D11DepthStencilView  *dsv;      /* a depth target only */
    ID3D11DepthStencilView  *dsvRead;  /* the same depth, read-only */
    ID3D11SamplerState      *sampler;  /* owned by the sampler cache, not freed here */
+   unsigned                 samplerGen; /* bumped when the sampler changes */
    unsigned                 width;
    unsigned                 height;
    int                      levels;
@@ -101,6 +102,10 @@ ID3D11Buffer *d3d11_static_buffer(unsigned buffer);
 /* Not part of the shared ABI: the engine side has no business knowing that
  * this backend shares a device context with the frontend, or binding state
  * itself. */
+/* The shared context, taken around any use of it outside a frame. */
+void d3d11_context_enter(void);
+void d3d11_context_leave(void);
+
 int  d3d11_frame_state_lost(void);
 void d3d11_frame_state_bound(void);
 int  d3d11_state_bind(const struct d3d11_draw *draw);
@@ -120,5 +125,9 @@ DXGI_FORMAT d3d11_dxgi_format(enum dx11_format format);
 DXGI_FORMAT d3d11_dxgi_view_format(enum dx11_format format);
 unsigned    d3d11_format_block_bytes(enum dx11_format format);
 int         d3d11_format_is_block(enum dx11_format format);
+/* bytes a texel takes in the engine's own data, before any widening */
+unsigned    d3d11_format_src_bytes(enum dx11_format format);
+/* how the texels are rearranged on upload; enum dx11_expand in d3d11_device.c */
+int         d3d11_format_expand(enum dx11_format format);
 
 #endif

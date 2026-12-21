@@ -47,7 +47,7 @@ int  d3d11_ready(void);
 
 /* the device's limits, for the engine's glConfig */
 unsigned    d3d11_max_texture_size(void);
-int         d3d11_has_bc(void);          /* BC1/BC3/BC5, and BC7 */
+int         d3d11_has_bc(void);          /* BC1/BC3/BC5; BC7 is asked separately */
 int         d3d11_has_anisotropy(void);
 const char *d3d11_device_name(void);
 

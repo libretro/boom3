@@ -15,10 +15,18 @@
  *            reads the one behind it, so nothing waits and nothing is
  *            allocated during a frame.
  *
- * A ring segment is mapped with NO_OVERWRITE, which promises D3D11 that
- * nothing already read is being written, and discarded once per segment at
- * the point the frame takes it - which is the same promise the Vulkan
- * backend's host-visible ring makes by construction.
+ * The ring is a buffer per frame in flight rather than one buffer in
+ * segments, which is what D3D11's map modes want: DISCARD renames a whole
+ * buffer, so a segmented ring could not be discarded without clobbering the
+ * segments the GPU is still reading.  Each frame's buffer is discarded once
+ * when the frame takes it and written with NO_OVERWRITE after, which is the
+ * promise the Vulkan backend's host-visible ring makes by construction.
+ *
+ * Geometry and constants are separate buffers because D3D11 refuses
+ * D3D11_BIND_CONSTANT_BUFFER combined with any other bind flag.  Geometry is
+ * written by the front end and unmapped at the handover; constants are
+ * written while the frame records, so each write maps and unmaps - a draw
+ * may not read a buffer that is currently mapped.
  *
  * C89, and MSVC builds it.
  */
@@ -30,9 +38,14 @@
 #define DX11_MAX_STATIC_BUFFERS 64
 #define DX11_STATIC_BUFFER_BYTES (16u * 1024u * 1024u)
 
-/* The segment a frame's own data is written into.  The Vulkan backend's
- * figure, which is what a heavy frame of this game asks for. */
-#define DX11_RING_SEGMENT_BYTES (8738u * 3840u)
+/* What one frame's own data is written into.  The Vulkan backend's figure,
+ * which is what a heavy frame of this game asks for. */
+#define DX11_RING_BYTES (8738u * 3840u)
+
+/* A block's constant range is bound a multiple of 16 constants from its
+ * offset, so that much is kept in hand at the end of a buffer.  The Vulkan
+ * ring keeps VKB_BLOCK_RANGE for the same reason. */
+#define DX11_BLOCK_RANGE 1024u
 
 typedef struct d3d11_static_buffer
 {
@@ -43,17 +56,26 @@ typedef struct d3d11_static_buffer
    unsigned char live;
 } d3d11_static_buffer_t;
 
+typedef struct d3d11_ring_buffer
+{
+   ID3D11Buffer  *buffer;
+   unsigned char *mapped;         /* while open for writing */
+   unsigned       used;
+   unsigned char  discarded;      /* DISCARD taken for this frame */
+} d3d11_ring_buffer_t;
+
 typedef struct d3d11_buffers
 {
    d3d11_static_buffer_t statics[DX11_MAX_STATIC_BUFFERS];
 
-   ID3D11Buffer  *ring;
-   unsigned char *ringMapped;     /* the whole ring while a segment is open */
-   unsigned       ringSegment;    /* the segment the front end is writing */
-   unsigned       ringUsed;       /* bytes used in that segment */
-   unsigned       ringFrame;      /* the segment the frame is recording from */
-   unsigned       ringFrameUsed;
-   unsigned       ringOverflows;  /* a segment that could not take an allocation */
+   /* geometry the front end streams, one buffer per frame in flight */
+   d3d11_ring_buffer_t geom[DX11_FRAMES];
+   /* the constant blocks a draw reads, likewise */
+   d3d11_ring_buffer_t blocks[DX11_FRAMES];
+
+   unsigned       writeIndex;     /* the buffer the front end is writing */
+   unsigned       frameIndex;     /* the buffer the frame is recording from */
+   unsigned       overflows;      /* a buffer that could not take an allocation */
 } d3d11_buffers_t;
 
 static d3d11_buffers_t d3d11_buf;
@@ -169,8 +191,11 @@ void d3d11_static_upload(unsigned buffer, unsigned offset, const void *data, siz
    box.front  = 0;
    box.back   = 1;
 
+   /* static geometry loads between frames */
+   d3d11_context_enter();
    ID3D11DeviceContext_UpdateSubresource(d3d11.context, (ID3D11Resource *)sb->buffer,
          0, &box, data, 0, 0);
+   d3d11_context_leave();
 }
 
 /*
@@ -198,112 +223,162 @@ void d3d11_static_free(unsigned buffer, unsigned offset, size_t bytes)
 
 /*
 ================
-d3d11_ring_map
+dx11_ring_open
 
-Opens the ring for writing.  NO_OVERWRITE says nothing the GPU has already
-been told to read is being written, which holds because the front end only
-ever writes the segment of the frame it is building and the GPU is reading
-the one behind it.
+Opens one of the ring buffers for writing.  The first write of a frame takes
+DISCARD, which renames the buffer and is why each frame has its own rather
+than a segment of a shared one; every write after it takes NO_OVERWRITE,
+which promises D3D11 that nothing already handed to the GPU is being
+written.
 ================
 */
-static int d3d11_ring_map(void)
+static int dx11_ring_open(d3d11_ring_buffer_t *rb)
 {
    D3D11_MAPPED_SUBRESOURCE mapped;
+   D3D11_MAP mode;
 
-   if (d3d11_buf.ringMapped)
+   if (rb->mapped)
       return 1;
-   if (!d3d11_buf.ring)
+   if (!rb->buffer)
       return 0;
+
+   mode = rb->discarded ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;
+
+   /* The front end writes its ring while the frame is being built, which is
+    * outside the frame's own hold on the context. */
+   d3d11_context_enter();
 
    memset(&mapped, 0, sizeof(mapped));
-   if (FAILED(ID3D11DeviceContext_Map(d3d11.context, (ID3D11Resource *)d3d11_buf.ring, 0,
-         D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mapped)) || !mapped.pData)
+   if (FAILED(ID3D11DeviceContext_Map(d3d11.context, (ID3D11Resource *)rb->buffer, 0,
+         mode, 0, &mapped)) || !mapped.pData)
+   {
+      d3d11_context_leave();
       return 0;
+   }
 
-   d3d11_buf.ringMapped = (unsigned char *)mapped.pData;
+   rb->mapped    = (unsigned char *)mapped.pData;
+   rb->discarded = 1;
    return 1;
 }
 
 /*
 ================
-d3d11_ring_unmap
+dx11_ring_close
 ================
 */
-static void d3d11_ring_unmap(void)
+static void dx11_ring_close(d3d11_ring_buffer_t *rb)
 {
-   if (!d3d11_buf.ringMapped)
+   if (!rb->mapped)
       return;
-   ID3D11DeviceContext_Unmap(d3d11.context, (ID3D11Resource *)d3d11_buf.ring, 0);
-   d3d11_buf.ringMapped = NULL;
+   ID3D11DeviceContext_Unmap(d3d11.context, (ID3D11Resource *)rb->buffer, 0);
+   rb->mapped = NULL;
+   d3d11_context_leave();
 }
 
 /*
 ================
-d3d11_ring_alloc_in
+dx11_ring_alloc_in
 
-A run of bytes in one segment.  Returns where to write it and names it for
-a draw; NULL when the segment is full, which the caller reports rather
+A run of bytes in one ring buffer.  Returns where to write it and names it
+for a draw; NULL when the buffer is full, which the caller reports rather
 than growing anything.
+
+A block's constant range is bound DX11_BLOCK_RANGE from its offset, so that
+much is kept in hand at the end, as the Vulkan ring keeps VKB_BLOCK_RANGE.
 ================
 */
-static void *d3d11_ring_alloc_in(unsigned segment, unsigned *used, size_t bytes, size_t align,
+static void *dx11_ring_alloc_in(d3d11_ring_buffer_t *rb, size_t bytes, size_t align,
       unsigned *buffer, unsigned *offset)
 {
-   unsigned base;
    unsigned at;
 
-   if (!bytes || bytes > DX11_RING_SEGMENT_BYTES)
+   if (!bytes || bytes > DX11_RING_BYTES)
       return NULL;
-   if (!d3d11_ring_map())
+   if (!dx11_ring_open(rb))
       return NULL;
 
-   base = segment * DX11_RING_SEGMENT_BYTES;
-   at   = d3d11_align_up(*used, (unsigned)(align ? align : 16));
+   at = dx11_align_up(rb->used, (unsigned)(align ? align : 16));
 
-   if (DX11_RING_SEGMENT_BYTES - at < (unsigned)bytes)
+   if (at + (unsigned)bytes + DX11_BLOCK_RANGE > DX11_RING_BYTES)
    {
-      d3d11_buf.ringOverflows++;
+      d3d11_buf.overflows++;
       return NULL;
    }
 
-   *used = at + (unsigned)bytes;
+   rb->used = at + (unsigned)bytes;
    if (buffer)
-      *buffer = 1;                /* the ring is one buffer */
+      *buffer = 0;              /* buffer 0 is the ring, as on the Vulkan path */
    if (offset)
-      *offset = base + at;
-   return d3d11_buf.ringMapped + base + at;
+      *offset = at;
+   return rb->mapped + at;
 }
 
+/*
+================
+d3d11_ring_alloc
+
+The front end's geometry, into the buffer of the frame it is building.  It
+stays open until the handover, because nothing reads it until then.
+================
+*/
 void *d3d11_ring_alloc(size_t bytes, size_t align, unsigned *buffer, unsigned *offset)
 {
-   return d3d11_ring_alloc_in(d3d11_buf.ringSegment, &d3d11_buf.ringUsed,
-         bytes, align, buffer, offset);
+   return dx11_ring_alloc_in(&d3d11_buf.geom[d3d11_buf.writeIndex], bytes, align,
+         buffer, offset);
 }
 
+/*
+================
+d3d11_ring_alloc_frame
+
+The backend's own writes during a frame's recording: the view block and each
+draw's block.  A draw may not read a buffer that is currently mapped, so
+this closes the buffer before returning - the caller has written by then.
+================
+*/
 void *d3d11_ring_alloc_frame(size_t bytes, size_t align, unsigned *buffer, unsigned *offset)
 {
-   return d3d11_ring_alloc_in(d3d11_buf.ringFrame, &d3d11_buf.ringFrameUsed,
-         bytes, align, buffer, offset);
+   d3d11_ring_buffer_t *rb = &d3d11_buf.blocks[d3d11_buf.frameIndex];
+   void *at = dx11_ring_alloc_in(rb, bytes, align, buffer, offset);
+
+   return at;
+}
+
+/*
+================
+d3d11_ring_commit
+
+Closes the block buffer so the draws that follow may read it.  Called once
+the frame's writes for this draw are done.
+================
+*/
+void d3d11_ring_commit(void)
+{
+   dx11_ring_close(&d3d11_buf.blocks[d3d11_buf.frameIndex]);
 }
 
 /*
 ================
 d3d11_frame_handoff
 
-The frame takes the segment the front end has been writing, and the front
-end moves on to the next one.  The ring is closed here: what the front end
-wrote has to be visible to the GPU before the frame's commands read it.
+The frame takes the buffers the front end has been writing, and the front
+end moves on to the next.  The geometry buffer is closed here: what the
+front end wrote has to be readable before the frame's commands read it.
 ================
 */
 void d3d11_frame_handoff(void)
 {
-   d3d11_ring_unmap();
+   dx11_ring_close(&d3d11_buf.geom[d3d11_buf.writeIndex]);
 
-   d3d11_buf.ringFrame     = d3d11_buf.ringSegment;
-   d3d11_buf.ringFrameUsed = d3d11_buf.ringUsed;
+   d3d11_buf.frameIndex = d3d11_buf.writeIndex;
+   d3d11_buf.writeIndex = (d3d11_buf.writeIndex + 1) % DX11_FRAMES;
 
-   d3d11_buf.ringSegment   = (d3d11_buf.ringSegment + 1) % DX11_FRAMES;
-   d3d11_buf.ringUsed      = 0;
+   /* the buffer the front end moves to is written from the start again, and
+    * its first write takes DISCARD */
+   d3d11_buf.geom[d3d11_buf.writeIndex].used        = 0;
+   d3d11_buf.geom[d3d11_buf.writeIndex].discarded   = 0;
+   d3d11_buf.blocks[d3d11_buf.frameIndex].used      = 0;
+   d3d11_buf.blocks[d3d11_buf.frameIndex].discarded = 0;
 }
 
 /*
@@ -316,12 +391,16 @@ The objects a draw's buffer numbers name.  A number of 0 is no buffer.
 */
 ID3D11Buffer *d3d11_ring_buffer(void)
 {
-   return d3d11_buf.ring;
+   return d3d11_buf.blocks[d3d11_buf.frameIndex].buffer;
 }
 
 ID3D11Buffer *d3d11_static_buffer(unsigned buffer)
 {
-   if (!buffer || buffer > DX11_MAX_STATIC_BUFFERS)
+   /* Buffer 0 is the ring, as it is on the Vulkan path: a draw whose
+    * geometry the front end streamed names it that way. */
+   if (buffer == 0)
+      return d3d11_buf.geom[d3d11_buf.frameIndex].buffer;
+   if (buffer > DX11_MAX_STATIC_BUFFERS)
       return NULL;
    if (!d3d11_buf.statics[buffer - 1].live)
       return NULL;
@@ -330,25 +409,48 @@ ID3D11Buffer *d3d11_static_buffer(unsigned buffer)
 
 /*
 ================
+dx11_ring_make
+================
+*/
+static int dx11_ring_make(d3d11_ring_buffer_t *rb, UINT bindFlags)
+{
+   D3D11_BUFFER_DESC desc;
+
+   memset(&desc, 0, sizeof(desc));
+   desc.ByteWidth      = DX11_RING_BYTES;
+   desc.Usage          = D3D11_USAGE_DYNAMIC;
+   desc.BindFlags      = bindFlags;
+   desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+
+   if (FAILED(ID3D11Device_CreateBuffer(d3d11.device, &desc, NULL, &rb->buffer))
+         || !rb->buffer)
+      return 0;
+   return 1;
+}
+
+/*
+================
 d3d11_buffers_init
+
+A geometry buffer and a block buffer per frame in flight.  They are separate
+because D3D11 refuses D3D11_BIND_CONSTANT_BUFFER combined with any other
+bind flag, and they are per frame because DISCARD renames a whole buffer.
 ================
 */
 int d3d11_buffers_init(void)
 {
-   D3D11_BUFFER_DESC desc;
+   unsigned i;
 
    memset(&d3d11_buf, 0, sizeof(d3d11_buf));
 
-   memset(&desc, 0, sizeof(desc));
-   desc.ByteWidth      = DX11_RING_SEGMENT_BYTES * DX11_FRAMES;
-   desc.Usage          = D3D11_USAGE_DYNAMIC;
-   desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER | D3D11_BIND_CONSTANT_BUFFER;
-   desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-
-   if (FAILED(ID3D11Device_CreateBuffer(d3d11.device, &desc, NULL, &d3d11_buf.ring))
-         || !d3d11_buf.ring)
-      return 0;
-
+   for (i = 0; i < DX11_FRAMES; i++)
+   {
+      if (!dx11_ring_make(&d3d11_buf.geom[i],
+            D3D11_BIND_VERTEX_BUFFER | D3D11_BIND_INDEX_BUFFER))
+         return 0;
+      if (!dx11_ring_make(&d3d11_buf.blocks[i], D3D11_BIND_CONSTANT_BUFFER))
+         return 0;
+   }
    return 1;
 }
 
@@ -361,12 +463,14 @@ void d3d11_buffers_shutdown(void)
 {
    unsigned i;
 
-   d3d11_ring_unmap();
-
-   if (d3d11_buf.ring)
+   for (i = 0; i < DX11_FRAMES; i++)
    {
-      ID3D11Buffer_Release(d3d11_buf.ring);
-      d3d11_buf.ring = NULL;
+      dx11_ring_close(&d3d11_buf.geom[i]);
+      dx11_ring_close(&d3d11_buf.blocks[i]);
+      if (d3d11_buf.geom[i].buffer)
+         ID3D11Buffer_Release(d3d11_buf.geom[i].buffer);
+      if (d3d11_buf.blocks[i].buffer)
+         ID3D11Buffer_Release(d3d11_buf.blocks[i].buffer);
    }
    for (i = 0; i < DX11_MAX_STATIC_BUFFERS; i++)
    {

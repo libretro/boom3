@@ -23,39 +23,57 @@ d3d11_state_t d3d11;
 ================
 d3d11_format_table
 
-How each of the engine's formats is stored and read.  Where the two differ
-the image is read through a swizzle the engine's shaders expect of it: A8
-is one byte read as alpha with a white colour, I16 one channel read on all
-of them, LA16 two read as luminance and alpha.  D3D11 has no swizzle on a
-view, so those are stored in a format whose channels already sit where the
-cross-compiled HLSL reads them.
+How each of the engine's formats is stored, and what has to happen to the
+data on the way in.
+
+Three of them are read on Vulkan through a view swizzle: A8 is one byte read
+as alpha with a white colour, I16 one channel read on all four, LA16 two
+read as luminance and alpha.  D3D11 has no swizzle on a view, and the HLSL
+cannot compensate because it is cross-compiled from the same GLSL as the
+SPIR-V - a plain texture() that relies on the view.  So those three are
+widened as they are uploaded into a format whose channels already sit where
+the shader reads them, which costs memory on a small number of small images
+and is the only way to get the same pixels.
 ================
 */
+/* How a format's texels are rearranged on upload, to stand in for the view
+ * swizzle Vulkan reads them through. */
+enum dx11_expand
+{
+   DX11_EXPAND_NONE = 0,
+   DX11_EXPAND_A8,     /* a -> (1, 1, 1, a), one byte to four */
+   DX11_EXPAND_I16,    /* i -> (i, i, i, i), one 16-bit channel to four */
+   DX11_EXPAND_LA16    /* (l, a) -> (l, l, l, a), two 16-bit channels to four */
+};
+
 typedef struct d3d11_format_info
 {
-   DXGI_FORMAT   stored;
-   DXGI_FORMAT   view;
-   unsigned char blockBytes;   /* bytes per block for a block format, per texel otherwise */
+   DXGI_FORMAT   stored;       /* what the texture is created as */
+   DXGI_FORMAT   view;         /* what it is read as; differs only for depth */
+   unsigned char srcBytes;     /* bytes a texel takes in the engine's data */
+   unsigned char blockBytes;   /* bytes per block, or per texel, as stored */
    unsigned char block;        /* 4x4 block compressed */
+   unsigned char expand;       /* enum dx11_expand */
 } d3d11_format_info_t;
 
 static const d3d11_format_info_t d3d11_format_table[DX11_FORMAT_COUNT] =
 {
-   /* RGBA8    */ { DXGI_FORMAT_R8G8B8A8_UNORM,     DXGI_FORMAT_R8G8B8A8_UNORM,      4,  0 },
-   /* BGRA8    */ { DXGI_FORMAT_B8G8R8A8_UNORM,     DXGI_FORMAT_B8G8R8A8_UNORM,      4,  0 },
-   /* A8       */ { DXGI_FORMAT_A8_UNORM,           DXGI_FORMAT_A8_UNORM,            1,  0 },
-   /* I16      */ { DXGI_FORMAT_R16_UNORM,          DXGI_FORMAT_R16_UNORM,           2,  0 },
-   /* LA16     */ { DXGI_FORMAT_R16G16_UNORM,       DXGI_FORMAT_R16G16_UNORM,        4,  0 },
-   /* BC1      */ { DXGI_FORMAT_BC1_UNORM,          DXGI_FORMAT_BC1_UNORM,           8,  1 },
-   /* BC2      */ { DXGI_FORMAT_BC2_UNORM,          DXGI_FORMAT_BC2_UNORM,          16,  1 },
-   /* BC3      */ { DXGI_FORMAT_BC3_UNORM,          DXGI_FORMAT_BC3_UNORM,          16,  1 },
-   /* BC7      */ { DXGI_FORMAT_BC7_UNORM,          DXGI_FORMAT_BC7_UNORM,          16,  1 },
-   /* RGBA16F  */ { DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,  8,  0 },
-   /* RGB10A2  */ { DXGI_FORMAT_R10G10B10A2_UNORM,  DXGI_FORMAT_R10G10B10A2_UNORM,   4,  0 },
-   /* RGBA32F  */ { DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, 16,  0 },
-   /* RGBA16   */ { DXGI_FORMAT_R16G16B16A16_UNORM, DXGI_FORMAT_R16G16B16A16_UNORM,  8,  0 },
-   /* DEPTH    */ { DXGI_FORMAT_R24G8_TYPELESS,     DXGI_FORMAT_R24_UNORM_X8_TYPELESS, 4, 0 },
-   /* RG32F    */ { DXGI_FORMAT_R32G32_FLOAT,       DXGI_FORMAT_R32G32_FLOAT,        8,  0 }
+   /*                 stored                          view                               src st bl expand */
+   /* RGBA8    */ { DXGI_FORMAT_R8G8B8A8_UNORM,     DXGI_FORMAT_R8G8B8A8_UNORM,       4,  4, 0, DX11_EXPAND_NONE },
+   /* BGRA8    */ { DXGI_FORMAT_B8G8R8A8_UNORM,     DXGI_FORMAT_B8G8R8A8_UNORM,       4,  4, 0, DX11_EXPAND_NONE },
+   /* A8       */ { DXGI_FORMAT_R8G8B8A8_UNORM,     DXGI_FORMAT_R8G8B8A8_UNORM,       1,  4, 0, DX11_EXPAND_A8 },
+   /* I16      */ { DXGI_FORMAT_R16G16B16A16_UNORM, DXGI_FORMAT_R16G16B16A16_UNORM,   2,  8, 0, DX11_EXPAND_I16 },
+   /* LA16     */ { DXGI_FORMAT_R16G16B16A16_UNORM, DXGI_FORMAT_R16G16B16A16_UNORM,   4,  8, 0, DX11_EXPAND_LA16 },
+   /* BC1      */ { DXGI_FORMAT_BC1_UNORM,          DXGI_FORMAT_BC1_UNORM,            8,  8, 1, DX11_EXPAND_NONE },
+   /* BC2      */ { DXGI_FORMAT_BC2_UNORM,          DXGI_FORMAT_BC2_UNORM,           16, 16, 1, DX11_EXPAND_NONE },
+   /* BC3      */ { DXGI_FORMAT_BC3_UNORM,          DXGI_FORMAT_BC3_UNORM,           16, 16, 1, DX11_EXPAND_NONE },
+   /* BC7      */ { DXGI_FORMAT_BC7_UNORM,          DXGI_FORMAT_BC7_UNORM,           16, 16, 1, DX11_EXPAND_NONE },
+   /* RGBA16F  */ { DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,   8,  8, 0, DX11_EXPAND_NONE },
+   /* RGB10A2  */ { DXGI_FORMAT_R10G10B10A2_UNORM,  DXGI_FORMAT_R10G10B10A2_UNORM,    4,  4, 0, DX11_EXPAND_NONE },
+   /* RGBA32F  */ { DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT,  16, 16, 0, DX11_EXPAND_NONE },
+   /* RGBA16   */ { DXGI_FORMAT_R16G16B16A16_UNORM, DXGI_FORMAT_R16G16B16A16_UNORM,   8,  8, 0, DX11_EXPAND_NONE },
+   /* DEPTH    */ { DXGI_FORMAT_R24G8_TYPELESS,     DXGI_FORMAT_R24_UNORM_X8_TYPELESS, 4, 4, 0, DX11_EXPAND_NONE },
+   /* RG32F    */ { DXGI_FORMAT_R32G32_FLOAT,       DXGI_FORMAT_R32G32_FLOAT,         8,  8, 0, DX11_EXPAND_NONE }
 };
 
 DXGI_FORMAT d3d11_dxgi_format(enum dx11_format format)
@@ -84,6 +102,20 @@ int d3d11_format_is_block(enum dx11_format format)
    if ((unsigned)format >= DX11_FORMAT_COUNT)
       return 0;
    return d3d11_format_table[format].block;
+}
+
+unsigned d3d11_format_src_bytes(enum dx11_format format)
+{
+   if ((unsigned)format >= DX11_FORMAT_COUNT)
+      return 0;
+   return d3d11_format_table[format].srcBytes;
+}
+
+int d3d11_format_expand(enum dx11_format format)
+{
+   if ((unsigned)format >= DX11_FORMAT_COUNT)
+      return 0;
+   return d3d11_format_table[format].expand;
 }
 
 /*
@@ -196,7 +228,7 @@ int d3d11_init(const struct retro_hw_render_interface_d3d11 *iface,
 
    if (     !iface
          || iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D11
-         || iface->interface_version < RETRO_HW_RENDER_INTERFACE_D3D11_VERSION
+         || iface->interface_version < RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
          || !iface->device
          || !iface->context)
       return 0;
@@ -205,7 +237,13 @@ int d3d11_init(const struct retro_hw_render_interface_d3d11 *iface,
    d3d11.device  = iface->device;
    d3d11.context = iface->context;
 
-   /* Feature level 11 is the floor: below it there is no structured
+   /* Version 2 is the floor, which the test above enforces: this renderer
+    * uses the shared context's lock and the sync indices throughout, and
+    * version 1 hands a frame over by leaving a view in pixel shader slot 0,
+    * which nothing here does - a version 1 frontend would show nothing even
+    * if the members it reads existed.
+    *
+    * Feature level 11 is the other floor: below it there is no structured
     * buffer for the interaction parameters and no BC7, and the renderer
     * would be a different one. */
    if (ID3D11Device_GetFeatureLevel(d3d11.device) < D3D_FEATURE_LEVEL_11_0)

@@ -53,7 +53,9 @@ typedef struct dx11_draw_state
    unsigned char         boundLayout;
    unsigned              boundVertexBuffer;
    unsigned              boundIndexBuffer;
+   unsigned char         boundIndexShort;
    unsigned              boundImage[DX11_MAX_IMAGES];
+   unsigned              boundSamplerGen[DX11_MAX_IMAGES];
    unsigned char         haveBound;
 } dx11_draw_state_t;
 
@@ -74,7 +76,9 @@ static void dx11_bind_reset(void)
    dx11_draw_state.boundLayout        = 0xff;
    dx11_draw_state.boundVertexBuffer  = 0;
    dx11_draw_state.boundIndexBuffer   = 0;
+   dx11_draw_state.boundIndexShort    = 0xff;
    memset(dx11_draw_state.boundImage, 0, sizeof(dx11_draw_state.boundImage));
+   memset(dx11_draw_state.boundSamplerGen, 0, sizeof(dx11_draw_state.boundSamplerGen));
 }
 
 #if DX11_DXBC_PRESENT
@@ -186,6 +190,8 @@ static int dx11_bind_constants(const void *block, unsigned blockBytes)
    if (!dst)
       return 0;
    memcpy(dst, block, blockBytes);
+   /* a draw may not read a buffer that is currently mapped */
+   d3d11_ring_commit();
 
    first[0] = dx11_draw_state.viewOffset / 16;
    count[0] = (UINT)((sizeof(d3d11_view_block_t) + 255) / 256) * 16;
@@ -241,11 +247,16 @@ static void dx11_bind_images(const d3d11_draw_t *draw)
    {
       d3d11_image_t *im;
 
-      if (draw->image[i] == dx11_draw_state.boundImage[i] && dx11_draw_state.haveBound)
-         continue;
-      dx11_draw_state.boundImage[i] = draw->image[i];
-
       im = d3d11_image_get(draw->image[i]);
+
+      /* The sampler generation changes when r_textureFilter or the
+       * anisotropy does, so an image that stays bound still picks it up. */
+      if (     draw->image[i] == dx11_draw_state.boundImage[i]
+            && (!im || im->samplerGen == dx11_draw_state.boundSamplerGen[i])
+            && dx11_draw_state.haveBound)
+         continue;
+      dx11_draw_state.boundImage[i]      = draw->image[i];
+      dx11_draw_state.boundSamplerGen[i] = im ? im->samplerGen : 0;
       if (im)
       {
          ID3D11DeviceContext_PSSetShaderResources(d3d11.context,
@@ -362,11 +373,17 @@ void d3d11_draw(const d3d11_draw_t *draw)
          ID3D11DeviceContext_IASetVertexBuffers(d3d11.context, 0, 1, &vb, &stride, &offset);
          dx11_draw_state.boundVertexBuffer = draw->vertexBuffer;
       }
-      if (draw->indexBuffer != dx11_draw_state.boundIndexBuffer || !dx11_draw_state.haveBound)
+      /* The width is part of the binding: two draws out of the same buffer
+       * with different index widths would otherwise read the second at the
+       * first's stride. */
+      if (     draw->indexBuffer != dx11_draw_state.boundIndexBuffer
+            || draw->shortIndexes != dx11_draw_state.boundIndexShort
+            || !dx11_draw_state.haveBound)
       {
          ID3D11DeviceContext_IASetIndexBuffer(d3d11.context, ib,
                draw->shortIndexes ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, 0);
          dx11_draw_state.boundIndexBuffer = draw->indexBuffer;
+         dx11_draw_state.boundIndexShort  = draw->shortIndexes;
       }
 
       ID3D11DeviceContext_DrawIndexed(d3d11.context, draw->indexCount,

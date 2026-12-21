@@ -45,14 +45,30 @@ typedef struct dx11_frames
    unsigned            index;         /* the index this frame belongs to */
    unsigned            depth;         /* the scene's depth target, an image id */
    unsigned char       locked;        /* the context is held */
+   unsigned            lockDepth;     /* d3d11_context_enter nesting */
    unsigned char       stateLost;     /* the frontend used the context: rebind everything */
    unsigned char       open;          /* between begin and end */
    unsigned            width;
    unsigned            height;
    DXGI_FORMAT         format;
+   /* What the engine last asked for.  D3D11 carries the depth range in the
+    * viewport, so setting a viewport would otherwise throw away the
+    * weapon's range the way GL never does; and the scissor has to be
+    * re-issued after the frontend has used the context, because every
+    * rasterizer state has ScissorEnable set. */
+   int                 viewportRect[4];
+   int                 scissorRect[4];
+   float               depthRange[2];
 } dx11_frames_t;
 
 static dx11_frames_t dx11_frames;
+
+/* issued together from several places: frame begin, a change, and after the
+ * frontend has used the context */
+static void dx11_viewport_issue(void);
+static void dx11_scissor_issue(void);
+static void dx11_frame_release_to_frontend(void);
+static void dx11_frame_unlock(void);
 
 /*
 ================
@@ -81,6 +97,27 @@ static void dx11_frame_images_free(void)
 
 /*
 ================
+dx11_frame_release_to_frontend
+
+Tells the frontend there is no texture of the core's and waits for it to be
+done with the one it had.  Used before any image it might hold is freed:
+before a remake, and at teardown.
+================
+*/
+static void dx11_frame_release_to_frontend(void)
+{
+   if (!d3d11.iface)
+      return;
+   if (dx11_frames.locked)
+      dx11_frame_unlock();
+   if (d3d11.iface->set_texture)
+      d3d11.iface->set_texture(d3d11.iface->handle, NULL);
+   if (d3d11.iface->wait_sync_index)
+      d3d11.iface->wait_sync_index(d3d11.iface->handle);
+}
+
+/*
+================
 dx11_frame_images_make
 
 One texture per sync index the frontend can hand out.  They are sampled as
@@ -95,6 +132,13 @@ static int dx11_frame_images_make(unsigned width, unsigned height, DXGI_FORMAT f
    unsigned i;
    unsigned needed = 0;
    unsigned mask = dx11_frames.mask;
+
+   /* The frontend may still be reading a texture handed over under another
+    * sync index: wait_sync_index covers the current one alone, so the
+    * texture is withdrawn first, which is what makes the rest safe to drop.
+    * libretro_d3d11.h: "the core must not draw into it, and must keep it
+    * alive". */
+   dx11_frame_release_to_frontend();
 
    dx11_frame_images_free();
 
@@ -156,8 +200,7 @@ static void dx11_frame_lock(void)
 {
    if (dx11_frames.locked)
       return;
-   if (d3d11.iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
-         && d3d11.iface->lock_context)
+   if (d3d11.iface->lock_context)
    {
       if (d3d11.iface->lock_context(d3d11.iface->handle))
          dx11_frames.stateLost = 1;
@@ -174,10 +217,50 @@ static void dx11_frame_unlock(void)
 {
    if (!dx11_frames.locked)
       return;
-   if (d3d11.iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
-         && d3d11.iface->unlock_context)
+   if (d3d11.iface->unlock_context)
       d3d11.iface->unlock_context(d3d11.iface->handle);
    dx11_frames.locked = 0;
+}
+
+/*
+================
+d3d11_context_enter
+d3d11_context_leave
+
+The device context is the frontend's and is shared: libretro_d3d11.h says
+the core may use it only between lock_context and unlock_context.  The frame
+holds it from begin to end, but the uploads do not run in a frame - images
+and static geometry load between them, and the front end's ring writes
+happen while the frame is being built - so those take it themselves.  The
+lock is recursive, so doing this inside a frame costs nothing and is safe.
+================
+*/
+void d3d11_context_enter(void)
+{
+   if (dx11_frames.locked)
+   {
+      dx11_frames.lockDepth++;
+      return;
+   }
+   dx11_frame_lock();
+   dx11_frames.lockDepth = 1;
+}
+
+void d3d11_context_leave(void)
+{
+   if (dx11_frames.lockDepth > 1)
+   {
+      dx11_frames.lockDepth--;
+      return;
+   }
+   /* a frame holds the lock for its whole length; do not drop it here */
+   if (dx11_frames.open)
+   {
+      dx11_frames.lockDepth = 1;
+      return;
+   }
+   dx11_frames.lockDepth = 0;
+   dx11_frame_unlock();
 }
 
 /*
@@ -195,6 +278,12 @@ int d3d11_frame_state_lost(void)
 
 void d3d11_frame_state_bound(void)
 {
+   if (dx11_frames.stateLost && dx11_frames.open)
+   {
+      /* the frontend left its own viewport and scissor behind */
+      dx11_viewport_issue();
+      dx11_scissor_issue();
+   }
    dx11_frames.stateLost = 0;
 }
 
@@ -244,21 +333,14 @@ frame's target.
 */
 int d3d11_begin_frame(unsigned width, unsigned height)
 {
-   D3D11_VIEWPORT vp;
-
    if (!d3d11.ready || dx11_frames.open)
       return 0;
 
-   if (d3d11.iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2)
-   {
-      if (d3d11.iface->get_sync_index)
-         dx11_frames.index = d3d11.iface->get_sync_index(d3d11.iface->handle);
-      /* not with the lock held */
-      if (d3d11.iface->wait_sync_index)
-         d3d11.iface->wait_sync_index(d3d11.iface->handle);
-   }
-   else
-      dx11_frames.index = 0;
+   if (d3d11.iface->get_sync_index)
+      dx11_frames.index = d3d11.iface->get_sync_index(d3d11.iface->handle);
+   /* not with the lock held: the frontend's own thread needs it to finish */
+   if (d3d11.iface->wait_sync_index)
+      d3d11.iface->wait_sync_index(d3d11.iface->handle);
 
    if (dx11_frames.index >= dx11_frames.count)
       return 0;
@@ -281,12 +363,21 @@ int d3d11_begin_frame(unsigned width, unsigned height)
             depth ? depth->dsv : NULL);
    }
 
-   memset(&vp, 0, sizeof(vp));
-   vp.Width    = (FLOAT)width;
-   vp.Height   = (FLOAT)height;
-   vp.MinDepth = 0.0f;
-   vp.MaxDepth = 1.0f;
-   ID3D11DeviceContext_RSSetViewports(d3d11.context, 1, &vp);
+   /* The whole frame, and the scissor with it: every rasterizer state has
+    * ScissorEnable set, so a frame that did not issue one would be clipped
+    * by whatever rectangle the frontend left behind. */
+   dx11_frames.viewportRect[0] = 0;
+   dx11_frames.viewportRect[1] = 0;
+   dx11_frames.viewportRect[2] = (int)width;
+   dx11_frames.viewportRect[3] = (int)height;
+   dx11_frames.scissorRect[0]  = 0;
+   dx11_frames.scissorRect[1]  = 0;
+   dx11_frames.scissorRect[2]  = (int)width;
+   dx11_frames.scissorRect[3]  = (int)height;
+   dx11_frames.depthRange[0]   = 0.0f;
+   dx11_frames.depthRange[1]   = 1.0f;
+   dx11_viewport_issue();
+   dx11_scissor_issue();
 
    dx11_frames.open = 1;
    return 1;
@@ -324,18 +415,41 @@ In window pixels with the origin at the bottom left, as the engine has
 them; D3D11 counts from the top, so the flip happens here.
 ================
 */
-void d3d11_viewport(int x, int y, int w, int h)
+static void dx11_viewport_issue(void)
 {
    D3D11_VIEWPORT vp;
 
    memset(&vp, 0, sizeof(vp));
-   vp.TopLeftX = (FLOAT)x;
-   vp.TopLeftY = (FLOAT)((int)dx11_frames.height - (y + h));
-   vp.Width    = (FLOAT)w;
-   vp.Height   = (FLOAT)h;
-   vp.MinDepth = 0.0f;
-   vp.MaxDepth = 1.0f;
+   vp.TopLeftX = (FLOAT)dx11_frames.viewportRect[0];
+   vp.TopLeftY = (FLOAT)((int)dx11_frames.height
+         - (dx11_frames.viewportRect[1] + dx11_frames.viewportRect[3]));
+   vp.Width    = (FLOAT)dx11_frames.viewportRect[2];
+   vp.Height   = (FLOAT)dx11_frames.viewportRect[3];
+   vp.MinDepth = dx11_frames.depthRange[0];
+   vp.MaxDepth = dx11_frames.depthRange[1] > dx11_frames.depthRange[0]
+         ? dx11_frames.depthRange[1] : 1.0f;
    ID3D11DeviceContext_RSSetViewports(d3d11.context, 1, &vp);
+}
+
+static void dx11_scissor_issue(void)
+{
+   D3D11_RECT rect;
+
+   rect.left   = dx11_frames.scissorRect[0];
+   rect.right  = dx11_frames.scissorRect[0] + dx11_frames.scissorRect[2];
+   rect.top    = (int)dx11_frames.height
+         - (dx11_frames.scissorRect[1] + dx11_frames.scissorRect[3]);
+   rect.bottom = (int)dx11_frames.height - dx11_frames.scissorRect[1];
+   ID3D11DeviceContext_RSSetScissorRects(d3d11.context, 1, &rect);
+}
+
+void d3d11_viewport(int x, int y, int w, int h)
+{
+   dx11_frames.viewportRect[0] = x;
+   dx11_frames.viewportRect[1] = y;
+   dx11_frames.viewportRect[2] = w;
+   dx11_frames.viewportRect[3] = h;
+   dx11_viewport_issue();
 }
 
 /*
@@ -345,13 +459,11 @@ d3d11_scissor
 */
 void d3d11_scissor(int x, int y, int w, int h)
 {
-   D3D11_RECT rect;
-
-   rect.left   = x;
-   rect.right  = x + w;
-   rect.top    = (int)dx11_frames.height - (y + h);
-   rect.bottom = (int)dx11_frames.height - y;
-   ID3D11DeviceContext_RSSetScissorRects(d3d11.context, 1, &rect);
+   dx11_frames.scissorRect[0] = x;
+   dx11_frames.scissorRect[1] = y;
+   dx11_frames.scissorRect[2] = w;
+   dx11_frames.scissorRect[3] = h;
+   dx11_scissor_issue();
 }
 
 /*
@@ -363,15 +475,12 @@ The weapon's halved depth range.
 */
 void d3d11_depth_range(float near_, float far_)
 {
-   D3D11_VIEWPORT vp;
-   UINT num = 1;
-
-   ID3D11DeviceContext_RSGetViewports(d3d11.context, &num, &vp);
-   if (!num)
-      return;
-   vp.MinDepth = near_;
-   vp.MaxDepth = far_;
-   ID3D11DeviceContext_RSSetViewports(d3d11.context, 1, &vp);
+   /* Kept and re-issued with the viewport rather than read back: AGENTS.md
+    * allows no driver round trip on a frame path, and the weapon's range
+    * changes every frame. */
+   dx11_frames.depthRange[0] = near_;
+   dx11_frames.depthRange[1] = far_;
+   dx11_viewport_issue();
 }
 
 /*
@@ -421,11 +530,8 @@ int d3d11_frames_init(void)
 {
    memset(&dx11_frames, 0, sizeof(dx11_frames));
 
-   if (     d3d11.iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
-         && d3d11.iface->get_sync_index_mask)
-      dx11_frames.mask = d3d11.iface->get_sync_index_mask(d3d11.iface->handle);
-   else
-      dx11_frames.mask = 1;    /* version 1: one texture, handed over each frame */
+   dx11_frames.mask = d3d11.iface->get_sync_index_mask
+         ? d3d11.iface->get_sync_index_mask(d3d11.iface->handle) : 0;
 
    if (!dx11_frames.mask)
       return 0;
@@ -457,16 +563,7 @@ told there is none before anything is freed.
 */
 void d3d11_frames_shutdown(void)
 {
-   if (d3d11.iface)
-   {
-      if (dx11_frames.locked)
-         dx11_frame_unlock();
-      if (d3d11.iface->set_texture)
-         d3d11.iface->set_texture(d3d11.iface->handle, NULL);
-      if (     d3d11.iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
-            && d3d11.iface->wait_sync_index)
-         d3d11.iface->wait_sync_index(d3d11.iface->handle);
-   }
+   dx11_frame_release_to_frontend();
 
    if (dx11_frames.depth)
       d3d11_image_destroy(dx11_frames.depth);

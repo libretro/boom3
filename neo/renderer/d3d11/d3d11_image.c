@@ -6,11 +6,11 @@
  * Vulkan backend, so the engine side keeps one id whichever backend is up.
  * Id 0 is no image.
  *
- * Uploads go straight into the texture at creation where the data is in
- * hand, and through UpdateSubresource afterwards; neither needs a staging
- * buffer of the backend's own, because D3D11 owns the copy.  A texture is
- * made immutable when every level is uploaded at once, which is the usual
- * case: the engine loads an image whole.
+ * Uploads go through UpdateSubresource, which needs no staging buffer of the
+ * backend's own because D3D11 owns the copy.  Three of the engine's formats
+ * are read on Vulkan through a view swizzle that D3D11 has no equivalent
+ * for, so they are widened a row at a time on the way in; see the format
+ * table in d3d11_device.c.
  *
  * C89, and MSVC builds it.
  */
@@ -371,15 +371,20 @@ d3d11_image_upload
 int d3d11_image_upload(unsigned image, int level, int face, const void *data, size_t bytes)
 {
    d3d11_image_t *im = d3d11_image_get(image);
+   enum dx11_format format;
    unsigned subresource;
    unsigned width, height;
-   unsigned pitch, rows;
+   unsigned srcPitch, dstPitch, rows;
+   int expand;
    int i;
 
    if (!im || !data || !bytes || level < 0 || level >= im->levels)
       return 0;
    if (face < 0 || face >= (im->cube ? 6 : 1))
       return 0;
+
+   format = (enum dx11_format)im->format;
+   expand = d3d11_format_expand(format);
 
    width  = im->width;
    height = im->height;
@@ -391,16 +396,53 @@ int d3d11_image_upload(unsigned image, int level, int face, const void *data, si
          height >>= 1;
    }
 
-   pitch = d3d11_level_pitch((enum dx11_format)im->format, width);
-   rows  = d3d11_level_rows((enum dx11_format)im->format, height);
-   if ((size_t)pitch * rows > bytes)
+   rows     = dx11_level_rows(format, height);
+   dstPitch = dx11_level_pitch(format, width);
+   srcPitch = expand ? width * d3d11_format_src_bytes(format) : dstPitch;
+
+   if ((size_t)srcPitch * rows > bytes)
       return 0;
 
    /* D3D11 subresources of a cube run face-major: face * levels + level */
    subresource = (unsigned)(face * im->levels + level);
 
-   ID3D11DeviceContext_UpdateSubresource(d3d11.context, im->resource, subresource,
-         NULL, data, pitch, pitch * rows);
+   d3d11_context_enter();
+   if (!expand)
+   {
+      ID3D11DeviceContext_UpdateSubresource(d3d11.context, im->resource, subresource,
+            NULL, data, dstPitch, dstPitch * rows);
+   }
+   else
+   {
+      /* A row at a time through a stack buffer: the engine's largest image
+       * row is well inside it, and nothing is allocated. */
+      unsigned char row[16384];
+      const unsigned char *src = (const unsigned char *)data;
+      unsigned y;
+
+      if (dstPitch > sizeof(row))
+      {
+         d3d11_context_leave();
+         return 0;
+      }
+      for (y = 0; y < rows; y++)
+      {
+         D3D11_BOX box;
+
+         dx11_expand_row(row, src + (size_t)y * srcPitch, width, expand);
+
+         memset(&box, 0, sizeof(box));
+         box.left   = 0;
+         box.right  = width;
+         box.top    = y;
+         box.bottom = y + 1;
+         box.front  = 0;
+         box.back   = 1;
+         ID3D11DeviceContext_UpdateSubresource(d3d11.context, im->resource, subresource,
+               &box, row, dstPitch, dstPitch);
+      }
+   }
+   d3d11_context_leave();
    return 1;
 }
 

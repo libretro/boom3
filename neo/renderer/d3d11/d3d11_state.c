@@ -209,12 +209,12 @@ static ID3D11BlendState *dx11_blend_make(const dx11_state_key_t *key)
    if (key->transmit)
    {
       desc.RenderTarget[0].SrcBlendAlpha  = D3D11_BLEND_ZERO;
-      desc.RenderTarget[0].DestBlendAlpha = dst;
+      desc.RenderTarget[0].DestBlendAlpha = dx11_blend_alpha_of(dst);
    }
    else
    {
-      desc.RenderTarget[0].SrcBlendAlpha  = src;
-      desc.RenderTarget[0].DestBlendAlpha = dst;
+      desc.RenderTarget[0].SrcBlendAlpha  = dx11_blend_alpha_of(src);
+      desc.RenderTarget[0].DestBlendAlpha = dx11_blend_alpha_of(dst);
    }
    desc.RenderTarget[0].BlendOpAlpha             = D3D11_BLEND_OP_ADD;
    desc.RenderTarget[0].RenderTargetWriteMask    = mask;
@@ -228,9 +228,10 @@ static ID3D11BlendState *dx11_blend_make(const dx11_state_key_t *key)
 ================
 dx11_stencil_face
 
-The stencil ops a key names, for one face.  back is the GL back face,
-which is D3D11's front face once the winding is accounted for; a mirror
-view swaps them, which the key carries.
+The stencil ops a key names, for one face.  `back` is the face the engine
+calls back; under FrontCounterClockwise that is D3D11's BackFace, which is
+why the two calls below pass it that way round.  A mirror view swaps them,
+which the key carries.
 ================
 */
 static void dx11_stencil_face(D3D11_DEPTH_STENCILOP_DESC *face, unsigned char stencil, int back)
@@ -329,16 +330,22 @@ static ID3D11RasterizerState *dx11_raster_make(const dx11_state_key_t *key)
 
    desc.FillMode = key->lineMode ? D3D11_FILL_WIREFRAME : D3D11_FILL_SOLID;
 
+   /* The cull mode is inverted on purpose.  The Vulkan backend declares
+    * VK_FRONT_FACE_CLOCKWISE with a negative-height viewport, under which a
+    * triangle the engine calls front facing has positive signed area;
+    * D3D11 needs no flip, because its NDC y already points the way GL's
+    * does, so under FrontCounterClockwise the positive-area triangle is
+    * D3D11's FRONT.  Culling what the engine calls the back face therefore
+    * means culling D3D11's front.  The stencil faces below are assigned to
+    * match this same convention: all three move together or none do. */
    switch (key->cull)
    {
-      case DX11_CULL_BACK:   desc.CullMode = DX11_CULL_BACK;  break;
-      case DX11_CULL_FRONT:  desc.CullMode = DX11_CULL_FRONT; break;
+      case DX11_CULL_BACK:   desc.CullMode = D3D11_CULL_FRONT; break;
+      case DX11_CULL_FRONT:  desc.CullMode = D3D11_CULL_BACK;  break;
       case DX11_CULL_NONE:
-      default:                desc.CullMode = DX11_CULL_NONE;  break;
+      default:               desc.CullMode = D3D11_CULL_NONE;  break;
    }
 
-   /* The engine's triangles are counter-clockwise front facing, as GL has
-    * them; D3D11 counts clockwise unless told otherwise. */
    desc.FrontCounterClockwise = TRUE;
    desc.DepthClipEnable       = TRUE;
    desc.ScissorEnable         = TRUE;
