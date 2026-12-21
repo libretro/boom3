@@ -49,6 +49,10 @@ jobs:
     - name: Renderers offered per target
       run: |
         sh tools/renderer_gate/check.sh
+    - name: Direct3D shader cross-compile
+      run: |
+        sudo apt-get install -y glslang-tools spirv-cross
+        sh tools/d3d_shaders/check.sh
     - name: Stage artifact
       run: |
         export PKGDIR="boom3_libretro-linux-${{ matrix.arch }}-$(git rev-parse --short HEAD)"
