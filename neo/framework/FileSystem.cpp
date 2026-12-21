@@ -316,9 +316,13 @@ typedef struct searchpath_s {
 #define FSFLAG_PURE_NOREF		( 1 << 2 )
 #define FSFLAG_SEARCH_ADDONS	( 1 << 4 )
 
-// 3 search path (fs_savepath fs_basepath fs_cdpath)
-// + .jpg and .tga
-#define MAX_CACHED_DIRS 6
+// Listings kept for the case-correction probe path.  Stock Doom 3 kept six,
+// enough for three search paths times .jpg and .tga, and searched them
+// linearly.  A level load probes across the whole tree - textures, models,
+// sound, guis, each with their own subdirectories - so six thrashes and every
+// eviction costs another directory scan.  The ring is indexed by directory
+// name, so a larger one is no slower to search.
+#define MAX_CACHED_DIRS 256
 
 // how many OSes to handle game paks for ( we don't have to know them precisely )
 #define BINARY_CONFIG "binary.conf"
@@ -333,9 +337,16 @@ public:
 	void				Init( const char *directory, const char *extension, const idStrList &list );
 	void				Clear( void );
 
+	// Index of this listing's entries by lowercased name.  A case-insensitive
+	// lookup is what the case-correction path in OpenOSFile wants, and doing
+	// it by hash keeps a probe O(1) instead of walking every name in the
+	// directory and building a path string for each one.
+	int					FindName( const char *name ) const;
+
 private:
 	idStr				directory;
 	idStr				extension;
+	idHashIndex			nameHash;
 };
 
 class idFileSystemLocal : public idFileSystem {
@@ -388,10 +399,11 @@ public:
 	virtual void			ResetReadCount( void ) { readCount = 0; }
 	virtual void			AddToReadCount( int c ) { readCount += c; }
 	virtual int				GetReadCount( void ) { return readCount; }
-	virtual void			GetIOStats( int &probeMisses, int &pakOpens, int &viewHits ) {
+	virtual void			GetIOStats( int &probeMisses, int &pakOpens, int &viewHits, int &probesFromCache ) {
 		probeMisses = ioProbeMisses; pakOpens = ioPakOpens; viewHits = ioViewHits;
+		probesFromCache = ioProbesFromCache;
 	}
-	virtual void			ResetIOStats( void ) { ioProbeMisses = ioPakOpens = ioViewHits = 0; }
+	virtual void			ResetIOStats( void ) { ioProbeMisses = ioPakOpens = ioViewHits = ioProbesFromCache = 0; }
 	virtual void			FindDLL( const char *basename, char dllPath[ MAX_OSPATH ] );
 	virtual void			ClearDirCache( void );
 	virtual bool			HasD3XP( void );
@@ -420,6 +432,7 @@ private:
 	int						ioProbeMisses;		// failed OS-path open attempts
 	int						ioPakOpens;			// pak entries opened
 	int						ioViewHits;			// zero-copy borrows handed out
+	int						ioProbesFromCache;	// probes answered from a cached listing, no syscall
 	int						loadCount;			// total files read
 	int						loadStack;			// total files in memory
 	int						viewsOutstanding;	// GetFileView borrows not yet released
@@ -525,6 +538,8 @@ private:
 	idDEntry				dir_cache[ MAX_CACHED_DIRS ]; // fifo
 	int						dir_cache_index;
 	int						dir_cache_count;
+	idHashIndex				dir_cache_hash;	// directory name -> slot in dir_cache
+	int						dir_cache_key[ MAX_CACHED_DIRS ];	// key each slot is filed under, to unfile it on reuse
 
 	int						d3xp;	// 0: didn't check, -1: not installed, 1: installed
 
@@ -532,6 +547,8 @@ private:
 	void					ReplaceSeparators( idStr &path, char sep = PATHSEPERATOR_CHAR );
 	int						HashFileName( const char *fname ) const;
 	int						ListOSFiles( const char *directory, const char *extension, idStrList &list );
+	const idDEntry *		FindCachedDir( const char *directory, const char *extension ) const;
+	const idDEntry *		ListOSFilesCached( const char *directory, const char *extension );
 	RFILE *					OpenOSFile( const char *name, const char *mode, idStr *caseSensitiveName = NULL );
 	RFILE *					OpenOSFileCorrectName( idStr &path, const char *mode );
 	int						DirectFileLength( RFILE *o );
@@ -592,7 +609,7 @@ idFileSystemLocal::idFileSystemLocal
 idFileSystemLocal::idFileSystemLocal( void ) {
 	searchPaths = NULL;
 	readCount = 0;
-	ioProbeMisses = ioPakOpens = ioViewHits = 0;
+	ioProbeMisses = ioPakOpens = ioViewHits = ioProbesFromCache = 0;
 	loadCount = 0;
 	loadStack = 0;
 	dir_cache_index = 0;
@@ -721,57 +738,206 @@ static unsigned FS_VfsModeFromString( const char *mode ) {
 
 /*
 ================
+FS_IsRegularFile
+
+Some systems will let you open a directory, so what came back has to be
+checked.  A path the OS will not stat at all is left to the open to judge,
+which is what the check this replaces did.
+================
+*/
+static bool FS_IsRegularFile( const char *path ) {
+#ifdef WIN32
+	(void)path;
+	return true;
+#else
+	struct stat sb;
+
+	if ( stat( path, &sb ) == -1 ) {
+		return true;
+	}
+	return S_ISREG( sb.st_mode ) != 0;
+#endif
+}
+
+/*
+================
+FS_SplitPath
+
+Splits a path into its directory and its last component, the way
+idStr::StripFilename and idStr::StripPath do, but into a caller's buffer:
+the probe path below runs this on every lookup, and two idStr of a path's
+length is two heap allocations a lookup does not need.
+
+Returns the name within fileName, and writes the directory to dir.  False
+when the directory will not fit, which leaves the caller on the path that
+does not need it.
+================
+*/
+static ID_INLINE bool FS_IsDirSeparator( int c ) {
+	// the same test idStr's path helpers make: a backslash separates only
+	// where the platform says it does
+	if ( c == '/' ) {
+		return true;
+	}
+#ifdef _WIN32
+	if ( c == '\\' ) {
+		return true;
+	}
+#endif
+	return false;
+}
+
+static const char *FS_SplitPath( const char *fileName, char *dir, int dirSize ) {
+	int len, pos;
+
+	len = (int)strlen( fileName );
+	for ( pos = len; pos > 0 && !FS_IsDirSeparator( fileName[pos - 1] ); pos-- ) {
+	}
+
+	// StripFilename caps at the separator, so the directory is what lies
+	// before it; with no separator at all it caps at nothing
+	pos = ( pos > 0 ) ? pos - 1 : 0;
+
+	// StripTrailing( PATHSEPERATOR_CHAR ) then takes the repeats off
+	while ( pos > 0 && fileName[pos - 1] == PATHSEPERATOR_CHAR ) {
+		pos--;
+	}
+
+	if ( pos >= dirSize ) {
+		return NULL;
+	}
+	memcpy( dir, fileName, pos );
+	dir[pos] = '\0';
+
+	for ( pos = len; pos > 0 && !FS_IsDirSeparator( fileName[pos - 1] ); pos-- ) {
+	}
+	return fileName + pos;
+}
+
+/*
+================
 idFileSystemLocal::OpenOSFile
 optional caseSensitiveName is set to case sensitive file name as found on disc (fs_caseSensitiveOS only)
 ================
 */
 RFILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idStr *caseSensitiveName ) {
-	int i;
 	RFILE *fp;
 	unsigned vfsFlags = FS_VfsModeFromString( mode );
-	idStr fpath, entry;
-	idStrList list;
+	bool readOnly = ( vfsFlags == RETRO_VFS_FILE_ACCESS_READ );
+	bool caseSensitive = fs_caseSensitiveOS.GetBool();
+	idStr entry;
+	const idDEntry *dirEntry = NULL;
+	int found = -1;
+	char dirBuf[ MAX_OSPATH ];
+	const char *baseName = NULL;
+	bool split = false;
 
-#ifndef WIN32
-	// some systems will let you fopen a directory
-	struct stat buf;
-	if ( stat( fileName, &buf ) != -1 && !S_ISREG(buf.st_mode) ) {
-		return NULL;
-	}
-#endif
-	fp = filestream_open( fileName, vfsFlags, RETRO_VFS_FILE_ACCESS_HINT_NONE );
-	if ( !fp && fs_caseSensitiveOS.GetBool() ) {
-		fpath = fileName;
-		fpath.StripFilename();
-		fpath.StripTrailing( PATHSEPERATOR_CHAR );
-		if ( ListOSFiles( fpath, NULL, list ) == -1 ) {
-			return NULL;
-		}
-
-		for ( i = 0; i < list.Num(); i++ ) {
-			entry = fpath + PATHSEPERATOR_CHAR + list[i];
-			if ( !entry.Icmp( fileName ) ) {
+	// A read-only probe into a directory already listed is answered from the
+	// listing.  Most of what the engine asks for is not there - a material
+	// tries several extensions, a model several paths - and each of those
+	// misses used to cost a stat, a failed open, a copy of the whole listing
+	// and a walk over every name in it.  Where the listing is in hand the
+	// same answer costs one hash lookup, no allocation and no syscall at all.
+	if ( readOnly && caseSensitive ) {
+		baseName = FS_SplitPath( fileName, dirBuf, sizeof( dirBuf ) );
+		split = ( baseName != NULL );
+		if ( split ) {
+			dirEntry = FindCachedDir( dirBuf, "" );
+			if ( dirEntry ) {
+				found = dirEntry->FindName( baseName );
+				if ( found == -1 ) {
+					ioProbeMisses++;	// a searchpath probe that hit nothing
+					ioProbesFromCache++;
+					return NULL;
+				}
+				// The listing has the name as it really is on disc.  A listing
+				// holds directories too, so the same regular-file check the
+				// direct path makes still has to be made, and it is made before
+				// the open: opening first would save a syscall on a miss, but a
+				// miss has already been answered above, and an open that comes
+				// before the check can block on a fifo.
+				entry = dirBuf;
+				entry += PATHSEPERATOR_CHAR;
+				entry += (*dirEntry)[found];
+				if ( !FS_IsRegularFile( entry ) ) {
+					ioProbeMisses++;
+					ioProbesFromCache++;
+					return NULL;
+				}
 				fp = filestream_open( entry, vfsFlags, RETRO_VFS_FILE_ACCESS_HINT_NONE );
 				if ( fp ) {
 					if ( caseSensitiveName ) {
-						*caseSensitiveName = entry;
-						caseSensitiveName->StripPath();
+						*caseSensitiveName = (*dirEntry)[found];
 					}
-					if ( fs_debug.GetInteger() ) {
+					if ( fs_debug.GetInteger() && (*dirEntry)[found].Cmp( baseName ) ) {
 						common->Printf( "idFileSystemLocal::OpenFileRead: changed %s to %s\n", fileName, entry.c_str() );
 					}
-					break;
-				} else {
-					// not supposed to happen if ListOSFiles is doing it's job correctly
-					common->Warning( "idFileSystemLocal::OpenFileRead: fs_caseSensitiveOS 1 could not open %s", entry.c_str() );
+					ioProbesFromCache++;
+					return fp;
 				}
+				// listed but would not open: fall through and let the direct
+				// path report it the way it always has
+			}
+		}
+	}
+
+	// some systems will let you fopen a directory
+	if ( !FS_IsRegularFile( fileName ) ) {
+		if ( readOnly ) {
+			ioProbeMisses++;
+		}
+		return NULL;
+	}
+
+	fp = filestream_open( fileName, vfsFlags, RETRO_VFS_FILE_ACCESS_HINT_NONE );
+
+	if ( !fp && caseSensitive ) {
+		// Not found under the name asked for.  List the directory - the
+		// listing is kept, so the misses that follow in the same directory
+		// are answered above without touching the OS - and look the name up
+		// in it case-insensitively.
+		if ( !split ) {
+			baseName = FS_SplitPath( fileName, dirBuf, sizeof( dirBuf ) );
+			if ( !baseName ) {
+				if ( readOnly ) {
+					ioProbeMisses++;
+				}
+				return NULL;
+			}
+			split = true;
+		}
+
+		dirEntry = ListOSFilesCached( dirBuf, "" );
+		if ( !dirEntry ) {
+			if ( readOnly ) {
+				ioProbeMisses++;
+			}
+			return NULL;
+		}
+
+		found = dirEntry->FindName( baseName );
+		if ( found != -1 ) {
+			entry = dirBuf;
+			entry += PATHSEPERATOR_CHAR;
+			entry += (*dirEntry)[found];
+			fp = filestream_open( entry, vfsFlags, RETRO_VFS_FILE_ACCESS_HINT_NONE );
+			if ( fp ) {
+				if ( caseSensitiveName ) {
+					*caseSensitiveName = (*dirEntry)[found];
+				}
+				if ( fs_debug.GetInteger() ) {
+					common->Printf( "idFileSystemLocal::OpenFileRead: changed %s to %s\n", fileName, entry.c_str() );
+				}
+			} else {
+				// not supposed to happen if ListOSFiles is doing it's job correctly
+				common->Warning( "idFileSystemLocal::OpenFileRead: fs_caseSensitiveOS 1 could not open %s", entry.c_str() );
 			}
 		}
 	} else if ( caseSensitiveName ) {
 		*caseSensitiveName = fileName;
 		caseSensitiveName->StripPath();
 	}
-	if ( fp == NULL && vfsFlags == RETRO_VFS_FILE_ACCESS_READ ) {
+	if ( fp == NULL && readOnly ) {
 		ioProbeMisses++;	// a searchpath probe that hit nothing
 	}
 	return fp;
@@ -1991,9 +2157,39 @@ idDEntry::Init
 ===============
 */
 void idDEntry::Init( const char *directory, const char *extension, const idStrList &list ) {
+	int i;
+
 	idDEntry::directory = directory;
 	idDEntry::extension = extension;
 	idStrList::operator=(list);
+
+	nameHash.Clear();
+	for ( i = 0; i < idStrList::Num(); i++ ) {
+		nameHash.Add( nameHash.GenerateKey( (*this)[i].c_str(), false ), i );
+	}
+}
+
+/*
+===============
+idDEntry::FindName
+
+Index of the entry whose name matches case-insensitively, -1 for none.
+===============
+*/
+int idDEntry::FindName( const char *name ) const {
+	int i, best = -1;
+
+	// A case-sensitive filesystem can hold both "a.tga" and "A.TGA", and both
+	// match here.  The walk this replaces took the first in listing order, so
+	// take the lowest index rather than whichever end of the chain comes
+	// first; for the single match that is the normal case it is the same
+	// index either way.
+	for ( i = nameHash.First( nameHash.GenerateKey( name, false ) ); i != -1; i = nameHash.Next( i ) ) {
+		if ( !(*this)[i].Icmp( name ) && ( best == -1 || i < best ) ) {
+			best = i;
+		}
+	}
+	return best;
 }
 
 /*
@@ -2004,6 +2200,7 @@ idDEntry::Clear
 void idDEntry::Clear( void ) {
 	directory.Clear();
 	extension.Clear();
+	nameHash.Clear();
 	idStrList::Clear();
 }
 
@@ -2016,7 +2213,7 @@ idFileSystemLocal::ListOSFiles
 ===============
 */
 int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension, idStrList &list ) {
-	int i, j, ret;
+	const idDEntry *entry;
 
 	if ( !extension ) {
 		extension = "";
@@ -2026,38 +2223,81 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 		return Sys_ListFiles( directory, extension, list );
 	}
 
-	// try in cache
-	i = dir_cache_index - 1;
-	while( i >= dir_cache_index - dir_cache_count ) {
-		j = (i+MAX_CACHED_DIRS) % MAX_CACHED_DIRS;
-		if ( dir_cache[j].Matches( directory, extension ) ) {
-			if ( fs_debug.GetInteger() ) {
-				//common->Printf( "idFileSystemLocal::ListOSFiles: cache hit: %s\n", directory );
-			}
-			list = dir_cache[j];
-			return list.Num();
+	entry = ListOSFilesCached( directory, extension );
+	if ( !entry ) {
+		return -1;
+	}
+	list = *entry;
+	return list.Num();
+}
+
+/*
+===============
+idFileSystemLocal::FindCachedDir
+
+The cached listing for a directory, or NULL when it has not been listed
+yet.  Never goes to the OS: a caller that only wants to answer "is this
+name here" uses it to avoid paying for a scan it did not ask for.
+===============
+*/
+const idDEntry *idFileSystemLocal::FindCachedDir( const char *directory, const char *extension ) const {
+	int i;
+
+	for ( i = dir_cache_hash.First( dir_cache_hash.GenerateKey( directory, false ) ); i != -1; i = dir_cache_hash.Next( i ) ) {
+		if ( dir_cache[i].Matches( directory, extension ) ) {
+			return &dir_cache[i];
 		}
-		i--;
+	}
+	return NULL;
+}
+
+/*
+===============
+idFileSystemLocal::ListOSFilesCached
+
+The listing for a directory, from the cache or from the OS, handed back
+in place.  Copying it out is what ListOSFiles is for; the probe path in
+OpenOSFile reads it where it lies, which for a directory of a few hundred
+entries is the difference between one hash lookup and a few hundred string
+allocations per probe.
+
+The returned entry lives in the FIFO and is valid until the next listing
+displaces it, so callers use it and let it go.
+===============
+*/
+const idDEntry *idFileSystemLocal::ListOSFilesCached( const char *directory, const char *extension ) {
+	const idDEntry *entry;
+	idStrList list;
+	int ret, slot;
+
+	if ( !extension ) {
+		extension = "";
 	}
 
-	if ( fs_debug.GetInteger() ) {
-		//common->Printf( "idFileSystemLocal::ListOSFiles: cache miss: %s\n", directory );
+	entry = FindCachedDir( directory, extension );
+	if ( entry ) {
+		return entry;
 	}
 
 	ret = Sys_ListFiles( directory, extension, list );
-
 	if ( ret == -1 ) {
-		return -1;
+		return NULL;
 	}
 
-	// push a new entry
-	dir_cache[dir_cache_index].Init( directory, extension, list );
+	// push a new entry, unfiling whatever this slot held
+	slot = dir_cache_index;
+	if ( dir_cache_count == MAX_CACHED_DIRS ) {
+		dir_cache_hash.Remove( dir_cache_key[slot], slot );
+	}
+	dir_cache[slot].Init( directory, extension, list );
+	dir_cache_key[slot] = dir_cache_hash.GenerateKey( directory, false );
+	dir_cache_hash.Add( dir_cache_key[slot], slot );
 	dir_cache_index = (dir_cache_index + 1) % MAX_CACHED_DIRS;
 	if ( dir_cache_count < MAX_CACHED_DIRS ) {
 		dir_cache_count++;
 	}
 
-	return ret;
+	return &dir_cache[slot];
 }
 
 /*
@@ -4352,6 +4592,7 @@ void idFileSystemLocal::ClearDirCache( void ) {
 
 	dir_cache_index = 0;
 	dir_cache_count = 0;
+	dir_cache_hash.Clear();
 	for( i = 0; i < MAX_CACHED_DIRS; i++ ) {
 		dir_cache[ i ].Clear();
 	}

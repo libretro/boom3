@@ -1625,7 +1625,7 @@ Phase 1: shut down the old map, begin level load, bring up the loading GUI.
 idSessionLocal::MapLoadPhaseMark
 
 Called at the END of each load phase with its name: appends
-"name Nms(probe/pak/view)" to the report and re-arms the phase clock
+"name Nms(probe/pak/view/cached)" to the report and re-arms the phase clock
 and I/O census for the next phase. Works identically under the
 synchronous driver and AdvanceMapLoad's one-phase-per-frame driver,
 because the phases themselves call it.
@@ -1639,10 +1639,10 @@ void idSessionLocal::MapLoadPhaseMark( const char *phase ) {
 	   burned two both reported one frame period, which is the one thing
 	   this report exists to tell apart. */
 	int now = (int)( Core_RealMicroseconds() / 1000 );
-	int probes, paks, views;
-	fileSystem->GetIOStats( probes, paks, views );
+	int probes, paks, views, cached;
+	fileSystem->GetIOStats( probes, paks, views, cached );
 	fileSystem->ResetIOStats();
-	mapLoadPhaseReport += va( " %s %dms(%d/%d/%d)", phase, now - mapLoadPhaseStartMs, probes, paks, views );
+	mapLoadPhaseReport += va( " %s %dms(%d/%d/%d/%d)", phase, now - mapLoadPhaseStartMs, probes, paks, views, cached );
 	mapLoadPhaseStartMs = now;
 }
 

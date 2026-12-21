@@ -290,7 +290,7 @@ public:
 							// borrows since the last reset. The numbers that decide
 							// whether a negative-probe cache and sub-phase load
 							// slicing are worth building.
-	virtual void			GetIOStats( int &probeMisses, int &pakOpens, int &viewHits ) = 0;
+	virtual void			GetIOStats( int &probeMisses, int &pakOpens, int &viewHits, int &probesFromCache ) = 0;
 	virtual void			ResetIOStats( void ) = 0;
 							// adds to the read count
 	virtual void			AddToReadCount( int c ) = 0;

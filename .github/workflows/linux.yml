@@ -43,6 +43,9 @@ jobs:
     - name: Bump allocator alignment tests
       run: |
         make -C tools/alignment check
+    - name: Directory listing cache tests
+      run: |
+        make -C tools/dir_cache check
     - name: Stage artifact
       run: |
         export PKGDIR="boom3_libretro-linux-${{ matrix.arch }}-$(git rev-parse --short HEAD)"

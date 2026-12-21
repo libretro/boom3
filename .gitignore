@@ -31,3 +31,7 @@ boom3_libretro_android.so
 /tools/vk_host/vk_host
 /tools/arb2_nvrec_check/arb2_nvrec_check
 /tools/arb2_nvrec_check/arb2_nvrec_check.exe
+tools/dir_cache/dentry_test
+tools/dir_cache/split_test
+tools/dir_cache/regular_file_test
+tools/dir_cache/*.inc
