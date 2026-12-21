@@ -220,7 +220,8 @@ int d3d11_init(const struct retro_hw_render_interface_d3d11 *iface,
    if (     !d3d11_images_init()
          || !d3d11_buffers_init()
          || !d3d11_states_init()
-         || !d3d11_frames_init())
+         || !d3d11_frames_init()
+         || !d3d11_draws_init())
    {
       d3d11_shutdown();
       return 0;
@@ -242,6 +243,7 @@ backend, which is how d3d11_init gives up.
 void d3d11_shutdown(void)
 {
    d3d11.ready = 0;
+   d3d11_draws_shutdown();
    d3d11_frames_shutdown();
    d3d11_states_shutdown();
    d3d11_buffers_shutdown();
@@ -287,4 +289,9 @@ int d3d11_has_inplace(void)
 unsigned d3d11_depth_bounds_dropped(void)
 {
    return d3d11.depthBoundsDropped;
+}
+
+unsigned d3d11_gpu_shadows_dropped(void)
+{
+   return d3d11.gpuShadowsDropped;
 }

@@ -308,6 +308,28 @@ void d3d11_frame_handoff(void)
 
 /*
 ================
+d3d11_ring_buffer
+d3d11_static_buffer
+
+The objects a draw's buffer numbers name.  A number of 0 is no buffer.
+================
+*/
+ID3D11Buffer *d3d11_ring_buffer(void)
+{
+   return d3d11_buf.ring;
+}
+
+ID3D11Buffer *d3d11_static_buffer(unsigned buffer)
+{
+   if (!buffer || buffer > DX11_MAX_STATIC_BUFFERS)
+      return NULL;
+   if (!d3d11_buf.statics[buffer - 1].live)
+      return NULL;
+   return d3d11_buf.statics[buffer - 1].buffer;
+}
+
+/*
+================
 d3d11_buffers_init
 ================
 */

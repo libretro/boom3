@@ -58,6 +58,11 @@ int d3d11_has_inplace(void);
  * is lost but no pixel changes.  Reported at unload. */
 unsigned d3d11_depth_bounds_dropped(void);
 
+/* A draw that asked for a shadow volume built on the GPU, which this
+ * backend does not build: the draw is made from the indexes it already has.
+ * Reported at unload. */
+unsigned d3d11_gpu_shadows_dropped(void);
+
 /* --- images -------------------------------------------------------------- */
 
 /* The same set the Vulkan backend carries, in the same order, because the
@@ -170,15 +175,134 @@ enum dx11_stencil
 /* Built ahead of any draw: at init for the passes whose state is fixed, as
  * a material is parsed for its stages.  Idempotent. */
 void d3d11_state_warm(unsigned stateBits, unsigned char cull, unsigned char stencil,
-      unsigned char lineMode, unsigned char mirror, unsigned char transmit);
+      unsigned char lineMode, unsigned char mirror, unsigned char transmit,
+      unsigned stencilMask, const float depthBias[2]);
 /* Binds the state a draw asks for.  A key that was not warmed is still
  * served, so the draw renders, and counted. */
 int  d3d11_state_bind(unsigned stateBits, unsigned char cull, unsigned char stencil,
       unsigned char lineMode, unsigned char mirror, unsigned char transmit,
-      unsigned stencilRef);
+      unsigned stencilMask, const float depthBias[2], unsigned stencilRef);
 /* meant to read 0: state created on the draw path */
 unsigned d3d11_state_misses(void);
 unsigned d3d11_state_count_made(void);
+
+/* --- programs and draws -------------------------------------------------- */
+
+/* The Vulkan backend's program list, in the same order: the engine side
+ * names a program by this enumeration whichever backend is up. */
+enum dx11_program
+{
+   DX11_PROGRAM_ZFILL_OPAQUE = 0, /* depth fill, the colour alone */
+   DX11_PROGRAM_ZFILL,            /* with the stage's alpha test */
+   DX11_PROGRAM_ZFILL_CLIP,       /* and the subview clip texture */
+   DX11_PROGRAM_DIFFUSE,          /* a map, modulated: the old-style stages and the GUI */
+   DX11_PROGRAM_DIFFUSE_GUI,      /* with the GUI's output-transform inverse */
+   DX11_PROGRAM_SKYBOX,           /* a cube map by the view direction */
+   DX11_PROGRAM_REFLECT,          /* a cube map by the reflection vector */
+   DX11_PROGRAM_DIFFUSE_CUBE,     /* a cube map by the normal */
+   DX11_PROGRAM_BLIT,             /* the composite's plain copy, scaled */
+   DX11_PROGRAM_INTERACTION,      /* a light on a surface, Blinn-Phong */
+   DX11_PROGRAM_INTERACTION_PHONG,/* with the Phong specular, exponent in vertexParms[0].x */
+   DX11_PROGRAM_SHADOW,           /* a shadow volume into the stencil */
+   DX11_PROGRAM_FOG,              /* a fog light */
+   DX11_PROGRAM_BLEND_LIGHT,      /* a blend light */
+   DX11_PROGRAM_SOFT_PARTICLE,    /* a particle faded against _currentDepth */
+   DX11_PROGRAM_HEAT_HAZE,        /* heatHaze.vfp */
+   DX11_PROGRAM_HEAT_HAZE_MASK,
+   DX11_PROGRAM_HEAT_HAZE_MASK_VERTEX,
+   DX11_PROGRAM_COLOR_PROCESS,    /* colorProcess.vfp */
+   DX11_PROGRAM_BUMPY_ENVIRONMENT,/* bumpyEnvironment.vfp */
+   DX11_PROGRAM_HDR_BRIGHT,       /* the bloom's bright pass */
+   DX11_PROGRAM_HDR_DOWN,         /* the convolution pyramid down, plain and Karis-weighted */
+   DX11_PROGRAM_HDR_DOWN_KARIS,
+   DX11_PROGRAM_HDR_UP,           /* the pyramid up, additive */
+   DX11_PROGRAM_HDR_BLUR,         /* the two-band blur */
+   DX11_PROGRAM_HDR_COMPOSITE,    /* the display transform */
+   DX11_PROGRAM_HDR_COMPOSITE_INPLACE, /* the same on the frame image itself */
+   DX11_PROGRAM_LOWRES_DOWN,      /* half resolution particles: a 2x2's farthest depth */
+   DX11_PROGRAM_LOWRES_MARK,      /* where the range breaks, into the stencil */
+   DX11_PROGRAM_LOWRES_COMPOSITE, /* colour plus the scene times alpha */
+   DX11_PROGRAM_SOFT_PARTICLE_KEEP,/* DX11_PROGRAM_SOFT_PARTICLE dropping no fragment */
+   DX11_PROGRAM_COUNT
+};
+
+/* what the vertex shaders read: idDrawVert, or the shadow volume's vec4 */
+enum dx11_vertex_layout
+{
+   DX11_VERTEX_DRAWVERT = 0,
+   DX11_VERTEX_SHADOW
+};
+
+/* The per-draw constants every program reads.  The layout is the shaders',
+ * and it is the Vulkan backend's block: the same GLSL generated both. */
+typedef struct d3d11_draw_block
+{
+   float modelMatrix[16];
+   float modelViewMatrix[16];
+   float textureMatrix[16];
+   float lightProjection[16];
+   float glColor[4];
+   float colorModulateAdd[4];   /* x modulate, y add, z depth hack, w alpha test */
+   float hdrParms[4];
+   float localViewOrigin[4];
+   float localLightOrigin[4];
+   float bumpMatrixS[4];
+   float bumpMatrixT[4];
+   float diffuseMatrixS[4];
+   float diffuseMatrixT[4];
+   float specularMatrixS[4];
+   float specularMatrixT[4];
+   float diffuseColor[4];
+   float specularColor[4];
+   float fogColor[4];
+   float clipPlane[4];
+   float screenParms[4];
+   float vertexParms[4][4];
+} d3d11_draw_block_t;
+
+/* per view */
+typedef struct d3d11_view_block
+{
+   float viewProjection[16];
+   float projection[16];
+   float view[16];
+   float viewport[4];           /* x, y, 1/w, 1/h */
+} d3d11_view_block_t;
+
+/* A draw's whole description: which program, its constants where they lie
+ * in the ring, its textures and its geometry. */
+typedef struct d3d11_draw
+{
+   const void *block;           /* d3d11_draw_block_t, or a program's own block */
+   unsigned blockBytes;         /* 0: sizeof(d3d11_draw_block_t) */
+   unsigned image[6];           /* the units the program samples; 0 unbound */
+   unsigned inputImage;         /* the image read as the in-place pass's own target */
+   unsigned vertexBuffer;
+   unsigned vertexOffset;       /* bytes; the base vertex is derived from the stride */
+   unsigned indexBuffer;
+   unsigned indexOffset;        /* bytes */
+   unsigned indexCount;
+   unsigned stateBits;          /* the engine's GLS_ bits */
+   unsigned stencilRef;
+   unsigned stencilMask;
+   float depthBias[2];          /* polygon offset: units, slope factor */
+   float depthMin;              /* the depth bounds test's lower bound; 0 off */
+   unsigned char program;       /* enum dx11_program */
+   unsigned char layout;        /* enum dx11_vertex_layout */
+   unsigned char cull;          /* enum dx11_cull */
+   unsigned char stencil;       /* enum dx11_stencil */
+   unsigned char shortIndexes;  /* 16-bit indexes, else 32 */
+   unsigned char lineMode;
+   unsigned char mirror;        /* the view is mirrored: the shadow ops swap faces */
+   unsigned char shadowCaps;    /* with shadowVolume: the caps as well as the sil planes */
+   unsigned char transmit;      /* alpha keeps what is left of the destination */
+   unsigned shadowVolume;       /* a volume built on the GPU: its indexes replace the draw's */
+} d3d11_draw_t;
+
+void d3d11_set_view(const d3d11_view_block_t *view);
+void d3d11_draw(const d3d11_draw_t *draw);
+/* a post pass's fullscreen triangle: no geometry, the block and the textures */
+void d3d11_draw_fullscreen(const d3d11_draw_t *draw);
 
 /* --- buffers ------------------------------------------------------------- */
 

@@ -69,11 +69,17 @@
 typedef struct dx11_state_key
 {
    unsigned      stateBits;
+   /* Vulkan sets these per draw; D3D11 carries them in state objects, so
+    * they are part of what a state object is and have to be warmed with
+    * it. */
+   unsigned      stencilMask;
+   float         depthBias[2];     /* polygon offset: units, slope factor */
    unsigned char cull;
    unsigned char stencil;
    unsigned char lineMode;
    unsigned char mirror;
    unsigned char transmit;
+   unsigned char pad[3];           /* the key is compared with memcmp */
 } dx11_state_key_t;
 
 typedef struct dx11_state_entry
@@ -112,6 +118,15 @@ static void dx11_state_key_normalize(dx11_state_key_t *key)
     * face-symmetric test, the state is the same one */
    if (key->stencil == DX11_STENCIL_OFF || key->stencil == DX11_STENCIL_TEST)
       key->mirror = 0;
+
+   /* with the stencil off the masks are not read */
+   if (key->stencil == DX11_STENCIL_OFF)
+      key->stencilMask = 0;
+   else if (!key->stencilMask)
+      key->stencilMask = 0xff;
+
+   /* the key is compared with memcmp, so the padding has to be known */
+   memset(key->pad, 0, sizeof(key->pad));
 }
 
 /*
@@ -282,8 +297,8 @@ static ID3D11DepthStencilState *dx11_depth_make(const dx11_state_key_t *key)
       desc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
 
    desc.StencilEnable    = (key->stencil != DX11_STENCIL_OFF) ? TRUE : FALSE;
-   desc.StencilReadMask  = 0xff;
-   desc.StencilWriteMask = 0xff;
+   desc.StencilReadMask  = (UINT8)(key->stencilMask ? key->stencilMask : 0xff);
+   desc.StencilWriteMask = (UINT8)(key->stencilMask ? key->stencilMask : 0xff);
 
    dx11_stencil_face(&desc.FrontFace, key->stencil, swap ? 1 : 0);
    dx11_stencil_face(&desc.BackFace,  key->stencil, swap ? 0 : 1);
@@ -327,6 +342,12 @@ static ID3D11RasterizerState *dx11_raster_make(const dx11_state_key_t *key)
    desc.FrontCounterClockwise = TRUE;
    desc.DepthClipEnable       = TRUE;
    desc.ScissorEnable         = TRUE;
+
+   /* The engine's offset is in GL's terms: units scaled by the depth
+    * buffer's smallest resolvable difference, which is what D3D11's integer
+    * DepthBias means on a unorm depth buffer, and a slope factor. */
+   desc.DepthBias            = (INT)key->depthBias[0];
+   desc.SlopeScaledDepthBias = key->depthBias[1];
 
    if (FAILED(ID3D11Device_CreateRasterizerState(d3d11.device, &desc, &state)))
       return NULL;
@@ -394,12 +415,19 @@ material is parsed for its stages.  Idempotent.
 ================
 */
 void d3d11_state_warm(unsigned stateBits, unsigned char cull, unsigned char stencil,
-      unsigned char lineMode, unsigned char mirror, unsigned char transmit)
+      unsigned char lineMode, unsigned char mirror, unsigned char transmit,
+      unsigned stencilMask, const float depthBias[2])
 {
    dx11_state_key_t key;
 
    memset(&key, 0, sizeof(key));
-   key.stateBits = stateBits;
+   key.stateBits   = stateBits;
+   key.stencilMask = stencilMask;
+   if (depthBias)
+   {
+      key.depthBias[0] = depthBias[0];
+      key.depthBias[1] = depthBias[1];
+   }
    key.cull      = cull;
    key.stencil   = stencil;
    key.lineMode  = lineMode;
@@ -424,13 +452,19 @@ counted, because that is state created on the draw path.
 */
 static dx11_state_entry_t *dx11_state_get(unsigned stateBits, unsigned char cull,
       unsigned char stencil, unsigned char lineMode, unsigned char mirror,
-      unsigned char transmit)
+      unsigned char transmit, unsigned stencilMask, const float depthBias[2])
 {
    dx11_state_key_t key;
    dx11_state_entry_t *entry;
 
    memset(&key, 0, sizeof(key));
-   key.stateBits = stateBits;
+   key.stateBits   = stateBits;
+   key.stencilMask = stencilMask;
+   if (depthBias)
+   {
+      key.depthBias[0] = depthBias[0];
+      key.depthBias[1] = depthBias[1];
+   }
    key.cull      = cull;
    key.stencil   = stencil;
    key.lineMode  = lineMode;
@@ -453,11 +487,11 @@ d3d11_state_bind
 */
 int d3d11_state_bind(unsigned stateBits, unsigned char cull, unsigned char stencil,
       unsigned char lineMode, unsigned char mirror, unsigned char transmit,
-      unsigned stencilRef)
+      unsigned stencilMask, const float depthBias[2], unsigned stencilRef)
 {
    static const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
    dx11_state_entry_t *entry = dx11_state_get(stateBits, cull, stencil, lineMode,
-         mirror, transmit);
+         mirror, transmit, stencilMask, depthBias);
 
    if (!entry)
       return 0;

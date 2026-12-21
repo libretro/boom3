@@ -88,5 +88,11 @@ if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/nul
 	fi
 fi
 
+# and the backends describe a frame the way the Vulkan one does, or the
+# engine side cannot fill one description for all of them
+if command -v python3 > /dev/null 2>&1; then
+	python3 -I "$here/abi_check.py" || fail=1
+fi
+
 [ $fail -eq 0 ] || { echo FAILED; exit 1; }
 echo "the Direct3D backends compile"

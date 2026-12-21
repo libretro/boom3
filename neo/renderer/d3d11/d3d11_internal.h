@@ -14,6 +14,7 @@
 
 #define COBJMACROS
 #include <d3d11.h>
+#include <d3d11_1.h>
 #include <dxgi1_2.h>
 
 #include "d3d11_backend.h"
@@ -70,6 +71,9 @@ typedef struct d3d11_state
     * extensions, so a draw that asks for one is drawn without it.  Counted
     * rather than silently dropped. */
    unsigned                 depthBoundsDropped;
+   /* A draw that wanted a shadow volume built on the GPU, which this
+    * backend does not build. */
+   unsigned                 gpuShadowsDropped;
 
    unsigned                 frameWidth;
    unsigned                 frameHeight;
@@ -87,6 +91,12 @@ int  d3d11_states_init(void);
 void d3d11_states_shutdown(void);
 int  d3d11_frames_init(void);
 void d3d11_frames_shutdown(void);
+int  d3d11_draws_init(void);
+void d3d11_draws_shutdown(void);
+
+/* the buffers a draw names, resolved to the objects they are */
+ID3D11Buffer *d3d11_ring_buffer(void);
+ID3D11Buffer *d3d11_static_buffer(unsigned buffer);
 
 /* the image table, for the modules that bind and resolve images */
 d3d11_image_t *d3d11_image_get(unsigned id);
