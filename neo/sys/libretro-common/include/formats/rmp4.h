@@ -63,12 +63,27 @@ enum rmp4_codec
    RMP4_CODEC_OPUS,
    RMP4_CODEC_AAC,
    RMP4_CODEC_H265,
-   RMP4_CODEC_AV1
+   RMP4_CODEC_AV1,
+   RMP4_CODEC_AC3,
+   RMP4_CODEC_MPEG_VIDEO,
+   RMP4_CODEC_MPEG_AUDIO,
+   RMP4_CODEC_UYVY,
+   RMP4_CODEC_PCM,
+   RMP4_CODEC_MPEG4_VIDEO,
+   RMP4_CODEC_RGB555BE,
+   RMP4_CODEC_WMV3,
+   RMP4_CODEC_WMA2,
+   RMP4_CODEC_SVQ1,
+   RMP4_CODEC_QDM2,
+   RMP4_CODEC_SPARK,
+   RMP4_CODEC_MJPA,
+   RMP4_CODEC_QTRLE16
 };
 
 typedef struct
 {
    enum rmp4_track_type type;
+   unsigned asf_stream, asf_packet_size; /* QuickTime ASF sample wrapper */
    enum rmp4_codec       codec;
    int                    number;      /* MP4 track_ID (1-based)          */
    /* Video */
@@ -84,6 +99,8 @@ typedef struct
    unsigned               color_description_present, range_present;
    /* Audio */
    unsigned               sample_rate;
+   unsigned               pcm_bits, pcm_big_endian;
+   unsigned               pcm_alaw; /* G.711, indexed by MOV chunk */
    unsigned               channels;
    /* Media-timescale units the track's edit list trims from the
     * start (the usual encoder-delay edit; sample count for audio).
@@ -109,11 +126,13 @@ typedef struct
     * entries, or without an esds. An mp4v's DecoderSpecificInfo (the
     * MPEG-4 VOS/VOL headers) is its codec_private. */
    unsigned               object_type;
+   /* End of media required at open for an embedded program stream. */
+   size_t index_end;
 } rmp4_track;
 
 typedef struct
 {
-   const uint8_t *data;      /* aliases into the input buffer            */
+   const uint8_t *data;      /* input or demuxer-owned payload            */
    size_t         size;
    int            track;     /* index into the track array (0-based)     */
    int64_t        timestamp; /* presentation time in nanoseconds         */
@@ -133,6 +152,9 @@ rmp4_t *rmp4_open_memory(const uint8_t *data, size_t size);
 
 void rmp4_close(rmp4_t *mp4);
 
+/* False while later fragment sample tables have not been indexed. */
+int rmp4_index_complete(const rmp4_t *mp4);
+
 /* Track enumeration. */
 int               rmp4_num_tracks(const rmp4_t *mp4);
 
@@ -149,8 +171,12 @@ const rmp4_track *rmp4_get_track(const rmp4_t *mp4, int index);
 const uint8_t *rmp4_get_track_language(const rmp4_t *mp4, int index,
       size_t *length, enum rmp4_language_kind *kind);
 
-/* Total duration in nanoseconds (from mvhd), or 0 if the file does not
- * declare one. */
+/* Extract the final complete ASF object ending at this MOV sample. */
+size_t rmp4_asf_object(const rmp4_track *track, const uint8_t *data,
+      size_t size, uint8_t *out, size_t capacity);
+
+/* Movie duration in nanoseconds. Fall back to track timing for missing
+ * or placeholder mvhd durations. Zero if unknown. */
 int64_t rmp4_duration_ns(const rmp4_t *mp4);
 
 /* Read the next elementary-stream packet in file order into *pkt.
@@ -165,14 +191,14 @@ int64_t rmp4_duration_ns(const rmp4_t *mp4);
 int rmp4_read_packet(rmp4_t *mp4, rmp4_packet *pkt);
 
 /* Next packet byte range from sample tables; reads no media bytes. */
-void rmp4_read_span(const rmp4_t *mp4, size_t *lo, size_t *hi);
+void rmp4_read_span(rmp4_t *mp4, size_t *lo, size_t *hi);
 
 /* Open against a partially-read buffer: only the first 'avail' bytes
  * are valid (the rest may be uninitialised) and are never read.  Box
  * bodies are hopped arithmetically, so a trailing moov (a file muxed
  * without faststart) is found as soon as its own bytes arrive; a
- * fragmented movie needs the whole file (its sample tables live in
- * moof boxes interleaved to the end).  On failure, *need_more (when
+ * fragmented movie indexes resident headers and requests later headers
+ * through rmp4_read_span as its samples are consumed.  On failure, *need_more (when
  * non-NULL) is set when the failure was running out of available
  * bytes rather than malformed data - retry with a larger avail.
  * rmp4_open_memory is this with avail == size. */

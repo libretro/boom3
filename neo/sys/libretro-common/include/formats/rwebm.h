@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <boolean.h>
 
 #include <retro_common_api.h>
 #include <formats/video_color.h>
@@ -53,7 +54,8 @@ enum rwebm_codec
                        * magic and metadata blocks - and each block is
                        * one raw FLAC frame                            */
    RWEBM_CODEC_AV1,   /* V_AV1: CodecPrivate is the av1C record         */
-   RWEBM_CODEC_H265   /* V_MPEGH/ISO/HEVC: CodecPrivate is hvcC         */
+   RWEBM_CODEC_H265,  /* V_MPEGH/ISO/HEVC: CodecPrivate is hvcC         */
+   RWEBM_CODEC_DTS    /* A_DTS: one core frame per packet; no private data */
 };
 
 typedef struct
@@ -131,6 +133,11 @@ rwebm_t *rwebm_open_memory(const uint8_t *data, size_t size);
 
 void rwebm_close(rwebm_t *webm);
 
+/* Retarget an identically sized borrowed buffer without moving a cursor.
+ * The resident bytes must be identical. Call before retiring the old base;
+ * outstanding packet views expire. No payload is copied or allocated. */
+bool rwebm_set_buffer(rwebm_t *webm, const uint8_t *data, size_t size);
+
 /* Track enumeration. */
 int                rwebm_num_tracks(const rwebm_t *webm);
 
@@ -169,6 +176,20 @@ int rwebm_read_packet(rwebm_t *webm, rwebm_packet *pkt);
 #define RWEBM_READ_YIELD 3
 int rwebm_read_packet_track(rwebm_t *webm, int track, rwebm_packet *pkt);
 
+/* After a track walk, enumerate Matroska attachments by file offset.
+ * Start cursor at zero. peek reads exactly size bytes without changing
+ * the packet window. Each call inspects one top-level attachment child.
+ * 1 = named file, 0 = done, RWEBM_READ_YIELD = skip, -1 = invalid. */
+typedef bool (*rwebm_peek_t)(void *user, size_t offset, void *dst, size_t size);
+typedef struct rwebm_attachment
+{
+   size_t offset, size;
+   char name[256];
+} rwebm_attachment_t;
+
+int rwebm_next_attachment(const rwebm_t *webm, size_t *cursor,
+      rwebm_peek_t peek, void *user, rwebm_attachment_t *out);
+
 /* Optional exclusive-owner notification for validated Void payloads.
  * All cursors over the borrowed buffer must skip these inert bytes.
  * Return zero to refuse the packet walk. Callback/user are borrowed
@@ -192,8 +213,9 @@ void rwebm_read_span(const rwebm_t *webm, size_t *lo, size_t *hi);
 rwebm_t *rwebm_open_memory_avail(const uint8_t *data, size_t size,
       size_t avail, int *need_more);
 
-/* Raise the number of valid bytes (monotonic; clamped to the file
- * size).  Until it reaches the segment end, rwebm_read_packet returns
+/* Set the readable upper boundary, clamped to the file size. Prefix
+ * growth raises it; a window owner may lower it after a seek. Until
+ * it reaches the segment end, rwebm_read_packet returns
  * RWEBM_READ_AGAIN instead of end-of-stream at the wall. */
 void rwebm_set_avail(rwebm_t *webm, size_t avail);
 
@@ -212,7 +234,8 @@ void rwebm_cursor_copy(rwebm_t *destination, const rwebm_t *source);
 int rwebm_num_cues(const rwebm_t *webm);
 /* Optional bounded SeekHead index. Offset is absolute, zero when absent or
  * already attempted. Supply only resident bytes at that offset. The loader
- * requests at most 4 MiB, copies index metadata, and filters by TrackNumber.
+ * requests at most 4 MiB and copies index metadata. TrackNumber filters
+ * entries; zero accepts any track.
  * Returns 1 loaded, 0 needs more, -1 invalid; invalid Cues remain optional. */
 size_t rwebm_cues_offset(const rwebm_t *webm);
 int rwebm_load_cues(rwebm_t *webm, const uint8_t *data, size_t available,

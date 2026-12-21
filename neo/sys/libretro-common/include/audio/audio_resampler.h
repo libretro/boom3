@@ -238,10 +238,35 @@ typedef struct audio_frame_float
 } audio_frame_float_t;
 
 extern retro_resampler_t sinc_resampler;
+
+/* Fixed-rate capture. If has_mono reports true use only the bounded mono
+ * processor, otherwise use the normal stereo processor. Free with the
+ * sinc_resampler vtable in either case. */
+void *sinc_resampler_init_capture(double ratio, enum resampler_quality quality,
+      resampler_simd_mask_t mask);
+bool sinc_resampler_has_mono(const void *state);
+
+/* Only for fresh fixed-rate sinc capture states reporting mono support.
+ * Resume until *input is NULL, even when *frames is zero. NULL dst drops
+ * all remaining output while retaining the input history. */
+size_t sinc_resampler_float_mono_s16(void *state, const float **input,
+      size_t *frames, double ratio, int16_t *dst, size_t capacity);
 #ifdef HAVE_CC_RESAMPLER
 extern retro_resampler_t CC_resampler;
+#ifndef _MIPS_ARCH_ALLEGREX
+bool cc_resampler_has_mono(const void *state);
+/* For fresh mono-capable states at their nominal rate. Resume each batch
+ * with the returned cursor until *input is NULL. NULL dst drops the rest. */
+size_t cc_resampler_float_mono_s16(void *state, const float **input,
+      size_t *frames, double rate, int16_t *dst, size_t capacity);
+#endif
 #endif
 extern retro_resampler_t nearest_resampler;
+
+/* Resume at *input if capacity runs out during a repeated sample.
+ * A NULL destination advances through all remaining input without stores. */
+size_t nearest_resampler_float_mono_s16(void *state, const float **input,
+      size_t *frames, double ratio, int16_t *dst, size_t capacity);
 
 /* The deterministic integer counterpart of a float backend. Zeroed
  * where the named backend has no int16 implementation, which is the
@@ -263,6 +288,12 @@ typedef struct retro_resampler_int16
 bool retro_resampler_int16_new(retro_resampler_int16_t *out,
       const char *short_ident, enum resampler_quality quality,
       double bw_ratio, bool hq_oversampling);
+
+/* Fixed-rate microphone capture with an already resolved backend.
+ * For sinc, process identifies the driver but only its mono entry is valid. */
+bool retro_resampler_int16_new_capture(retro_resampler_int16_t *out,
+      const retro_resampler_t *backend, enum resampler_quality quality,
+      double ratio);
 
 /* The backend the named one resolves to, by the lookup
  * retro_resampler_realloc() uses: NULL or an unknown name gives the

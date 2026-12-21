@@ -33,7 +33,8 @@
  * lengths,
  * every standard sampling rate as well as explicitly coded ones
  * (samplingFrequencyIndex 15), channel configurations 1 through 7 and
- * configuration 0 with an embedded PCE, up to eight output channels,
+ * configuration 0 with an ASC PCE or a leading ADTS PCE through
+ * raac_open_adts, up to eight output channels,
  * M/S and intensity stereo, PNS, pulse data and TNS.  In-stream PCE
  * and DSE elements are parsed and skipped.  Coupling channel
  * elements are decoded and mixed into their targets, dependently or
@@ -42,8 +43,12 @@
  * explicitly or implicitly (see raac_frame_len).  Channels are emitted in element transmission
  * order, which for the standard configurations is the ISO order (e.g.
  * 5.1: C, L, R, Ls, Rs, LFE), or in WAVE order on request
- * (raac_set_channel_order); no downmix is applied.  ADTS framing is
- * the caller's, with raac_adts_parse reading its headers.  Not decoded
+ * (raac_set_channel_order); no downmix is applied. ADTS header parsing
+ * is provided by raac_adts_parse; LOAS/LATM parsing is provided by
+ * raac_open_loas/raac_loas_parse. Standalone ADTS and LOAS playback is
+ * implemented by audio_transfer in <formats/audio.h>, including protected
+ * ADTS header/payload and SBR extension CRC validation before PCM emission.
+ * Not decoded
  * (open or decode fails cleanly): other object types (Main, SSR, LTP)
  * and the 960-sample frame length with SBR.
  */
@@ -63,6 +68,57 @@ typedef struct raac raac_t;
  * DecoderSpecificInfo payload). Returns NULL when the configuration
  * is malformed or outside the supported scope. */
 raac_t *raac_open(const uint8_t *asc, size_t asc_size);
+
+/* LOAS AudioSyncStream framing, with LATM audioMuxVersion 0/1,
+ * one program/layer, allStreamsSameTimeFraming and frameLengthType 0.
+ * Up to 64 subframes, repeated StreamMuxConfig and otherData are accepted;
+ * configuration CRCs are verified when present.
+ * Audio configuration changes, version A, asynchronous/multiple streams,
+ * and fixed-length framing are refused.
+ * Open needs a complete first frame carrying StreamMuxConfig; no audio is
+ * decoded. Parse needs a complete frame and preserves state on failure.
+ * Offsets below borrow the caller's frame until its subframes are decoded;
+ * no payload copies or per-frame allocations. Configuration is retained
+ * semantically, so the first frame's storage can be retired after open. */
+#define RAAC_LATM_SUBFRAMES_MAX 64
+typedef struct
+{
+   unsigned frame_size, subframes;
+   uint32_t bit_offset[RAAC_LATM_SUBFRAMES_MAX];
+   uint32_t bit_count[RAAC_LATM_SUBFRAMES_MAX];
+} raac_loas_t;
+raac_t *raac_open_loas(const uint8_t *frame, size_t size);
+int raac_loas_parse(raac_t *a, const uint8_t *frame, size_t size,
+      raac_loas_t *out);
+
+/* Decode an unaligned borrowed raw AAC access unit. Alignment within its
+ * syntax is relative to bit_offset, and bit_count is an exact bound.
+ * PCM and return values follow raac_decode; raac_last_size counts logical
+ * bytes consumed within the span. No input bytes are retained. */
+int raac_decode_bits(raac_t *a, const uint8_t *pkt, size_t size,
+      size_t bit_offset, size_t bit_count);
+
+/* Decode a raw AAC block and compute its ADTS syntax-selective CRC-16.
+ * For a single-block protected frame, header points to its seven fixed/
+ * variable header bytes. For a block in a multi-block frame, pass NULL.
+ * On success *crc is the computed checksum; the framing layer compares
+ * it with the stored word before emitting PCM. PCM/return values follow
+ * raac_decode. No bytes are retained. Unprotected/raw/container paths
+ * can use raac_decode without ADTS CRC computation. SBR extension CRCs
+ * are checked by all decode entry points when present. */
+int raac_decode_adts_crc(raac_t *a, const uint8_t *pkt, size_t size,
+      const uint8_t header[7], uint16_t *crc);
+
+/* Open from the first ADTS header and, for channel configuration 0,
+ * its leading PCE. Leading DSE/FIL metadata may precede the PCE, but
+ * audio elements may not. size is the resident prefix. Protected
+ * multi-block headers must be resident for CRC validation; configuration
+ * 0 also needs the full PCE. Other configurations need only seven bytes.
+ * Returns NULL for missing/truncated configuration, bad header CRC,
+ * mismatched PCE rate/profile, or a layout without an unambiguous WAVE map.
+ * No frame bytes are retained or decoded. Decode the first block
+ * normally afterward. The layout stays fixed until close. */
+raac_t *raac_open_adts(const uint8_t *frame, size_t size);
 
 unsigned raac_channels(const raac_t *a);
 
@@ -142,15 +198,20 @@ int raac_set_channel_order(raac_t *a, enum raac_channel_order order);
 /* An ADTS frame header (ISO/IEC 13818-7 / 14496-3 1.A.3.2), for
  * streams that carry raw_data_blocks in ADTS framing. asc is the
  * AudioSpecificConfig to raac_open with (a channel configuration of 0,
- * whose PCE travels in the first raw_data_block, makes raac_open
- * refuse it). The access unit is the frame_size - header_size bytes
- * after the header; a frame of more than one raw_data_block carries
+ * whose PCE travels in the first raw_data_block, needs raac_open_adts
+ * instead). A single-block access unit is the frame_size - header_size
+ * bytes after the header; a frame of more than one raw_data_block carries
  * them back to back, raac_last_size telling where each ends, with
- * CRC words between them when header_size is 9. */
+ * CRC words after each block in protected multi-block frames. Their
+ * header includes raw_blocks - 1 positions, measured from the first
+ * block, then a header CRC. raac_adts_parse reads fields only;
+ * raac_adts_header_crc checks that independent multi-block header CRC.
+ * Payload checksums are computed by raac_decode_adts_crc and verified by
+ * audio_transfer before PCM emission, including single-block combined CRCs. */
 typedef struct raac_adts
 {
    unsigned frame_size;   /* whole frame, header included   */
-   unsigned header_size;  /* 7, or 9 with the CRC word      */
+   unsigned header_size;  /* 7, or 7 + 2 * raw_blocks when protected */
    unsigned raw_blocks;   /* raw_data_blocks in the frame   */
    uint8_t  asc[2];
 } raac_adts_t;
@@ -158,6 +219,13 @@ typedef struct raac_adts
 /* Parses the header at buf (7 bytes are enough). Returns 0, or -1
  * when buf holds no valid ADTS header. */
 int raac_adts_parse(const uint8_t *buf, size_t size, raac_adts_t *h);
+
+/* Return 1 for a verified protected multi-block header, 0 when there
+ * is no independent header CRC (unprotected or single-block), or -1 for
+ * bad fields, an incomplete multi-block header or a checksum mismatch.
+ * Verification needs the complete protected multi-block header, not payload.
+ * Seven field bytes suffice for 0: no combined header/payload CRC was checked. */
+int raac_adts_header_crc(const uint8_t *frame, size_t size);
 
 /* Return the decoder to its just-opened state (clears the overlap-add
  * history and reseeds the noise generator) so a stream can be decoded
@@ -167,8 +235,10 @@ void raac_reset(raac_t *a);
 /* What the frames decoded so far leave the next ones, as bytes, for
  * a savestate: raac_state_size bytes out, and back into a decoder
  * opened with the same configuration, which then decodes on exactly
- * as the saved one. Load returns -1, changing nothing, for any other
- * size or configuration. */
+ * as the saved one. Load also accepts the previous full-length stereo
+ * delays and three older QMF layouts. Older builds cannot load
+ * the new compact stereo states. Other sizes
+ * or configurations return -1 without changing the decoder. */
 size_t raac_state_size(const raac_t *a);
 void raac_save_state(const raac_t *a, void *data);
 int raac_load_state(raac_t *a, const void *data, size_t size);

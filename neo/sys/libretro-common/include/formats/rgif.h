@@ -92,14 +92,50 @@ bool rgif_decode(rgif_t *g, const uint8_t *data, size_t len,
  * ARGB32 or, with @supports_rgba, ABGR32, in native byte order.
  *
  * rgif_set_avail() says how much of the buffer is resident yet; until
- * the whole file is, rgif_process_image() returns IMAGE_PROCESS_WAIT and
- * takes nothing (a GIF decodes in one go). rgif_header_ready() says
+ * the first image is complete, rgif_process_image() returns
+ * IMAGE_PROCESS_WAIT. Keep bytes from rgif_consumed() onward.
+ * rgif_header_ready() says
  * whether @len bytes hold the header. */
 bool rgif_header_ready(const uint8_t *data, size_t len);
 bool rgif_set_buf_ptr(rgif_t *g, void *data, size_t len);
+size_t rgif_consumed(const rgif_t *g);
 void rgif_set_avail(rgif_t *g, size_t avail);
 int rgif_process_image(rgif_t *g, void **buf, size_t size,
       unsigned *width, unsigned *height, bool supports_rgba);
+
+/* Streaming animation borrows the file until close and keeps one canvas
+ * plus storage for the largest restore-to-previous rectangle seen.
+ * Frames crossing a refill also use a reusable byte per rectangle pixel.
+ * During waits consumed() advances over decoded sub-block bytes while
+ * the previously returned canvas remains visible.
+ * transparent pixels preserve prior content. NULL with duration -1 needs
+ * more resident bytes; other NULL ends the pass. Frame count is zero until
+ * EOF; open verifies two image headers. Loops: 0 infinite, N passes.
+ * Default output is RGBA bytes; selecting native ARGB order also converts
+ * retained pixels when changed mid-animation. */
+typedef struct rgif_anim rgif_anim_t;
+rgif_anim_t *rgif_anim_open_avail(const uint8_t *data, size_t len,
+      size_t avail, int *need_more);
+/* Probe with a sliding window. Keep the initial prefix (including the
+ * global colour table) resident. The callback makes [at,need) readable
+ * and returns the exclusive frontier, or zero on failure. It can retire
+ * earlier bytes beyond the prefix. Restore the playback window and call
+ * set_avail before decoding. The callback is only used during open. */
+typedef size_t (*rgif_probe_read_t)(void *user, size_t at, size_t need);
+rgif_anim_t *rgif_anim_open_window(const uint8_t *data, size_t len,
+      size_t prefix, rgif_probe_read_t read_window, void *user);
+
+void rgif_anim_close(rgif_anim_t *s);
+void rgif_anim_set_avail(rgif_anim_t *s, size_t avail);
+void rgif_anim_get_info(const rgif_anim_t *s, unsigned *w, unsigned *h,
+      int *frames, int *loops);
+size_t rgif_anim_media_floor(const rgif_anim_t *s);
+size_t rgif_anim_consumed(const rgif_anim_t *s);
+void rgif_anim_next_span(const rgif_anim_t *s, size_t *lo, size_t *hi);
+bool rgif_anim_set_argb(rgif_anim_t *s, int argb);
+const uint32_t *rgif_anim_next(rgif_anim_t *s, int *duration_ms);
+void rgif_anim_rewind(rgif_anim_t *s);
+bool rgif_anim_waiting(const rgif_anim_t *s);
 
 RETRO_END_DECLS
 

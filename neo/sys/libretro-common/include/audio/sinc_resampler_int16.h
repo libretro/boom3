@@ -68,9 +68,26 @@ void *sinc_resampler_int16_init(double bandwidth_mod,
 void *sinc_resampler_int16_init_hq(double bandwidth_mod,
       enum sinc_int16_quality quality, int hq_oversampling);
 
+/* As init_hq, with the vector kernels simd_mask (a resampler_simd_mask_t)
+ * allows: SSE2, AVX2, AVX-512, NEON. Their output is bit-identical to the scalar
+ * kernel's, which init and init_hq use (a mask of 0). */
+void *sinc_resampler_int16_init_simd(double bandwidth_mod,
+      enum sinc_int16_quality quality, int hq_oversampling,
+      unsigned simd_mask);
+
 /* Deterministic, integer-only.  Bit-identical across compilers/architectures. */
 void  sinc_resampler_int16_process(void *re,
       struct resampler_data_int16 *data);
+
+/* Compact fixed-rate state. Process only with sinc_resampler_int16_mono. */
+void *sinc_resampler_int16_init_capture(double ratio,
+      enum sinc_int16_quality quality, unsigned simd_mask);
+
+/* Fixed-rate mono capture only. Use a fresh state at its nominal ratio.
+ * Repeat with the returned cursor until *input is NULL, even if *frames
+ * reaches zero first. A NULL dst consumes and discards all pending output. */
+size_t sinc_resampler_int16_mono(void *state, const int16_t **input,
+      size_t *frames, double ratio, int16_t *dst, size_t capacity);
 
 /* Clear stream history and timing without allocating or rebuilding tables.
  * Call on the processing owner, or after processing has stopped. NULL is safe. */
