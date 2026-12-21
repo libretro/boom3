@@ -105,10 +105,13 @@ ID3D11Buffer *d3d11_static_buffer(unsigned buffer);
 /* The shared context, taken around any use of it outside a frame. */
 void d3d11_context_enter(void);
 void d3d11_context_leave(void);
+/* times the core's thread asked for it while the render thread had a frame */
+unsigned d3d11_context_waits(void);
 
 int  d3d11_frame_state_lost(void);
 void d3d11_frame_state_bound(void);
 int  d3d11_state_bind(const struct vkb_draw *draw);
+void d3d11_state_unbound(void);
 int  d3d11_has_bc7(void);
 int  d3d11_has_inplace(void);
 

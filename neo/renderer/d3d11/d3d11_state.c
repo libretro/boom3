@@ -520,6 +520,15 @@ static dx11_state_entry_t *dx11_state_get(const struct vkb_draw *draw)
    return dx11_state_add(&key);
 }
 
+/* the state objects the context has, so a draw sets only what differs */
+static struct
+{
+   ID3D11BlendState        *blend;
+   ID3D11DepthStencilState *depth;
+   ID3D11RasterizerState   *raster;
+   unsigned                 stencilRef;
+} dx11_bound;
+
 /*
 ================
 d3d11_state_bind
@@ -536,10 +545,40 @@ int d3d11_state_bind(const struct vkb_draw *draw)
    if (!entry)
       return 0;
 
-   ID3D11DeviceContext_OMSetBlendState(d3d11.context, entry->blend, blendFactor, 0xffffffffu);
-   ID3D11DeviceContext_OMSetDepthStencilState(d3d11.context, entry->depth, draw->stencilRef);
-   ID3D11DeviceContext_RSSetState(d3d11.context, entry->raster);
+   /* Each of the three only when it is not the one bound: consecutive
+    * draws mostly share them - a light's interactions differ in none, a
+    * surface's stages often only in the blend. */
+   if (entry->blend != dx11_bound.blend)
+   {
+      ID3D11DeviceContext_OMSetBlendState(d3d11.context, entry->blend, blendFactor, 0xffffffffu);
+      dx11_bound.blend = entry->blend;
+   }
+   if (entry->depth != dx11_bound.depth || draw->stencilRef != dx11_bound.stencilRef)
+   {
+      ID3D11DeviceContext_OMSetDepthStencilState(d3d11.context, entry->depth, draw->stencilRef);
+      dx11_bound.depth      = entry->depth;
+      dx11_bound.stencilRef = draw->stencilRef;
+   }
+   if (entry->raster != dx11_bound.raster)
+   {
+      ID3D11DeviceContext_RSSetState(d3d11.context, entry->raster);
+      dx11_bound.raster = entry->raster;
+   }
    return 1;
+}
+
+/*
+================
+d3d11_state_unbound
+
+What d3d11_state_bind believes is bound no longer is: the frontend has had
+the context, or a clear bound its own state.
+================
+*/
+void d3d11_state_unbound(void)
+{
+   memset(&dx11_bound, 0, sizeof(dx11_bound));
+   dx11_bound.stencilRef = 0xffffffffu;
 }
 
 unsigned d3d11_pipeline_misses(void)
@@ -642,6 +681,7 @@ void d3d11_clear_state_bind(int depth, int stencil, unsigned stencilValue)
    ID3D11DeviceContext_OMSetDepthStencilState(d3d11.context,
          dx11_clear_depth[depth && stencil ? 2 : stencil ? 1 : 0], stencilValue);
    ID3D11DeviceContext_RSSetState(d3d11.context, dx11_clear_raster);
+   d3d11_state_unbound();
 }
 
 /*
@@ -649,9 +689,9 @@ void d3d11_clear_state_bind(int depth, int stencil, unsigned stencilValue)
 d3d11_states_init
 
 The shader bytecode has to be in the tree for the renderer to draw
-anything, and building it needs fxc, which is Windows only.  Where it was
-never built the backend refuses to come up and says why, rather than
-coming up and drawing nothing.
+anything.  A tree whose dxbc_index.h is still the placeholder has none,
+and there the backend refuses to come up rather than coming up and drawing
+nothing.
 ================
 */
 int d3d11_states_init(void)
@@ -661,7 +701,7 @@ int d3d11_states_init(void)
    dx11_states_missed = 0;
 
 #if !DX11_DXBC_PRESENT
-   /* tools/d3d_shaders/compile.sh has not been run on a host with fxc */
+   /* tools/d3d_shaders/compile.sh has not been run */
    return 0;
 #else
    return dx11_clear_states_make();
@@ -689,4 +729,5 @@ void d3d11_states_shutdown(void)
    memset(dx11_states, 0, sizeof(dx11_states));
    dx11_states_made = 0;
    dx11_clear_states_free();
+   d3d11_state_unbound();
 }

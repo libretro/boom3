@@ -26,7 +26,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <retro_atomic.h>
+
 #include "d3d11_internal.h"
+/* the render thread is the engine side's, not Vulkan's: who is asking */
+#include "../vk/vk_thread.h"
 
 #include "../../sys/libretro-common/include/libretro.h"
 #include "../../sys/libretro-common/include/libretro_d3d11.h"
@@ -44,8 +48,6 @@ typedef struct dx11_frames
    unsigned            count;         /* images made, one per set bit */
    unsigned            index;         /* the index this frame belongs to */
    unsigned            depth;         /* the scene's depth target, an image id */
-   unsigned char       locked;        /* the context is held */
-   unsigned            lockDepth;     /* d3d11_context_enter nesting */
    unsigned char       stateLost;     /* the frontend used the context: rebind everything */
    unsigned char       open;          /* between begin and end */
    unsigned            width;
@@ -70,8 +72,6 @@ static dx11_frames_t dx11_frames;
 static void dx11_viewport_issue(void);
 static void dx11_scissor_issue(void);
 static void dx11_frame_release_to_frontend(void);
-static void dx11_frame_lock(void);
-static void dx11_frame_unlock(void);
 
 /*
 ================
@@ -114,12 +114,10 @@ static void dx11_frame_release_to_frontend(void)
    /* set_texture is called with the lock held, withdrawing included;
     * wait_sync_index without it, because the frontend's own thread needs
     * the lock to finish with what it has */
-   if (!dx11_frames.locked)
-      dx11_frame_lock();
+   d3d11_context_enter();
    if (d3d11.iface->set_texture)
       d3d11.iface->set_texture(d3d11.iface->handle, NULL);
-   dx11_frame_unlock();
-   dx11_frames.lockDepth = 0;
+   d3d11_context_leave();
    if (d3d11.iface->wait_sync_index)
       d3d11.iface->wait_sync_index(d3d11.iface->handle);
 }
@@ -198,77 +196,79 @@ static int dx11_frame_images_make(unsigned width, unsigned height, DXGI_FORMAT f
 
 /*
 ================
-dx11_frame_lock
-
-Takes the context, and remembers whether the frontend has used it since the
-core last let go: when it has, nothing the core bound is still bound.
-================
-*/
-static void dx11_frame_lock(void)
-{
-   if (dx11_frames.locked)
-      return;
-   if (d3d11.iface->lock_context)
-   {
-      if (d3d11.iface->lock_context(d3d11.iface->handle))
-         dx11_frames.stateLost = 1;
-   }
-   dx11_frames.locked = 1;
-}
-
-/*
-================
-dx11_frame_unlock
-================
-*/
-static void dx11_frame_unlock(void)
-{
-   if (!dx11_frames.locked)
-      return;
-   if (d3d11.iface->unlock_context)
-      d3d11.iface->unlock_context(d3d11.iface->handle);
-   dx11_frames.locked = 0;
-}
-
-/*
-================
+dx11_context_side
 d3d11_context_enter
 d3d11_context_leave
 
 The device context is the frontend's and is shared: libretro_d3d11.h says
-the core may use it only between lock_context and unlock_context.  The frame
-holds it from begin to end, but the uploads do not run in a frame - images
-and static geometry load between them, and the front end's ring writes
-happen while the frame is being built - so those take it themselves.  The
-lock is recursive, so doing this inside a frame costs nothing and is safe.
+the core may use it only between lock_context and unlock_context.  A frame
+holds it from begin to end; the uploads do not run in a frame - images and
+static geometry load between them, and the front end maps its ring while
+the frame is being built - so those take it themselves, around the one
+call.
+
+Two of the core's threads use it, in turn: the one that runs the core, and
+the render thread while it records a frame.  Which of them holds it is an
+atomic the two read; the depth belongs to whoever that is.  Taking it again
+on the side that holds it costs a load and an increment and never reaches
+the frontend's lock, which is what a draw inside a frame does several
+times over.
+
+The side that runs the core asking while the render thread has a frame in
+hand is counted: it is safe - the frontend's lock keeps the two apart - but
+it is that thread waiting for the frame to finish, which it is not meant
+to do.
 ================
 */
+#define DX11_SIDE_NONE   0
+#define DX11_SIDE_MAIN   1
+#define DX11_SIDE_RENDER 2
+
+static retro_atomic_int_t dx11_context_holder;   /* DX11_SIDE_ */
+static unsigned           dx11_context_depth;    /* the holder's */
+static retro_atomic_int_t dx11_context_waits;
+
+static int dx11_context_side(void)
+{
+   return vkt_on_render_thread() ? DX11_SIDE_RENDER : DX11_SIDE_MAIN;
+}
+
 void d3d11_context_enter(void)
 {
-   if (dx11_frames.locked)
+   const int side = dx11_context_side();
+
+   if (retro_atomic_load_acquire_int(&dx11_context_holder) == side)
    {
-      dx11_frames.lockDepth++;
+      dx11_context_depth++;
       return;
    }
-   dx11_frame_lock();
-   dx11_frames.lockDepth = 1;
+
+   if (side == DX11_SIDE_MAIN && vkt_busy())
+      retro_atomic_fetch_add_int(&dx11_context_waits, 1);
+
+   /* Whether the frontend has used the context since the core let go:
+    * when it has, nothing the core bound is still bound. */
+   if (d3d11.iface->lock_context && d3d11.iface->lock_context(d3d11.iface->handle))
+      dx11_frames.stateLost = 1;
+
+   dx11_context_depth = 1;
+   retro_atomic_store_release_int(&dx11_context_holder, side);
 }
 
 void d3d11_context_leave(void)
 {
-   if (dx11_frames.lockDepth > 1)
-   {
-      dx11_frames.lockDepth--;
+   if (retro_atomic_load_acquire_int(&dx11_context_holder) != dx11_context_side())
       return;
-   }
-   /* a frame holds the lock for its whole length; do not drop it here */
-   if (dx11_frames.open)
-   {
-      dx11_frames.lockDepth = 1;
+   if (--dx11_context_depth)
       return;
-   }
-   dx11_frames.lockDepth = 0;
-   dx11_frame_unlock();
+   retro_atomic_store_release_int(&dx11_context_holder, DX11_SIDE_NONE);
+   if (d3d11.iface->unlock_context)
+      d3d11.iface->unlock_context(d3d11.iface->handle);
+}
+
+unsigned d3d11_context_waits(void)
+{
+   return (unsigned)retro_atomic_load_acquire_int(&dx11_context_waits);
 }
 
 /*
@@ -421,7 +421,7 @@ int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
          return 0;
    }
 
-   dx11_frame_lock();
+   d3d11_context_enter();
 
    dx11_frames.open = 1;
 
@@ -434,7 +434,7 @@ int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
    if (!d3d11_target_begin_frame(target, width, height, sceneFormat))
    {
       dx11_frames.open = 0;
-      dx11_frame_unlock();
+      d3d11_context_leave();
       return 0;
    }
    return 1;
@@ -462,7 +462,7 @@ int d3d11_end_frame(void)
             dx11_frames.images[dx11_frames.index].texture);
 
    /* the lock may not be held across video_refresh */
-   dx11_frame_unlock();
+   d3d11_context_leave();
    dx11_frames.open = 0;
    return 1;
 }

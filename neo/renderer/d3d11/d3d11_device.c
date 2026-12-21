@@ -398,5 +398,8 @@ unsigned d3d11_owner_violations(void)
 
 unsigned d3d11_upload_spills(void)
 {
-   return 0;
+   /* this backend stages nothing, so nothing spills; what it has in that
+    * place is the core's thread waiting on the context while the render
+    * thread records, which the gate wants at zero for the same reason */
+   return d3d11_context_waits();
 }

@@ -403,6 +403,16 @@ void d3d11_frame_handoff(void)
    d3d11_buf.geom[d3d11_buf.writeIndex].discarded   = 0;
    d3d11_buf.blocks[d3d11_buf.frameIndex].used      = 0;
    d3d11_buf.blocks[d3d11_buf.frameIndex].discarded = 0;
+
+   /* And it is mapped for the front end now, while this thread has the
+    * context to itself: the handoff comes after the last frame's join and
+    * before this one's submit.  The front end's next frame may be built
+    * while the render thread records this one - a loading screen swaps more
+    * than once in a retro_run - and mapping at its first allocation would
+    * have this thread wait for the context until that frame is done.
+    * Mapped here, an allocation is a pointer and an add, as it is on the
+    * Vulkan ring, and nothing is copied. */
+   dx11_ring_open(&d3d11_buf.geom[d3d11_buf.writeIndex]);
 }
 
 /*

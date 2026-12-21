@@ -46,6 +46,8 @@ typedef struct dx11_draw_state
 
    /* the view block, written once a view and read by every draw in it */
    unsigned              viewOffset;
+   unsigned              boundViewOffset;   /* what b0 is bound at, in which buffer */
+   ID3D11Buffer         *boundViewRing;
 
    /* what is currently bound, so a draw binds only what changed */
    unsigned char         boundProgram;
@@ -77,6 +79,8 @@ at init.  The next draw binds everything again.
 */
 static void dx11_bind_reset(void)
 {
+   d3d11_state_unbound();
+   dx11_draw_state.boundViewOffset    = 0xffffffffu;
    dx11_draw_state.haveBound          = 0;
    dx11_draw_state.boundProgram       = 0xff;
    dx11_draw_state.boundVertexBuffer  = DX11_NO_BUFFER;
@@ -215,12 +219,18 @@ static int dx11_bind_constants(const void *block, unsigned blockBytes)
    /* a draw may not read a buffer that is currently mapped */
    d3d11_ring_commit();
 
-   first[0] = dx11_draw_state.viewOffset / 16;
-   count[0] = (UINT)((sizeof(vkb_view_block_t) + 255) / 256) * 16;
-   ID3D11DeviceContext1_VSSetConstantBuffers1(dx11_draw_state.context1, 0, 1, &ring,
-         first, count);
-   ID3D11DeviceContext1_PSSetConstantBuffers1(dx11_draw_state.context1, 0, 1, &ring,
-         first, count);
+   /* the view block is every draw's in the view: bound when it moves */
+   if (dx11_draw_state.viewOffset != dx11_draw_state.boundViewOffset || ring != dx11_draw_state.boundViewRing)
+   {
+      first[0] = dx11_draw_state.viewOffset / 16;
+      count[0] = (UINT)((sizeof(vkb_view_block_t) + 255) / 256) * 16;
+      ID3D11DeviceContext1_VSSetConstantBuffers1(dx11_draw_state.context1, 0, 1, &ring,
+            first, count);
+      ID3D11DeviceContext1_PSSetConstantBuffers1(dx11_draw_state.context1, 0, 1, &ring,
+            first, count);
+      dx11_draw_state.boundViewOffset = dx11_draw_state.viewOffset;
+      dx11_draw_state.boundViewRing   = ring;
+   }
 
    first[0] = drawOffset / 16;
    count[0] = (UINT)((blockBytes + 255) / 256) * 16;

@@ -71,6 +71,14 @@ static CRITICAL_SECTION context_lock;
 static DWORD context_core_thread;   /* the thread that last released it */
 static int context_used_by_host;
 static int context_depth;           /* how many times the core holds it */
+static DWORD context_holder;        /* the thread that does; the core has two */
+
+/* whether the calling thread is the one holding the lock: the rules are
+ * about the caller, and the core's other thread may rightly hold it */
+static int context_held_here(void)
+{
+   return context_depth > 0 && context_holder == GetCurrentThreadId();
+}
 /* the interface's rules on when the lock may be held, broken */
 static long contract_violations;
 static const char *contract_first;
@@ -156,6 +164,7 @@ static bool iface_lock_context(void *handle)
     * anyway: a real frontend would have drawn its whole frame */
    used = context_used_by_host != 0;
    context_used_by_host = 0;
+   context_holder = GetCurrentThreadId();
    context_depth++;
    return used;
 }
@@ -163,12 +172,13 @@ static bool iface_lock_context(void *handle)
 static void iface_unlock_context(void *handle)
 {
    (void)handle;
-   if (context_depth <= 0)
+   if (!context_held_here())
    {
       contract("unlock_context without the lock");
       return;
    }
-   context_depth--;
+   if (!--context_depth)
+      context_holder = 0;
    context_core_thread = GetCurrentThreadId();
    LeaveCriticalSection(&context_lock);
 }
@@ -176,7 +186,7 @@ static void iface_unlock_context(void *handle)
 static void iface_set_texture(void *handle, ID3D11Texture2D *texture)
 {
    (void)handle;
-   if (context_depth <= 0)
+   if (!context_held_here())
       contract("set_texture without the lock");
    frame_texture = texture;
 }
@@ -186,7 +196,7 @@ static unsigned iface_get_sync_index_mask(void *handle) { (void)handle; return (
 static void iface_wait_sync_index(void *handle)
 {
    (void)handle;
-   if (context_depth > 0)
+   if (context_held_here())
       contract("wait_sync_index with the lock held");
 }
 
@@ -370,7 +380,7 @@ static void RETRO_CALLCONV video_refresh(const void *data, unsigned w, unsigned 
 {
    char hash[17];
    (void)pitch;
-   if (context_depth > 0)
+   if (context_held_here())
       contract("video_refresh with the lock held");
    if (data != RETRO_HW_FRAME_BUFFER_VALID)
       return;
@@ -633,6 +643,7 @@ int main(int argc, char **argv)
    for (frame_index = 0; frame_index < frames; frame_index++)
    {
       r_run();
+      /* by either of the core's threads: the frame is over */
       if (context_depth > 0)
          contract("the lock held across a return from retro_run");
    }

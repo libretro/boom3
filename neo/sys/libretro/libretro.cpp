@@ -2878,18 +2878,15 @@ static void update_variables(bool startup)
 		hdr_bloom_convolution = !strcmp(var.value, "enabled");
 
 #ifdef BOOM3_NATIVE_RENDERERS
-	if (LR_VULKAN()) {
+	if (LR_NATIVE()) {
+		/* The render thread is the engine side's, so it is every native
+		 * renderer's.  On Direct3D 11, where the device has one immediate
+		 * context, the two threads use it in turn: this one until the
+		 * frame is handed over, the render thread until the join. */
 		var.key = "doom_vulkan_render_thread";
 		var.value = NULL;
 		RB_VK_SetThreaded(!(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
 				&& !strcmp(var.value, "disabled")));
-	} else if (LR_NATIVE()) {
-		/* A Direct3D 11 device has one immediate context and it may be used
-		 * by one thread at a time: the engine's uploads and its streamed
-		 * geometry come from this thread, so the frame is recorded on it
-		 * too.  A render thread wants those moved onto a deferred context
-		 * first. */
-		RB_VK_SetThreaded(false);
 	}
 #endif
 
