@@ -1,6 +1,6 @@
 /* heathaze.frag -DMASK=1 - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: spirv2dxil (Mesa 25.2.8)
- * source-sha256: 09728a913c66eb359fea04dfa6abaf4d874e90c6acc739130dbeeddc5082c92e
+ * source-sha256: 1f160dd19d5351ea59e1cbab023d2ef0c25e14b501755d02a8fdc8dee8daff1b
  */
 static const unsigned char dxil_heathaze_mask_frag[] = {
  0x44, 0x58, 0x42, 0x43, 0x70, 0xb3, 0x4c, 0x9f, 0x2f, 0x0d, 0x07, 0x75, 0xba, 0x9e, 0xa9, 0xc6,

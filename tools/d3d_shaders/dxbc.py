@@ -188,6 +188,23 @@ def input_semantics(blob):
     return out
 
 
+def signature(blob, which):
+    """(name, index, register, mask) of each element of a shader's input
+    ("I") or output ("O") signature."""
+    c = chunks(blob)
+    if which + "SG1" in c:
+        sig, size, at = c[which + "SG1"], 32, 4   # a stream number leads each element
+    else:
+        sig, size, at = c[which + "SGN"], 24, 0
+    count = struct.unpack_from("<I", sig, 0)[0]
+    out = []
+    for i in range(count):
+        name_off, index, _sv, _ct, reg, mask = struct.unpack_from("<5IB", sig, 8 + i * size + at)
+        end = sig.index(b"\0", name_off)
+        out.append((sig[name_off:end].decode(), index, reg, mask))
+    return out
+
+
 def used_shaders(kind):
     used = []
     for vs, ps in programs():
@@ -239,7 +256,7 @@ typedef struct %s_program_source
         for i, (vs, ps) in enumerate(progs):
             layout = "VKB_VERTEX_SHADOW" if vs == "shadow_vert" else "VKB_VERTEX_DRAWVERT"
             f.write("   { %s_BC(%s), %s_BC(%s), %s, %d }%s /* %s */\n" % (
-                px, vs, px, ps, layout, 1 if vs == "blit_vert" else 0,
+                px, vs, px, ps, layout, 1 if vs in ("blit_vert", "screen_vert") else 0,
                 "," if i + 1 < len(progs) else " ", names[i]))
         f.write("};\n\n#undef %s_BC\n\n#endif\n" % px)
     print("%s: %d programs, %d shaders" % (k["index"], len(progs), len(used)))
@@ -338,6 +355,33 @@ def cmd_check(kind):
         if src != srchash(file, defines):
             print("FAILED: %s: %s or what it includes changed since the bytecode was built; run compile.sh" % (n, file))
             bad += 1
+    # A pixel shader's inputs are the vertex shader's outputs by register as
+    # well as by name.  The runtime refuses a pipeline whose two signatures
+    # disagree, or draws with it reading the wrong register, and neither is
+    # seen until the program is first drawn with on real Direct3D.  It
+    # happens when a pixel shader leaves a varying of its vertex shader
+    # unread and reads gl_FragCoord: the position moves up a register.
+    if kind != "deko3d":
+        seen = []
+        for vs, ps in programs():
+            if (vs, ps) in seen:
+                continue
+            seen.append((vs, ps))
+            try:
+                outs = dict(((nm, ix), (reg, mask)) for nm, ix, reg, mask in signature(read_header(vs, kind)[1], "O"))
+                ins = signature(read_header(ps, kind)[1], "I")
+            except (OSError, KeyError, struct.error):
+                continue
+            for nm, ix, reg, mask in ins:
+                if (nm, ix) not in outs:
+                    if nm.startswith("SV_") and nm != "SV_Position":
+                        continue      # made by the rasterizer, not handed over
+                    print("FAILED: %s reads %s%d, which %s does not write" % (ps, nm, ix, vs))
+                    bad += 1
+                elif outs[(nm, ix)][0] != reg or (mask & ~outs[(nm, ix)][1]):
+                    print("FAILED: %s reads %s%d in register %d, %s writes it in register %d" % (
+                        ps, nm, ix, reg, vs, outs[(nm, ix)][0]))
+                    bad += 1
     if not bad:
         print("%d %s shaders: containers whole, %scurrent with the GLSL" % (
             len(used), k["what"].split()[0], "" if kind == "deko3d" else "hashes good, "))

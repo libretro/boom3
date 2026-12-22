@@ -35,6 +35,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 
 #include <vulkan/vulkan.h>
 
@@ -605,6 +606,7 @@ static int look_from = -1, look_to = -1, look_val = 0;
 /* pad=from,to,id: a joypad button (its RETRO_DEVICE_ID_JOYPAD number) held
  * between two frames; given more than once for more buttons or presses */
 static unsigned pad_device = RETRO_DEVICE_JOYPAD;
+static int frame_times;
 #define PAD_HOLDS 64
 static struct { int from, to, id; } pad_holds[PAD_HOLDS];
 static int pad_hold_count;
@@ -815,6 +817,8 @@ int main(int argc, char **argv)
          print_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "look"))
          sscanf(eq + 1, "%d,%d,%d", &look_from, &look_to, &look_val);
+      else if (!strcmp(argv[i], "times"))
+         frame_times = atoi(eq + 1);
       else if (!strcmp(argv[i], "device"))
          pad_device = (unsigned)atoi(eq + 1);
       else if (!strcmp(argv[i], "pad"))
@@ -895,7 +899,15 @@ int main(int argc, char **argv)
       hw.context_reset();
 
    for (frame_index = 0; frame_index < frames; frame_index++)
+   {
+      /* times=1: the processor time each frame took, all threads together -
+       * on a software rasterizer, what the frame cost to draw */
+      clock_t before = frame_times ? clock() : 0;
       r_run();
+      if (frame_times)
+         printf("cost %d %.1f ms\n", frame_index,
+               (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
+   }
 
    if (ppm_path && presented && !shots)
       write_ppm(ppm_path, frame_w, frame_h);

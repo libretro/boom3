@@ -1,6 +1,6 @@
 /* heathaze.frag -DMASK=2 - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: vkd3d-compiler 2.1 using vkd3d-shader 2.1
- * source-sha256: b4522bf7c7a23074d2101c6050d5efbe1b412a32422bf1dff8ef294080f88388
+ * source-sha256: 48604f227b1dc3467c020eb0d199050857b091c29a04770d1ecf95a459744972
  */
 static const unsigned char dxbc_heathaze_mask_vertex_frag[] = {
  0x44, 0x58, 0x42, 0x43, 0x97, 0xc7, 0x39, 0xd4, 0x35, 0x10, 0x3a, 0x9a, 0xb2, 0xbf, 0x75, 0xcf,

@@ -20,6 +20,7 @@
 #include "spirv/diffuse_cube_vert.h"
 #include "spirv/cube_frag.h"
 #include "spirv/blit_vert.h"
+#include "spirv/screen_vert.h"
 #include "spirv/blit_frag.h"
 #include "spirv/interaction_vert.h"
 #include "spirv/interaction_frag.h"
@@ -32,6 +33,8 @@
 #include "spirv/fog_frag.h"
 #include "spirv/softparticle_frag.h"
 #include "spirv/heathaze_vert.h"
+#include "spirv/heathaze_mask_vert.h"
+#include "spirv/heathaze_mask_vertex_vert.h"
 #include "spirv/heathaze_frag.h"
 #include "spirv/heathaze_mask_frag.h"
 #include "spirv/heathaze_mask_vertex_frag.h"
@@ -90,8 +93,8 @@ static const vkb_program_source_t sources[VKB_PROGRAM_COUNT] = {
    { SPV(blendlight_vert), SPV(fog_frag) },
    { SPV(diffuse_vert), SPV(softparticle_frag) },
    { SPV(heathaze_vert), SPV(heathaze_frag) },
-   { SPV(heathaze_vert), SPV(heathaze_mask_frag) },
-   { SPV(heathaze_vert), SPV(heathaze_mask_vertex_frag) },
+   { SPV(heathaze_mask_vert), SPV(heathaze_mask_frag) },
+   { SPV(heathaze_mask_vertex_vert), SPV(heathaze_mask_vertex_frag) },
    { SPV(colorprocess_vert), SPV(colorprocess_frag) },
    { SPV(bumpyenv_vert), SPV(bumpyenv_frag) },
    { SPV(blit_vert), SPV(hdr_bright_frag) },
@@ -101,9 +104,9 @@ static const vkb_program_source_t sources[VKB_PROGRAM_COUNT] = {
    { SPV(blit_vert), SPV(hdr_blur_frag) },
    { SPV(blit_vert), SPV(hdr_composite_frag) },
    { SPV(blit_vert), SPV(hdr_composite_inplace_frag) },
-   { SPV(blit_vert), SPV(lowres_down_frag) },
-   { SPV(blit_vert), SPV(lowres_mark_frag) },
-   { SPV(blit_vert), SPV(lowres_composite_frag) },
+   { SPV(screen_vert), SPV(lowres_down_frag) },
+   { SPV(screen_vert), SPV(lowres_mark_frag) },
+   { SPV(screen_vert), SPV(lowres_composite_frag) },
    { SPV(diffuse_vert), SPV(softparticle_keep_frag) }
 };
 
@@ -543,7 +546,8 @@ static VkPipeline vkb_pipeline_make(const vkb_pipeline_key_t *key)
    }
    /* the fullscreen programs take their triangle from the vertex index,
     * with no vertex buffer bound */
-   fullscreen = sources[key->program].vert == spirv_blit_vert;
+   fullscreen = sources[key->program].vert == spirv_blit_vert
+         || sources[key->program].vert == spirv_screen_vert;
    memset(&vi, 0, sizeof(vi));
    vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
    vi.vertexBindingDescriptionCount   = fullscreen ? 0 : 1;

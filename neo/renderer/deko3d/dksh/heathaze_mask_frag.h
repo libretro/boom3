@@ -1,6 +1,6 @@
 /* heathaze.frag -DMASK=1 - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: uam 1.1.0
- * source-sha256: 09728a913c66eb359fea04dfa6abaf4d874e90c6acc739130dbeeddc5082c92e
+ * source-sha256: 1f160dd19d5351ea59e1cbab023d2ef0c25e14b501755d02a8fdc8dee8daff1b
  */
 static const unsigned char dksh_heathaze_mask_frag[] = {
  0x44, 0x4b, 0x53, 0x48, 0x18, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00,

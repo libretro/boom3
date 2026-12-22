@@ -46,7 +46,9 @@ typedef struct dx12_program_source
 #include "softparticle_frag.h"
 #include "heathaze_vert.h"
 #include "heathaze_frag.h"
+#include "heathaze_mask_vert.h"
 #include "heathaze_mask_frag.h"
+#include "heathaze_mask_vertex_vert.h"
 #include "heathaze_mask_vertex_frag.h"
 #include "colorprocess_vert.h"
 #include "colorprocess_frag.h"
@@ -59,6 +61,7 @@ typedef struct dx12_program_source
 #include "hdr_blur_frag.h"
 #include "hdr_composite_frag.h"
 #include "hdr_composite_inplace_frag.h"
+#include "screen_vert.h"
 #include "lowres_down_frag.h"
 #include "lowres_mark_frag.h"
 #include "lowres_composite_frag.h"
@@ -88,8 +91,8 @@ static const dx12_program_source_t dx12_program_sources[VKB_PROGRAM_COUNT] =
    { DX12_BC(blendlight_vert), DX12_BC(fog_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_BLEND_LIGHT */
    { DX12_BC(diffuse_vert), DX12_BC(softparticle_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_SOFT_PARTICLE */
    { DX12_BC(heathaze_vert), DX12_BC(heathaze_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE */
-   { DX12_BC(heathaze_vert), DX12_BC(heathaze_mask_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK */
-   { DX12_BC(heathaze_vert), DX12_BC(heathaze_mask_vertex_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK_VERTEX */
+   { DX12_BC(heathaze_mask_vert), DX12_BC(heathaze_mask_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK */
+   { DX12_BC(heathaze_mask_vertex_vert), DX12_BC(heathaze_mask_vertex_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK_VERTEX */
    { DX12_BC(colorprocess_vert), DX12_BC(colorprocess_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_COLOR_PROCESS */
    { DX12_BC(bumpyenv_vert), DX12_BC(bumpyenv_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_BUMPY_ENVIRONMENT */
    { DX12_BC(blit_vert), DX12_BC(hdr_bright_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_BRIGHT */
@@ -99,9 +102,9 @@ static const dx12_program_source_t dx12_program_sources[VKB_PROGRAM_COUNT] =
    { DX12_BC(blit_vert), DX12_BC(hdr_blur_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_BLUR */
    { DX12_BC(blit_vert), DX12_BC(hdr_composite_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_COMPOSITE */
    { DX12_BC(blit_vert), DX12_BC(hdr_composite_inplace_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_COMPOSITE_INPLACE */
-   { DX12_BC(blit_vert), DX12_BC(lowres_down_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_DOWN */
-   { DX12_BC(blit_vert), DX12_BC(lowres_mark_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_MARK */
-   { DX12_BC(blit_vert), DX12_BC(lowres_composite_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_COMPOSITE */
+   { DX12_BC(screen_vert), DX12_BC(lowres_down_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_DOWN */
+   { DX12_BC(screen_vert), DX12_BC(lowres_mark_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_MARK */
+   { DX12_BC(screen_vert), DX12_BC(lowres_composite_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_COMPOSITE */
    { DX12_BC(diffuse_vert), DX12_BC(softparticle_keep_frag), VKB_VERTEX_DRAWVERT, 0 }  /* VKB_PROGRAM_SOFT_PARTICLE_KEEP */
 };
 

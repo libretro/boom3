@@ -432,9 +432,20 @@ static void RETRO_CALLCONV video_refresh(const void *data, unsigned w, unsigned 
 static size_t RETRO_CALLCONV audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
 static void RETRO_CALLCONV audio_sample(int16_t l, int16_t r) { (void)l; (void)r; }
 static void RETRO_CALLCONV input_poll(void) { }
+/* pad=from,to,id: a joypad button (its RETRO_DEVICE_ID_JOYPAD number) held
+ * between two frames, as vk_host takes it */
+#define PAD_HOLDS 64
+static struct { int from, to, id; } pad_holds[PAD_HOLDS];
+static int pad_hold_count;
 static int16_t RETRO_CALLCONV input_state(unsigned a, unsigned b, unsigned c, unsigned d)
 {
-   (void)a; (void)b; (void)c; (void)d;
+   int i;
+   (void)c;
+   if (a == 0 && b == RETRO_DEVICE_JOYPAD)
+      for (i = 0; i < pad_hold_count; i++)
+         if ((int)d == pad_holds[i].id && frame_index >= pad_holds[i].from
+               && frame_index < pad_holds[i].to)
+            return 1;
    return 0;
 }
 
@@ -579,7 +590,13 @@ int main(int argc, char **argv)
       if (!eq)
          continue;
       *eq = '\0';
-      if (!strcmp(argv[i], "ppm"))
+      if (!strcmp(argv[i], "pad"))
+      {
+         if (pad_hold_count < PAD_HOLDS && sscanf(eq + 1, "%d,%d,%d", &pad_holds[pad_hold_count].from,
+               &pad_holds[pad_hold_count].to, &pad_holds[pad_hold_count].id) == 3)
+            pad_hold_count++;
+      }
+      else if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
       else if (!strcmp(argv[i], "shots"))
          shots = eq + 1;

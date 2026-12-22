@@ -46,7 +46,9 @@ typedef struct dx11_program_source
 #include "softparticle_frag.h"
 #include "heathaze_vert.h"
 #include "heathaze_frag.h"
+#include "heathaze_mask_vert.h"
 #include "heathaze_mask_frag.h"
+#include "heathaze_mask_vertex_vert.h"
 #include "heathaze_mask_vertex_frag.h"
 #include "colorprocess_vert.h"
 #include "colorprocess_frag.h"
@@ -59,6 +61,7 @@ typedef struct dx11_program_source
 #include "hdr_blur_frag.h"
 #include "hdr_composite_frag.h"
 #include "hdr_composite_inplace_frag.h"
+#include "screen_vert.h"
 #include "lowres_down_frag.h"
 #include "lowres_mark_frag.h"
 #include "lowres_composite_frag.h"
@@ -84,8 +87,8 @@ static const dx11_program_source_t dx11_program_sources[VKB_PROGRAM_COUNT] =
    { DX11_BC(blendlight_vert), DX11_BC(fog_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_BLEND_LIGHT */
    { DX11_BC(diffuse_vert), DX11_BC(softparticle_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_SOFT_PARTICLE */
    { DX11_BC(heathaze_vert), DX11_BC(heathaze_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE */
-   { DX11_BC(heathaze_vert), DX11_BC(heathaze_mask_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK */
-   { DX11_BC(heathaze_vert), DX11_BC(heathaze_mask_vertex_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK_VERTEX */
+   { DX11_BC(heathaze_mask_vert), DX11_BC(heathaze_mask_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK */
+   { DX11_BC(heathaze_mask_vertex_vert), DX11_BC(heathaze_mask_vertex_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_HEAT_HAZE_MASK_VERTEX */
    { DX11_BC(colorprocess_vert), DX11_BC(colorprocess_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_COLOR_PROCESS */
    { DX11_BC(bumpyenv_vert), DX11_BC(bumpyenv_frag), VKB_VERTEX_DRAWVERT, 0 }, /* VKB_PROGRAM_BUMPY_ENVIRONMENT */
    { DX11_BC(blit_vert), DX11_BC(hdr_bright_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_BRIGHT */
@@ -95,9 +98,9 @@ static const dx11_program_source_t dx11_program_sources[VKB_PROGRAM_COUNT] =
    { DX11_BC(blit_vert), DX11_BC(hdr_blur_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_BLUR */
    { DX11_BC(blit_vert), DX11_BC(hdr_composite_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_COMPOSITE */
    { DX11_BC(blit_vert), DX11_BC(hdr_composite_inplace_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_HDR_COMPOSITE_INPLACE */
-   { DX11_BC(blit_vert), DX11_BC(lowres_down_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_DOWN */
-   { DX11_BC(blit_vert), DX11_BC(lowres_mark_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_MARK */
-   { DX11_BC(blit_vert), DX11_BC(lowres_composite_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_COMPOSITE */
+   { DX11_BC(screen_vert), DX11_BC(lowres_down_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_DOWN */
+   { DX11_BC(screen_vert), DX11_BC(lowres_mark_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_MARK */
+   { DX11_BC(screen_vert), DX11_BC(lowres_composite_frag), VKB_VERTEX_DRAWVERT, 1 }, /* VKB_PROGRAM_LOWRES_COMPOSITE */
    { DX11_BC(diffuse_vert), DX11_BC(softparticle_keep_frag), VKB_VERTEX_DRAWVERT, 0 }  /* VKB_PROGRAM_SOFT_PARTICLE_KEEP */
 };
 

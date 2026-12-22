@@ -129,6 +129,7 @@ reflect_vert cube.vert vs -DMODE=1
 diffuse_cube_vert cube.vert vs -DMODE=2
 cube_frag cube.frag ps
 blit_vert blit.vert vs
+screen_vert screen.vert vs
 blit_frag blit.frag ps
 interaction_vert interaction.vert vs -DPHONG=0
 interaction_frag interaction.frag ps -DPHONG=0
@@ -141,7 +142,9 @@ blendlight_vert fog.vert vs -DBLEND=1
 fog_frag fog.frag ps
 softparticle_frag softparticle.frag ps
 softparticle_keep_frag softparticle.frag ps -DDROP=0
-heathaze_vert heathaze.vert vs
+heathaze_vert heathaze.vert vs -DMASK=0
+heathaze_mask_vert heathaze.vert vs -DMASK=1
+heathaze_mask_vertex_vert heathaze.vert vs -DMASK=2
 heathaze_frag heathaze.frag ps -DMASK=0
 heathaze_mask_frag heathaze.frag ps -DMASK=1
 heathaze_mask_vertex_frag heathaze.frag ps -DMASK=2

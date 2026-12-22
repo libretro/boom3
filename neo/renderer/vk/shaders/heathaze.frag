@@ -2,14 +2,25 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 
+#if MASK
+#define HAZE_LOC 1
+#else
+#define HAZE_LOC 0
+#endif
+
 // MASK 0: heatHaze.vfp, 1: with a mask map, 2: the mask times the
 // vertex colour.  Map 0 _currentRender, 1 the normal map, 2 the mask;
 // screenParms.xy 1/viewport, zw the viewport's share of _currentRender.
 
+// what the variant reads, and heathaze.vert's variant writes
+#if MASK
 layout(location = 0) in vec2 var_TexCoord0;
-layout(location = 1) in vec2 var_TexCoord1;
-layout(location = 2) in vec2 var_Deform;
+#endif
+layout(location = HAZE_LOC + 0) in vec2 var_TexCoord1;
+layout(location = HAZE_LOC + 1) in vec2 var_Deform;
+#if MASK == 2
 layout(location = 3) in vec4 var_Color;
+#endif
 layout(location = 0) out vec4 fragColor;
 
 layout(set = 0, binding = TEX_BINDING + 0) uniform sampler2D u_currentRender;
