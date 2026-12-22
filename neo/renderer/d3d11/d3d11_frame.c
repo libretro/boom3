@@ -460,6 +460,14 @@ int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
     * the context, and the draws would go on reading the last frame's. */
    dx11_frames.stateLost = 1;
 
+   /* The stages this renderer has no shader for are the frontend's to have
+    * left one in: RetroArch draws its text and its menu with a geometry
+    * shader, and with that still bound none of the draws below came out. */
+   ID3D11DeviceContext_GSSetShader(d3d11.context, NULL, NULL, 0);
+   ID3D11DeviceContext_HSSetShader(d3d11.context, NULL, NULL, 0);
+   ID3D11DeviceContext_DSSetShader(d3d11.context, NULL, NULL, 0);
+   ID3D11DeviceContext_SetPredication(d3d11.context, NULL, FALSE);
+
    dx11_frames.open = 1;
 
    /* The target module opens the pass, which also puts the viewport and the
