@@ -81,6 +81,7 @@ static gl_pixelstore_t pPixelStorei;
 static const char *opt_key[MAX_OPTIONS];
 static const char *opt_val[MAX_OPTIONS];
 static int num_opts;
+static const struct retro_core_option_v2_definition *core_options;
 
 static struct retro_hw_render_callback hw;
 static int have_hw;
@@ -340,15 +341,33 @@ static bool env_cb(unsigned cmd, void *data)
    case RETRO_ENVIRONMENT_GET_VARIABLE:
    {
       struct retro_variable *v = (struct retro_variable *)data;
+      const struct retro_core_option_v2_definition *d;
       for (i = 0; i < num_opts; i++)
          if (!strcmp(v->key, opt_key[i]))
          {
             v->value = opt_val[i];
             return true;
          }
+      /* else the default the core declared, as a frontend answers: a
+       * core must not see an option unanswered */
+      for (d = core_options; d && d->key; d++)
+         if (!strcmp(v->key, d->key) && d->default_value)
+         {
+            v->value = d->default_value;
+            return true;
+         }
       v->value = NULL;
       return false;
    }
+   case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+      *(unsigned *)data = 2;
+      return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+      core_options = ((const struct retro_core_options_v2 *)data)->definitions;
+      return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+      core_options = ((const struct retro_core_options_v2_intl *)data)->us->definitions;
+      return true;
    case RETRO_ENVIRONMENT_SET_HW_RENDER:
    {
       struct retro_hw_render_callback *cb = (struct retro_hw_render_callback *)data;
