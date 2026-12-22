@@ -143,6 +143,13 @@ KINDS = {
         "present": "DX12_DXIL_PRESENT", "guard": "DX12_DXIL_INDEX_H",
         "code": ("DXIL",), "what": "D3D12 renderer", "compute": True,
     },
+    # deko3d's own container, not DXBC: checked by its own header below
+    "deko3d": {
+        "dir": os.path.join(ROOT, "neo", "renderer", "deko3d", "dksh"),
+        "index": "dksh_index.h", "sym": "dksh", "px": "DKO", "tpx": "dko",
+        "present": "DKO_DKSH_PRESENT", "guard": "DKO_DKSH_INDEX_H",
+        "code": (), "what": "deko3d renderer", "compute": False,
+    },
 }
 OUT = KINDS["d3d11"]["dir"]
 
@@ -238,6 +245,34 @@ typedef struct %s_program_source
     print("%s: %d programs, %d shaders" % (k["index"], len(progs), len(used)))
 
 
+def check_dksh(n, blob, profile):
+    """A DKSH module: a control section and a code section, each a multiple
+    of 256 bytes, the control section a header and one program header."""
+    if blob[:4] != b"DKSH" or len(blob) < 24:
+        print("FAILED: %s: not a DKSH module" % n)
+        return 1
+    bad = 0
+    header_sz, control_sz, code_sz, programs_off, num_programs = struct.unpack_from("<5I", blob, 4)
+    if header_sz != 24 or control_sz % 256 or code_sz % 256 or not code_sz:
+        print("FAILED: %s: DKSH header is not one deko3d reads" % n)
+        bad += 1
+    if control_sz + code_sz != len(blob):
+        print("FAILED: %s: module says %d bytes, array has %d" % (n, control_sz + code_sz, len(blob)))
+        bad += 1
+    if num_programs != 1 or programs_off + 24 > control_sz:
+        print("FAILED: %s: %d programs in the module, the renderer loads one" % (n, num_programs))
+        bad += 1
+    else:
+        ptype, entry = struct.unpack_from("<2I", blob, programs_off)
+        if ptype != {"vs": 0, "ps": 1, "cs": 5}[profile]:
+            print("FAILED: %s: is not a %s" % (n, profile))
+            bad += 1
+        if entry >= code_sz:
+            print("FAILED: %s: entry point outside the code" % n)
+            bad += 1
+    return bad
+
+
 def cmd_check(kind):
     k = KINDS[kind]
     index = os.path.join(k["dir"], k["index"])
@@ -261,6 +296,12 @@ def cmd_check(kind):
             bad += 1
             continue
         file, profile, defines = var[n]
+        if kind == "deko3d":
+            bad += check_dksh(n, blob, profile)
+            if src != srchash(file, defines):
+                print("FAILED: %s: %s or what it includes changed since the bytecode was built; run compile.sh" % (n, file))
+                bad += 1
+            continue
         if blob[:4] != b"DXBC" or len(blob) < 32:
             print("FAILED: %s: not a DXBC container" % n)
             bad += 1
@@ -298,7 +339,8 @@ def cmd_check(kind):
             print("FAILED: %s: %s or what it includes changed since the bytecode was built; run compile.sh" % (n, file))
             bad += 1
     if not bad:
-        print("%d %s shaders: containers whole, hashes good, current with the GLSL" % (len(used), k["what"].split()[0]))
+        print("%d %s shaders: containers whole, %scurrent with the GLSL" % (
+            len(used), k["what"].split()[0], "" if kind == "deko3d" else "hashes good, "))
     return bad
 
 

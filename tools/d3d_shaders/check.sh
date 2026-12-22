@@ -35,11 +35,13 @@ fi
 
 # and nothing may have been left behind in the tree
 stray=$(find "$here" "$here/../../neo/renderer/d3d11" "$here/../../neo/renderer/d3d12" \
-	-name '*.hlsl' 2>/dev/null || true)
+	"$here/../../neo/renderer/deko3d" \
+	\( -name '*.hlsl' -o -name '*.glsl' -o -name '*.dksh' \) 2>/dev/null || true)
 if [ -n "$stray" ]; then
-	echo "FAILED: HLSL was written into the tree:"
+	echo "FAILED: shader source or loose bytecode was written into the tree:"
 	echo "$stray" | sed 's/^/          /'
-	echo "        the renderers carry bytecode; HLSL is a temporary the toolchain needs"
+	echo "        the renderers carry bytecode as headers; HLSL and the GLSL uam"
+	echo "        reads are temporaries the toolchain needs"
 	exit 1
 fi
 

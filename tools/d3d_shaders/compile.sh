@@ -1,6 +1,6 @@
 #!/bin/sh
-# compile.sh: the Direct3D renderers' shader bytecode, from the same GLSL
-# the Vulkan renderer draws with.
+# compile.sh: the Direct3D and deko3d renderers' shader bytecode, from the
+# same GLSL the Vulkan renderer draws with.
 #
 # The pictures have to match, so the shaders are not written twice: the
 # sources under neo/renderer/vk/shaders are compiled to SPIR-V exactly as
@@ -29,6 +29,17 @@
 #                                           the SPIR-V itself, so that path
 #                                           has no HLSL in it at all)
 #
+#   SPIR-V-> GLSL     spirv-cross           anywhere   (temporary)
+#   GLSL  -> DKSH     uam                   anywhere (devkitPro's compiler
+#                                           for the Switch's GPU; it reads
+#                                           GL's GLSL, not Vulkan's, which
+#                                           is why the SPIR-V goes back to
+#                                           GLSL on the way)
+#
+# deko3d takes DKSH and nothing else, so that is what its renderer carries;
+# the GLSL uam is handed is a temporary like the HLSL.  Vertex and fragment
+# shaders only, as for D3D11.
+#
 # D3D12 will not load a DXIL container without its hash.  The hash is the
 # DXBC container's own checksum, which is all dxil.dll's "signing" writes
 # once its validator has passed the module; dxbc.py sign writes it here, so
@@ -46,12 +57,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../neo/renderer/vk/shaders"
 dxbcout="$here/../../neo/renderer/d3d11/dxbc"
 dxilout="$here/../../neo/renderer/d3d12/dxil"
+dkshout="$here/../../neo/renderer/deko3d/dksh"
 
 stages=all
 dxbc_cc=
 dxbc_by=
 dxil_cc=
 dxil_by=
+dksh_cc=
+dksh_by=
 for arg in "$@"; do
 	case $arg in
 		stages=*) stages=${arg#stages=} ;;
@@ -82,6 +96,13 @@ if [ "$stages" = all ]; then
 		dxil_by="spirv2dxil (Mesa ${MESA_VERSION:-, version not given})"
 	else
 		echo "note: neither dxc nor spirv2dxil found, DXIL not built" >&2
+	fi
+	if have uam; then
+		dksh_cc=uam
+		dksh_by=$(uam --version 2>&1 | head -n 1 | sed 's/ - Built on.*//')
+		[ -n "$dksh_by" ] || dksh_by=uam
+	else
+		echo "note: uam not found, DKSH not built" >&2
 	fi
 fi
 
@@ -193,9 +214,28 @@ echo "$variants" | while read -r name file profile defines; do
 	spirv-cross --hlsl --shader-model 60 --output "$hlsltmp/$name.sm60.hlsl" "$tmp/$name.spv" \
 		> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to HLSL (SM 6.0) failed"; cat "$tmp/log"; exit 1; }
 
+	# deko3d's compiler reads GL's GLSL: the bindings stay, the set goes
+	if [ "$profile" != cs ]; then
+		spirv-cross --version 460 --no-es --separate-shader-objects \
+			--output "$tmp/$name.glsl" "$tmp/$name.spv" \
+			> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to GLSL (deko3d) failed"; cat "$tmp/log"; exit 1; }
+	fi
+
 	if [ "$stages" = cross ]; then
 		echo "$name: cross-compiled"
 		continue
+	fi
+
+	if [ -n "$dksh_cc" ] && [ "$profile" != cs ]; then
+		mkdir -p "$dkshout"
+		uam -s "$stage" -o "$tmp/$name.dksh" "$tmp/$name.glsl" > "$tmp/log" 2>&1 \
+			|| { echo "$name: GLSL to DKSH failed"; cat "$tmp/log"; exit 1; }
+		# a warning from uam is a construct the GPU only approximates
+		if grep -qi warning "$tmp/log"; then
+			echo "$name: uam warned"; cat "$tmp/log"; exit 1
+		fi
+		emit "$tmp/$name.dksh" "dksh_$name" "$dkshout/$name.h" "$file $defines" \
+			"$dksh_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
 	fi
 
 	if [ -n "$dxbc_cc" ] && [ "$profile" != cs ]; then
@@ -250,5 +290,10 @@ if [ -n "$dxil_cc" ]; then
 	python3 "$here/dxbc.py" check d3d12
 fi
 
-# the trap removes $tmp, and the HLSL inside it with it
+if [ -n "$dksh_cc" ]; then
+	python3 "$here/dxbc.py" index deko3d
+	python3 "$here/dxbc.py" check deko3d
+fi
+
+# the trap removes $tmp, and the HLSL and GLSL inside it with it
 echo "done"
