@@ -14,7 +14,10 @@
  * key=value pairs answer the core's options; ppm=<file> writes the last
  * frame; from=<n> starts printing hashes at frame n; shots=<n>,<n>,...
  * with ppm=<prefix> writes those frames as <prefix>_<n>.ppm; pad=from,to,id
- * holds a joypad button between two frames; allocs=<n> fails the run when
+ * holds a joypad button between two frames; reset=<n> resets the device
+ * before frame n, with context_destroy and context_reset around it, as a
+ * frontend does on a lost device, and fails the run if the reset is
+ * refused because the core left a resource behind; allocs=<n> fails the run when
  * the core reports more than n renderer allocations over its in-game
  * frames, reads=<n> when the main thread read more than n bytes from files
  * over them.  Alpha is the frontend's to ignore and is left out of the
@@ -97,6 +100,7 @@ static unsigned frame_w, frame_h;
 static int presented;
 static int frame_index;
 static int print_from;
+static int reset_frame;
 static const char *ppm_path;
 static const char *shots;
 static const struct retro_core_option_v2_definition *core_options;
@@ -580,6 +584,52 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
    return false;
 }
 
+/* A fault in the core or under it: where, as a module and an offset, and
+ * the return addresses on the stack that lie in the core, which with the
+ * core's symbols is most of a backtrace.  Then out, with a code of its
+ * own, so a run under Wine does not sit in its debugger. */
+static HMODULE core_dll;
+
+static LONG WINAPI on_fault(EXCEPTION_POINTERS *info)
+{
+   MEMORY_BASIC_INFORMATION mbi;
+   char name[MAX_PATH];
+   const void *at = info->ExceptionRecord->ExceptionAddress;
+
+   name[0] = 0;
+   memset(&mbi, 0, sizeof(mbi));
+   if (VirtualQuery(at, &mbi, sizeof(mbi)) && mbi.AllocationBase)
+      GetModuleFileNameA((HMODULE)mbi.AllocationBase, name, sizeof(name));
+   fprintf(stderr, "d3d9_host: fault 0x%08lx at %s+0x%lx, frame %d\n",
+         (unsigned long)info->ExceptionRecord->ExceptionCode, name[0] ? name : "?",
+         (unsigned long)((const char *)at - (const char *)mbi.AllocationBase), frame_index);
+#ifdef _WIN64
+   if (core_dll && VirtualQuery((const void *)core_dll, &mbi, sizeof(mbi)))
+   {
+      const char *base = (const char *)core_dll;
+      const DWORD64 *sp = (const DWORD64 *)info->ContextRecord->Rsp;
+      int i, shown = 0;
+
+      for (i = 0; i < 2048 && shown < 24; i++)
+      {
+         MEMORY_BASIC_INFORMATION here;
+
+         if (!(i & 511) && (!VirtualQuery(sp + i, &here, sizeof(here)) || here.State != MEM_COMMIT))
+            break;
+         if (VirtualQuery((const void *)(size_t)sp[i], &here, sizeof(here))
+               && here.AllocationBase == (void *)core_dll && (here.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE)))
+         {
+            fprintf(stderr, "d3d9_host:   core+0x%lx\n", (unsigned long)((const char *)(size_t)sp[i] - base));
+            shown++;
+         }
+      }
+   }
+#endif
+   fflush(stderr);
+   ExitProcess(4);
+   return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int main(int argc, char **argv)
 {
    HMODULE dll;
@@ -627,6 +677,8 @@ int main(int argc, char **argv)
          reads_budget = atol(eq + 1);
       else if (!strcmp(argv[i], "from"))
          print_from = atoi(eq + 1);
+      else if (!strcmp(argv[i], "reset"))
+         reset_frame = atoi(eq + 1);
       else
       {
          opt_key[num_opts] = argv[i];
@@ -635,7 +687,9 @@ int main(int argc, char **argv)
       }
    }
 
+   SetUnhandledExceptionFilter(on_fault);
    dll = LoadLibraryA(argv[1]);
+   core_dll = dll;
    if (!dll)
    {
       fprintf(stderr, "LoadLibrary %s: error %lu\n", argv[1], (unsigned long)GetLastError());
@@ -694,6 +748,41 @@ int main(int argc, char **argv)
 
    for (frame_index = 0; frame_index < frames; frame_index++)
    {
+      if (frame_index == reset_frame && reset_frame > 0)
+      {
+         /* What a frontend does when it has to reset a plain Direct3D 9
+          * device - V-Sync switched, the device lost: context_destroy,
+          * where the core lets go of everything in the default pool, the
+          * reset, which fails if it did not, and context_reset. */
+         D3DPRESENT_PARAMETERS pp;
+         HRESULT hr;
+
+         if (hw.context_destroy)
+            hw.context_destroy();
+         frame_texture = NULL;
+         if (staging)
+            IDirect3DSurface9_Release(staging);
+         staging = NULL;
+         if (backbuffer)
+            IDirect3DSurface9_Release(backbuffer);
+         backbuffer = NULL;
+         memset(&pp, 0, sizeof(pp));
+         pp.Windowed         = TRUE;
+         pp.SwapEffect       = D3DSWAPEFFECT_DISCARD;
+         pp.BackBufferFormat = D3DFMT_UNKNOWN;
+         pp.BackBufferWidth  = 64;
+         pp.BackBufferHeight = 64;
+         hr = IDirect3DDevice9_Reset(device, &pp);
+         fprintf(stderr, "d3d9_host: device reset at frame %d: %s (0x%08lx)\n", frame_index,
+               SUCCEEDED(hr) ? "ok" : "FAILED - the core left something in the default pool",
+               (unsigned long)hr);
+         if (FAILED(hr))
+            contract("a default pool resource alive after context_destroy");
+         IDirect3DDevice9_GetRenderTarget(device, 0, &backbuffer);
+         context_used_by_host = 1;
+         if (hw.context_reset)
+            hw.context_reset();
+      }
       r_run();
       /* by either of the core's threads: the frame is over */
       if (context_depth > 0)
