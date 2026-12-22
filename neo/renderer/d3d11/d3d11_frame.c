@@ -413,7 +413,11 @@ int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
    if (dx11_frames.index >= dx11_frames.count)
       return 0;
 
-   if (width != dx11_frames.width || height != dx11_frames.height)
+   /* The size given is the target's: the frame image's when the frame
+    * draws into it, the scene image's when it draws there first - a
+    * supersampled scene is larger than the frame it resolves into, and the
+    * frame images stay the size the frontend shows. */
+   if (target == VKB_TARGET_FRAME && (width != dx11_frames.width || height != dx11_frames.height))
    {
       if (!dx11_frame_images_make(width, height, dx11_frames.format))
          return 0;

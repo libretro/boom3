@@ -221,7 +221,11 @@ int d3d12_begin_frame(enum vkb_target target, unsigned width, unsigned height,
    dx12_frames.index = dx12.iface->get_sync_index(dx12.iface->handle);
    dx12.iface->wait_sync_index(dx12.iface->handle);
 
-   if (width != dx12_frames.width || height != dx12_frames.height)
+   /* The size given is the target's: the frame image's when the frame
+    * draws into it, the scene image's when it draws there first - a
+    * supersampled scene is larger than the frame it resolves into, and the
+    * frame images stay the size the frontend shows. */
+   if (target == VKB_TARGET_FRAME && (width != dx12_frames.width || height != dx12_frames.height))
    {
       if (!dx12_frame_images_make(width, height, (enum vkb_format)dx12_frames.engineFormat))
          return 0;

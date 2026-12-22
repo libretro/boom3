@@ -42,6 +42,7 @@ typedef struct dx12_targets
    unsigned char depthReadOnly;  /* the depth is bound read-only and may be sampled */
 
    unsigned      sceneDepth;     /* the scene's depth while a side target draws */
+   unsigned      ownDepth;       /* the scene image's own depth, when it is not the frame's size */
 
    unsigned char compositeProgram;
    float         compositeParms[4][4];
@@ -165,6 +166,8 @@ an option change, never something a frame does.
 */
 static int dx12_scene_ensure(unsigned width, unsigned height, enum vkb_format format)
 {
+   unsigned fw = 0, fh = 0;
+
    if (     dx12_targets.scene
          && dx12_targets.sceneWidth  == width
          && dx12_targets.sceneHeight == height
@@ -179,7 +182,29 @@ static int dx12_scene_ensure(unsigned width, unsigned height, enum vkb_format fo
    dx12_targets.sceneWidth  = width;
    dx12_targets.sceneHeight = height;
    dx12_targets.sceneFormat = (unsigned char)format;
+
+   /* A scene the size of the frame draws against the frame's depth.  One
+    * of another size - the supersampled scene - needs a depth of its own
+    * size, made with it. */
+   if (dx12_targets.ownDepth)
+      d3d12_image_destroy(dx12_targets.ownDepth);
+   dx12_targets.ownDepth = 0;
+   d3d12_frame_extent(&fw, &fh);
+   if (width != fw || height != fh)
+   {
+      dx12_targets.ownDepth = d3d12_image_create_target(width, height, VKB_FORMAT_DEPTH);
+      if (!dx12_targets.ownDepth)
+         return 0;
+   }
    return 1;
+}
+
+/* the depth the frame's scene is drawn against */
+static unsigned dx12_scene_depth(void)
+{
+   if (!dx12_targets.sceneInFrame && dx12_targets.ownDepth)
+      return dx12_targets.ownDepth;
+   return d3d12_frame_depth_id();
 }
 
 /*
@@ -206,7 +231,7 @@ int d3d12_target_begin_frame(enum vkb_target target, unsigned width, unsigned he
       if (!dx12_scene_ensure(width, height, sceneFormat))
          return 0;
       dx12_targets.sceneInFrame = 0;
-      dx12_bind_target(dx12_targets.scene, depth, width, height);
+      dx12_bind_target(dx12_targets.scene, dx12_scene_depth(), width, height);
       return 1;
    }
 
@@ -422,7 +447,7 @@ int d3d12_side_begin(unsigned color, unsigned depth)
 
    if (!im || !d3d12_image_get(depth))
       return 0;
-   dx12_targets.sceneDepth = d3d12_frame_depth_id();
+   dx12_targets.sceneDepth = dx12_scene_depth();
    dx12_bind_target(color, depth, im->width, im->height);
    return 1;
 }
@@ -440,7 +465,7 @@ void d3d12_side_end(void)
    }
    /* back to what the frame was drawing into, depth writable again */
    dx12_bind_target(dx12_targets.sceneInFrame ? 0 : dx12_targets.scene,
-         d3d12_frame_depth_id(), w, h);
+         dx12_scene_depth(), w, h);
 }
 
 /*
