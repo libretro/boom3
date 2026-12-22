@@ -1767,6 +1767,12 @@ static bool RB_VK_LowResImages( int w, int h ) {
 	}
 	rbVkLowRes.w = w;
 	rbVkLowRes.h = h;
+	// and room for a run's surfaces, with the images rather than at the
+	// first run
+	if ( rbVkLowRes.numHalves == 0 ) {
+		rbVkLowRes.numHalves = 256;
+		rbVkLowRes.halves = (drawSurf_t *)Mem_Alloc( rbVkLowRes.numHalves * sizeof( drawSurf_t ) );
+	}
 	rbVkLowRes.accum = vkb_image_create_target( w, h, VKB_FORMAT_RGBA16F );
 	rbVkLowRes.range = vkb_image_create_target( w, h, VKB_FORMAT_RG32F );
 	rbVkLowRes.depth = vkb_image_create_target( w, h, VKB_FORMAT_DEPTH );
@@ -1834,7 +1840,7 @@ static int RB_VK_LowResRun( drawSurf_t **drawSurfs, int first, int numDrawSurfs 
 
 	if ( rbVkLowRes.numHalves < end - first ) {
 		Mem_Free( rbVkLowRes.halves );
-		rbVkLowRes.numHalves = Max( 64, end - first );
+		rbVkLowRes.numHalves = Max( rbVkLowRes.numHalves * 2, end - first );
 		rbVkLowRes.halves = (drawSurf_t *)Mem_Alloc( rbVkLowRes.numHalves * sizeof( drawSurf_t ) );
 	}
 	for ( i = first; i < end; i++ ) {
@@ -2150,6 +2156,9 @@ static void RB_VK_FillPlanes( const srfTriangles_t *src, void *out ) {
 	memcpy( out, src->facePlanes, ( src->numIndexes / 3 ) * sizeof( src->facePlanes[0] ) );
 }
 
+static void *vkSilScratch;
+static unsigned vkSilScratchBytes;
+
 // the static block made from key, uploaded by fill the first time
 static const vkSilBlock_t *RB_VK_ShadowData( const void *key, unsigned bytes, vkShadowFill_t fill,
 		const srfTriangles_t *src ) {
@@ -2168,10 +2177,18 @@ static const vkSilBlock_t *RB_VK_ShadowData( const void *key, unsigned bytes, vk
 		return NULL;
 	}
 	b->bytes = bytes;
-	data = Mem_Alloc( bytes );
+	// filled in memory kept for it, a megabyte from the first model on: a
+	// model seen for the first time in play is not a reason to go to the
+	// heap, and one larger than any before it is the only thing that
+	// grows this
+	if ( bytes > vkSilScratchBytes ) {
+		Mem_Free( vkSilScratch );
+		vkSilScratchBytes = Max( Max( bytes, vkSilScratchBytes * 2 ), 1u << 20 );
+		vkSilScratch = Mem_Alloc( vkSilScratchBytes );
+	}
+	data = vkSilScratch;
 	fill( src, data );
 	vkb_static_upload( b->buffer, b->offset, data, bytes );
-	Mem_Free( data );
 	b->key = key;
 	vkSilCount++;
 	return b;
@@ -2331,6 +2348,9 @@ void RB_VK_ShadowsDown( void ) {
 	}
 	vkSil = NULL;
 	vkSilMax = vkSilCount = 0;
+	Mem_Free( vkSilScratch );
+	vkSilScratch = NULL;
+	vkSilScratchBytes = 0;
 }
 
 // the frame's volumes, from what AddActiveInteraction readied: queued once each
