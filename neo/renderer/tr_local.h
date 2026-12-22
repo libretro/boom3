@@ -1362,6 +1362,8 @@ void RB_UnbindDepthInPlace( void );
 extern int r_particleHalfRes;
 bool RB_LowResEligible( const drawSurf_t *surf );
 int RB_LowResRun( drawSurf_t **drawSurfs, int first, int numDrawSurfs, void (*draw)( const drawSurf_t *surf ) );
+/* the pass's targets, made with the first view that could run one */
+void RB_LowResReady( void );
 /* a 2x2's depth spread, as a fraction of its nearest, that marks an edge */
 #define RB_LOWRES_EDGE	0.05f
 /* 2 while the half resolution particles draw, else 1: what a window

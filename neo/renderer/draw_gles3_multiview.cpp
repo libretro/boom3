@@ -3832,6 +3832,7 @@ int RB_GLSL_DrawShaderPasses(drawSurf_t** drawSurfs, int numDrawSurfs) {
 	backEnd.currentSpace = NULL;
 
 	int i;
+	RB_LowResReady();
 	for ( i = 0; i < numDrawSurfs; i++ ) {
 
 		//////////////

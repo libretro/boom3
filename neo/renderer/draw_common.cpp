@@ -1171,6 +1171,38 @@ static void RB_LowResEnvironment( void ) {
 #endif
 }
 
+/*
+=====================
+RB_LowResReady
+
+The pass's targets for the view about to draw its stages, made now if the
+view could run one: with the first such view, which is as a map comes up,
+rather than at the first puff of smoke in it.  Where they exist at the
+view's size this is a few comparisons.
+=====================
+*/
+void RB_LowResReady( void ) {
+	const viewDef_t *view = backEnd.viewDef;
+	int vw, vh, dw = 0, dh = 0;
+
+	if ( !r_particleHalfRes || rbLowRes.failed ) {
+		return;
+	}
+	if ( view->viewEntitys == NULL || view->isSubview || view->renderView.viewID < 0
+		|| view->viewport.x1 != 0 || view->viewport.y1 != 0
+		|| R_NativeRenderer() || glCaps.es || glCaps.major < 3 || VR_Active() ) {
+		return;
+	}
+	vw = view->viewport.x2 + 1;
+	vh = view->viewport.y2 + 1;
+	if ( GLimp_ViewDepthTexture( &dw, &dh ) == 0 || dw < vw || dh < vh ) {
+		return;
+	}
+	if ( RB_LowResPrograms() ) {
+		RB_LowResTargets( ( vw + 1 ) >> 1, ( vh + 1 ) >> 1 );
+	}
+}
+
 int RB_LowResRun( drawSurf_t **drawSurfs, int first, int numDrawSurfs, void (*draw)( const drawSurf_t *surf ) ) {
 	const viewDef_t *view = backEnd.viewDef;
 	const float *proj = view->projectionMatrix;
@@ -1333,6 +1365,9 @@ int RB_LowResRun( drawSurf_t **drawSurfs, int first, int numDrawSurfs, void (*dr
 
 int RB_LowResRun( drawSurf_t **drawSurfs, int first, int numDrawSurfs, void (*draw)( const drawSurf_t *surf ) ) {
 	return 0;
+}
+
+void RB_LowResReady( void ) {
 }
 
 float RB_LowResScale( void ) {
@@ -2707,6 +2742,7 @@ int RB_STD_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	// because we want to defer the matrix load because many
 	// surfaces won't draw any ambient passes
 	backEnd.currentSpace = NULL;
+	RB_LowResReady();
 	for (i = 0  ; i < numDrawSurfs ; i++ ) {
 		if ( drawSurfs[i]->material->SuppressInSubview() ) {
 			continue;
