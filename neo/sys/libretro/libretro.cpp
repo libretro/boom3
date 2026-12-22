@@ -703,6 +703,15 @@ static int    hdr_chroma_ab = 0;
  * and a linear average there lets a single hot sample dominate the
  * mean, which is why MSAA-style resolves fall apart under HDR. */
 static int    hdr_ssaa = 1;
+/* doom_particle_resolution: 0 full, 1 half, 2 auto.  Auto is half where
+ * a layer of particles costs the most to blend: a supersampled scene,
+ * and the floating point scene of the scene pipeline. */
+static int    particle_resolution_opt = 2;
+static void particle_resolution_apply( void ) {
+	extern int r_particleHalfRes;
+	r_particleHalfRes = particle_resolution_opt == 2
+		? ( hdr_ssaa > 1 || hdr_output_active ) : particle_resolution_opt;
+}
 /* AgX look: 0 default, 1 Punchy - a post-transform contrast/saturation
  * grade applied only under the AgX curve, spliced at program build. */
 static int    hdr_agx_look = 0;
@@ -2785,9 +2794,9 @@ static void update_variables(bool startup)
 	var.key = "doom_particle_resolution";
 	var.value = NULL;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-		extern int r_particleHalfRes;
-		r_particleHalfRes = strcmp(var.value, "half") == 0 ? 1 : 0;
+		particle_resolution_opt = !strcmp(var.value, "half") ? 1 : !strcmp(var.value, "full") ? 0 : 2;
 	}
+	particle_resolution_apply();
 
 	var.key = "doom_hdr_particle_lights";
 	var.value = NULL;
@@ -4485,6 +4494,7 @@ bool retro_load_game(const struct retro_game_info *info)
 		bool scrgb = strcmp(want, "16bit-scrgb") == 0;
 		bool hdr10 = scrgb || strcmp(want, "30bit-hdr") == 0;
 		hdr_output_active = hdr10 || strcmp(want, "24bit-tonemapped") == 0;
+		particle_resolution_apply();
 		hdr_pq_output = false;
 		hdr_scrgb_output = false;
 		if (scrgb) {
@@ -7485,6 +7495,7 @@ static void hdr_fail( const char *why ) {
 				"[boom3] HDR: %s; disabling the HDR pass. Switch Color Format "
 				"to 24-bit for correct colors.\n", why );
 	hdr_output_active = false;
+	particle_resolution_apply();
 	hdr_pq_output = false;
 	hdr_scrgb_output = false;
 }
@@ -8453,6 +8464,7 @@ static void ssaa_apply( int want ) {
 	if ( want == hdr_ssaa )
 		return;
 	hdr_ssaa = want;
+	particle_resolution_apply();
 	if ( want == 1 )
 		ldr_destroy_target();   /* ~130MB at 4K; not worth holding */
 #ifdef BOOM3_VR

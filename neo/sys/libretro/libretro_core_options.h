@@ -565,19 +565,23 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "scene's depth breaks behind a particle - an edge in front of it - "
       "those pixels are drawn again at full resolution, so particles stay "
       "sharp against geometry. With Supersampling this shades particles "
-      "at the output resolution. 'Half' is close to 'Full' but not "
-      "identical: soft gradients can differ by a step or two. Needs a "
+      "at the output resolution. 'Auto' is 'Half' where layered particles "
+      "cost the most - with Supersampling, and on the floating point "
+      "scene of the 30-bit HDR and tone-mapped colour modes - and 'Full' "
+      "otherwise. 'Half' is close to 'Full' but not identical: on an "
+      "8-bit scene soft gradients can differ by a step or two. Needs a "
       "scene target the core owns (Supersampling or 30-bit HDR on "
-      "OpenGL, any Vulkan setup); elsewhere particles draw at full "
-      "resolution. Live-switchable.",
+      "OpenGL, any Vulkan or Direct3D setup); elsewhere particles draw "
+      "at full resolution. Live-switchable.",
       NULL,
       NULL,
       {
+         { "auto", "Auto" },
          { "full", "Full" },
          { "half", "Half" },
          { NULL, NULL },
       },
-      "full"
+      "auto"
    },
    {
       "doom_hdr_chromatic",
