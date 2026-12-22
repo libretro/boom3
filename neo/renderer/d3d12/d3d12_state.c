@@ -66,8 +66,79 @@ typedef struct dx12_pipeline_key
    unsigned char mirror;
    unsigned char transmit;
    unsigned char depth;            /* the pass has a depth-stencil target */
-   unsigned char pad;              /* the key is compared with memcmp */
+   unsigned char depthBounds;      /* made with the depth bounds test on */
 } dx12_pipeline_key_t;
+
+/* A pipeline state with the depth bounds test is described as a stream of
+ * tagged parts and made by ID3D12Device2.  Neither is in every SDK this
+ * builds with, so what is used of them is declared here: a part is its
+ * tag and its value, aligned as a pointer is. */
+#define DX12_STREAM_PART(type, name) \
+   union { struct { int tag; type value; } part; void *align; } name
+
+enum
+{
+   DX12_STREAM_ROOT_SIGNATURE = 0,
+   DX12_STREAM_VS             = 1,
+   DX12_STREAM_PS             = 2,
+   DX12_STREAM_BLEND          = 8,
+   DX12_STREAM_SAMPLE_MASK    = 9,
+   DX12_STREAM_RASTERIZER     = 10,
+   DX12_STREAM_INPUT_LAYOUT   = 12,
+   DX12_STREAM_TOPOLOGY       = 14,
+   DX12_STREAM_TARGET_FORMATS = 15,
+   DX12_STREAM_DEPTH_FORMAT   = 16,
+   DX12_STREAM_SAMPLE_DESC    = 17,
+   DX12_STREAM_DEPTH_STENCIL1 = 21
+};
+
+typedef struct dx12_depth_stencil1
+{
+   D3D12_DEPTH_STENCIL_DESC base;
+   BOOL                     DepthBoundsTestEnable;
+} dx12_depth_stencil1_t;
+
+typedef struct dx12_target_formats
+{
+   DXGI_FORMAT formats[8];
+   UINT        count;
+} dx12_target_formats_t;
+
+typedef struct dx12_pipeline_stream
+{
+   DX12_STREAM_PART(ID3D12RootSignature *, root);
+   DX12_STREAM_PART(D3D12_SHADER_BYTECODE, vs);
+   DX12_STREAM_PART(D3D12_SHADER_BYTECODE, ps);
+   DX12_STREAM_PART(D3D12_BLEND_DESC, blend);
+   DX12_STREAM_PART(UINT, sampleMask);
+   DX12_STREAM_PART(D3D12_RASTERIZER_DESC, rasterizer);
+   DX12_STREAM_PART(dx12_depth_stencil1_t, depth);
+   DX12_STREAM_PART(D3D12_INPUT_LAYOUT_DESC, layout);
+   DX12_STREAM_PART(D3D12_PRIMITIVE_TOPOLOGY_TYPE, topology);
+   DX12_STREAM_PART(dx12_target_formats_t, targets);
+   DX12_STREAM_PART(DXGI_FORMAT, depthFormat);
+   DX12_STREAM_PART(DXGI_SAMPLE_DESC, samples);
+} dx12_pipeline_stream_t;
+
+typedef struct dx12_stream_desc
+{
+   SIZE_T bytes;
+   void  *stream;
+} dx12_stream_desc_t;
+
+/* ID3D12Device2: CreatePipelineState follows the 44 entries of
+ * ID3D12Device and the 3 ID3D12Device1 adds */
+typedef struct dx12_device2_vtbl
+{
+   void *before[47];
+   HRESULT (STDMETHODCALLTYPE *CreatePipelineState)(void *self, const dx12_stream_desc_t *desc,
+         REFIID riid, void **state);
+} dx12_device2_vtbl_t;
+
+typedef struct dx12_device2
+{
+   const dx12_device2_vtbl_t *lpVtbl;
+} dx12_device2_t;
 
 typedef struct dx12_pipeline_entry
 {
@@ -105,6 +176,7 @@ static void dx12_key_make(dx12_pipeline_key_t *key, const vkb_draw_t *draw,
    key->mirror       = draw->mirror;
    key->transmit     = draw->transmit;
    key->depth        = (unsigned char)(depth != 0);
+   key->depthBounds  = (unsigned char)(draw->depthMin > 0.0f && depth && dx12.depthBounds);
 
    if (key->stateBits & GLS_POLYMODE_LINE)
    {
@@ -357,6 +429,52 @@ static ID3D12PipelineState *dx12_pipeline_make(const dx12_pipeline_key_t *key)
    desc.NumRenderTargets      = 1;
    desc.RTVFormats[0]         = (DXGI_FORMAT)key->colorFormat;
    desc.SampleDesc.Count      = 1;
+
+   if (key->depthBounds)
+   {
+      dx12_device2_t *device2 = (dx12_device2_t *)dx12.device2;
+      dx12_pipeline_stream_t stream;
+      dx12_stream_desc_t sd;
+
+      memset(&stream, 0, sizeof(stream));
+      stream.root.part.tag          = DX12_STREAM_ROOT_SIGNATURE;
+      stream.root.part.value        = desc.pRootSignature;
+      stream.vs.part.tag            = DX12_STREAM_VS;
+      stream.vs.part.value          = desc.VS;
+      stream.ps.part.tag            = DX12_STREAM_PS;
+      stream.ps.part.value          = desc.PS;
+      stream.blend.part.tag         = DX12_STREAM_BLEND;
+      stream.blend.part.value       = desc.BlendState;
+      stream.sampleMask.part.tag    = DX12_STREAM_SAMPLE_MASK;
+      stream.sampleMask.part.value  = desc.SampleMask;
+      stream.rasterizer.part.tag    = DX12_STREAM_RASTERIZER;
+      stream.rasterizer.part.value  = desc.RasterizerState;
+      stream.depth.part.tag         = DX12_STREAM_DEPTH_STENCIL1;
+      stream.depth.part.value.base  = desc.DepthStencilState;
+      stream.depth.part.value.DepthBoundsTestEnable = TRUE;
+      stream.layout.part.tag        = DX12_STREAM_INPUT_LAYOUT;
+      stream.layout.part.value      = desc.InputLayout;
+      stream.topology.part.tag      = DX12_STREAM_TOPOLOGY;
+      stream.topology.part.value    = desc.PrimitiveTopologyType;
+      stream.targets.part.tag       = DX12_STREAM_TARGET_FORMATS;
+      stream.targets.part.value.formats[0] = desc.RTVFormats[0];
+      stream.targets.part.value.count      = 1;
+      stream.depthFormat.part.tag   = DX12_STREAM_DEPTH_FORMAT;
+      stream.depthFormat.part.value = desc.DSVFormat;
+      stream.samples.part.tag       = DX12_STREAM_SAMPLE_DESC;
+      stream.samples.part.value     = desc.SampleDesc;
+
+      sd.bytes  = sizeof(stream);
+      sd.stream = &stream;
+      if (SUCCEEDED(device2->lpVtbl->CreatePipelineState(device2, &sd, &dx12_iid_pipeline,
+            (void **)&state)) && state)
+         return state;
+      /* a device that says it has the test and will not make the state:
+       * the test is done without from here on, and this draw's pipeline
+       * is the plain one */
+      dx12.depthBounds = 0;
+      state            = NULL;
+   }
 
    if (FAILED(ID3D12Device_CreateGraphicsPipelineState(dx12.device, &desc, &dx12_iid_pipeline,
          (void **)&state)))

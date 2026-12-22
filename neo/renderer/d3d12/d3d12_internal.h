@@ -96,6 +96,10 @@ typedef struct dx12_state
    const struct retro_hw_render_interface_d3d12 *iface;
 
    ID3D12GraphicsCommandList *list;      /* the frame's */
+   /* the depth bounds test: the list and the device as their later
+    * interfaces, when the device has the test and both are there */
+   ID3D12GraphicsCommandList1 *list1;
+   void                      *device2;
    ID3D12Fence               *fence;
    UINT64                     fenceNext; /* the next value to signal */
    HANDLE                     fenceEvent;
@@ -122,6 +126,7 @@ typedef struct dx12_state
    char                       deviceName[128];
    unsigned                   maxTextureSize;
    unsigned char              hasBC7;
+   unsigned char              depthBounds;
    unsigned                   depthBoundsDropped;
    unsigned                   ownerViolations;
    unsigned                   stagingSpills;
@@ -251,5 +256,7 @@ extern const GUID dx12_iid_pipeline;
 extern const GUID dx12_iid_root;
 extern const GUID dx12_iid_fence;
 extern const GUID dx12_iid_signature;
+extern const GUID dx12_iid_list1;
+extern const GUID dx12_iid_device2;
 
 #endif

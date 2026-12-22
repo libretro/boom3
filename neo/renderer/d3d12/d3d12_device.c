@@ -36,6 +36,10 @@ const GUID dx12_iid_root =
    { 0xc54a6b66, 0x72df, 0x4ee8, { 0x8b, 0xe5, 0xa9, 0x46, 0xa1, 0x42, 0x92, 0x14 } };
 const GUID dx12_iid_signature =
    { 0xc36a797c, 0xec80, 0x4f0a, { 0x89, 0x85, 0xa7, 0xb2, 0x47, 0x50, 0x82, 0xd1 } };
+const GUID dx12_iid_list1 =
+   { 0x553103fb, 0x1fe7, 0x4557, { 0xbb, 0x38, 0x94, 0x6d, 0x7d, 0x0e, 0x7c, 0xa7 } };
+const GUID dx12_iid_device2 =
+   { 0x30baa41e, 0xb15b, 0x475c, { 0xa0, 0xbb, 0x1a, 0xf5, 0xc5, 0xb6, 0x43, 0x28 } };
 const GUID dx12_iid_fence =
    { 0x0a753dcf, 0xc4d8, 0x4b91, { 0xad, 0xf6, 0xbe, 0x5a, 0x60, 0xd9, 0x5a, 0x76 } };
 
@@ -285,6 +289,41 @@ static int dx12_root_make(void)
 
 /*
 ================
+dx12_depth_bounds_find
+
+The depth bounds test is set on a list's second interface and asked for in
+a pipeline state made by the device's third.  A device with the test and
+both interfaces has it; any other draws without the early-out, as before.
+================
+*/
+static void dx12_depth_bounds_find(void)
+{
+   D3D12_FEATURE_DATA_D3D12_OPTIONS2 options;
+   IUnknown *device2 = NULL;
+
+   dx12.depthBounds = 0;
+   memset(&options, 0, sizeof(options));
+   if (     FAILED(ID3D12Device_CheckFeatureSupport(dx12.device, D3D12_FEATURE_D3D12_OPTIONS2,
+               &options, sizeof(options)))
+         || !options.DepthBoundsTestSupported)
+      return;
+   if (     FAILED(ID3D12Device_QueryInterface(dx12.device, &dx12_iid_device2, (void **)&device2))
+         || !device2)
+      return;
+   if (     FAILED(ID3D12GraphicsCommandList_QueryInterface(dx12.list, &dx12_iid_list1,
+               (void **)&dx12.list1))
+         || !dx12.list1)
+   {
+      IUnknown_Release(device2);
+      dx12.list1 = NULL;
+      return;
+   }
+   dx12.device2     = device2;
+   dx12.depthBounds = 1;
+}
+
+/*
+================
 dx12_device_objects
 ================
 */
@@ -333,6 +372,7 @@ static int dx12_device_objects(void)
       return 0;
    ID3D12GraphicsCommandList_Close(dx12.list);
 
+   dx12_depth_bounds_find();
    return dx12_root_make();
 }
 
@@ -405,6 +445,13 @@ void d3d12_shutdown(void)
 
    if (dx12.rootSignature)
       ID3D12RootSignature_Release(dx12.rootSignature);
+   if (dx12.list1)
+      ID3D12GraphicsCommandList1_Release(dx12.list1);
+   if (dx12.device2)
+      IUnknown_Release((IUnknown *)dx12.device2);
+   dx12.list1       = NULL;
+   dx12.device2     = NULL;
+   dx12.depthBounds = 0;
    if (dx12.list)
       ID3D12GraphicsCommandList_Release(dx12.list);
    for (i = 0; i < DX12_FRAMES; i++)

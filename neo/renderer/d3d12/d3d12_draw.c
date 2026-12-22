@@ -30,6 +30,7 @@ typedef struct dx12_draw_state
    unsigned                  vertexBuffer;
    unsigned                  vertexStride;
    unsigned                  indexBuffer;
+   float                     depthMin;
    unsigned char             indexShort;
 
    /* the sampler tables written so far: each a run of DX12_MAX_TEXTURES in
@@ -58,6 +59,7 @@ void d3d12_draw_list_reset(void)
    dx12_draws.vertexStride = 0;
    dx12_draws.indexBuffer  = DX12_NOTHING;
    dx12_draws.indexShort   = 0xff;
+   dx12_draws.depthMin     = 0.0f;   /* a new list's bounds are 0 to 1 */
 }
 
 /*
@@ -181,10 +183,9 @@ void d3d12_draw(const vkb_draw_t *draw)
          || draw->program >= VKB_PROGRAM_COUNT)
       return;
 
-   /* The depth bounds test wants a newer list and pipeline description
-    * than this backend asks the device for: the draw is made without the
-    * early-out, which changes no pixel, and counted. */
-   if (draw->depthMin > 0.0f)
+   /* On a device without the depth bounds test the draw is made without
+    * the early-out, which changes no pixel, and counted. */
+   if (draw->depthMin > 0.0f && !dx12.depthBounds)
       dx12.depthBoundsDropped++;
 
    /* a draw that writes depth or stencil needs them bound for writing */
@@ -202,6 +203,16 @@ void d3d12_draw(const vkb_draw_t *draw)
    {
       ID3D12GraphicsCommandList_SetPipelineState(dx12.list, pipeline);
       dx12_draws.pipeline = pipeline;
+   }
+   /* the scene nearer than this hides every fragment of the draw: they
+    * are dropped before they shade.  A pipeline made without the test
+    * does not read the bounds, so they are set only when one made with it
+    * is bound. */
+   if (draw->depthMin > 0.0f && haveDepth && dx12.depthBounds
+         && draw->depthMin != dx12_draws.depthMin)
+   {
+      ID3D12GraphicsCommandList1_OMSetDepthBounds(dx12.list1, draw->depthMin, 1.0f);
+      dx12_draws.depthMin = draw->depthMin;
    }
    if (draw->stencilRef != dx12_draws.stencilRef)
    {
