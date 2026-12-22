@@ -357,14 +357,11 @@ void idGameLocal::Init( void ) {
 	InitConsoleCommands();
 
 
-	if(!g_xp_bind_run_once.GetBool()) {
-		//The default config file contains remapped controls that support the XP weapons
-		//We want to run this once after the base doom config file has run so we can
-		//have the correct xp binds
-		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec default.cfg\n" );
-		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "seta g_xp_bind_run_once 1\n" );
-		cmdSystem->ExecuteCommandBuffer();
-	}
+	// The expansion's one-time re-exec of default.cfg is not done here: that
+	// file opens with unbindall, so it took this core's own binds with it -
+	// every pad button, and the keyboard's flashlight and PDA keys - for the
+	// rest of the first session, and left the stock keyboard set in the
+	// saved config for good.  The core binds the expansion's controls itself.
 
 	// load default scripts
 	program.Startup( SCRIPT_DEFAULT );

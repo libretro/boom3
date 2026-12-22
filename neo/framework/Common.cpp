@@ -2620,16 +2620,6 @@ bool idCommonLocal::InitGameStep( int step ) {
 	// default bindings for libretro
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "unbindall\n" );
 
-	// --- Joypad ---
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX1\"       \"_impulse11\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX2\"       \"_impulse5\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX3\"       \"_speed\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX4\"       \"_impulse11\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX7\"       \"_moveLeft\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX8\"       \"_moveRight\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX9\"       \"_forward\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "bind \"AUX10\"      \"_back\"\n" );
-
 	// skip the config file if "safe" is on the command line
 	if ( !SafeMode() ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec " CONFIG_FILE "\n" );
