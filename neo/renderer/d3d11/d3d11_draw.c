@@ -329,6 +329,8 @@ void d3d11_draw(const vkb_draw_t *draw)
    {
       dx11_bind_reset();
       d3d11_frame_state_bound();
+      /* every draw of the core's is triangles: set once, not per draw */
+      ID3D11DeviceContext_IASetPrimitiveTopology(d3d11.context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
    }
 
    /* The depth bounds test has no D3D11 equivalent outside vendor
@@ -378,9 +380,8 @@ void d3d11_draw(const vkb_draw_t *draw)
       }
    }
 
-   ID3D11DeviceContext_IASetPrimitiveTopology(d3d11.context,
-         draw->lineMode ? D3D11_PRIMITIVE_TOPOLOGY_LINELIST
-                        : D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+   /* the indexes are triangles whatever the fill: a line mode draw is the
+    * same triangles through a wireframe rasterizer state */
 
    if (program->fullscreen)
    {

@@ -70,8 +70,10 @@ viewport and scissor on all of them.  A colour image of 0 is the frame
 image, which the frame module owns.
 ================
 */
-static void dx11_bind_target(unsigned color, unsigned depth, unsigned width, unsigned height,
-      int depthReadOnly)
+/* The views alone: what a pass's switch between writing its depth and
+ * sampling it changes.  The viewport and the scissor are the engine's and
+ * stay as it set them. */
+static void dx11_bind_views(unsigned color, unsigned depth, int depthReadOnly)
 {
    ID3D11RenderTargetView *rtv = NULL;
    ID3D11DepthStencilView *dsv = NULL;
@@ -97,9 +99,16 @@ static void dx11_bind_target(unsigned color, unsigned depth, unsigned width, uns
 
    dx11_targets.openColor     = color;
    dx11_targets.openDepth     = depth;
-   dx11_targets.openWidth     = width;
-   dx11_targets.openHeight    = height;
    dx11_targets.depthReadOnly = (unsigned char)(depthReadOnly != 0);
+}
+
+/* A pass opening on a target: the views, and the whole of it to draw in. */
+static void dx11_bind_target(unsigned color, unsigned depth, unsigned width, unsigned height,
+      int depthReadOnly)
+{
+   dx11_bind_views(color, depth, depthReadOnly);
+   dx11_targets.openWidth  = width;
+   dx11_targets.openHeight = height;
 
    d3d11_frame_target_extent(width, height);
    d3d11_viewport(0, 0, (int)width, (int)height);
@@ -215,8 +224,7 @@ int d3d11_depth_read_begin(void)
    if (dx11_targets.depthReadOnly)
       return 1;
 
-   dx11_bind_target(dx11_targets.openColor, dx11_targets.openDepth,
-         dx11_targets.openWidth, dx11_targets.openHeight, 1);
+   dx11_bind_views(dx11_targets.openColor, dx11_targets.openDepth, 1);
    return 1;
 }
 
