@@ -85,6 +85,7 @@ extern "C" {
 #endif
 #ifdef BOOM3_D3D12_RENDERER
 #include "../libretro-common/include/libretro_d3d12.h"
+#include "renderer/d3d12/d3d12_backend.h"
 #endif
 #ifdef BOOM3_DEKO3D_RENDERER
 #include "../libretro-common/include/libretro_deko3d.h"
@@ -3138,6 +3139,28 @@ static bool lr_native_backend_up( void )
       return true;
    }
 #endif
+#ifdef BOOM3_D3D12_RENDERER
+   if (LR_D3D12())
+   {
+      const struct retro_hw_render_interface_d3d12 *iface = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) || !iface
+            || iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D12)
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the frontend has no Direct3D 12 render interface.\n");
+         return false;
+      }
+#ifdef BOOM3_NATIVE_DISPATCH
+      native_dispatch_select(NATIVE_DISPATCH_D3D12);
+#endif
+      /* d3d12_start checks the interface version */
+      if (!d3d12_start(iface, scr_width, scr_height))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the Direct3D 12 backend did not come up.\n");
+         return false;
+      }
+      return true;
+   }
+#endif
    return false;
 }
 
@@ -4275,6 +4298,40 @@ static bool initialize_opengl(void)
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       {
          log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 11 context from the frontend.\n");
+         return false;
+      }
+      libretro_shared_context = false;
+      return true;
+   }
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+   if (LR_D3D12())
+   {
+      /* Version 2 of the render interface - a texture per sync index,
+       * handed over with the fence value that covers it - is what the
+       * backend is written to, and it too is handed out only when asked
+       * for. */
+      static struct retro_hw_render_context_negotiation_interface_d3d12 d3d12_negotiation_iface;
+      struct retro_hw_render_context_negotiation_interface probe;
+      probe.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12;
+      probe.interface_version = 0;
+      if (   environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT, &probe)
+          && probe.interface_version >= 1)
+      {
+         d3d12_negotiation_iface.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12;
+         d3d12_negotiation_iface.interface_version = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION;
+         d3d12_negotiation_iface.max_render_interface_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2;
+         environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&d3d12_negotiation_iface);
+      }
+      hw_render.context_type    = RETRO_HW_CONTEXT_D3D12;
+      hw_render.version_major   = 12;
+      hw_render.version_minor   = 0;
+      hw_render.context_reset   = context_reset;
+      hw_render.context_destroy = context_destroy;
+      hw_render.cache_context   = false;
+      if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 12 context from the frontend.\n");
          return false;
       }
       libretro_shared_context = false;

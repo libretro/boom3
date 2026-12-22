@@ -400,8 +400,10 @@ ifeq ($(HAVE_GLSL_RENDERERS),1)
 endif
 # The engine side the native renderers share: it names no API, and draws
 # through the vkb_ backend interface whichever backend stands behind it.
-ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D11_RENDERER)))
+ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER)))
 	SRC_RENDERER += $(CORE_DIR)/renderer/draw_vulkan.cpp
+	# the render thread they share: it names no API either
+	SRC_NATIVE_SHARED := $(CORE_DIR)/renderer/vk/vk_thread.c
 endif
 ifeq ($(HAVE_VULKAN_RENDERER),1)
 	# the Vulkan renderer's device side, in C
@@ -412,8 +414,7 @@ ifeq ($(HAVE_VULKAN_RENDERER),1)
 		$(CORE_DIR)/renderer/vk/vk_buffer.c \
 		$(CORE_DIR)/renderer/vk/vk_pipeline.c \
 		$(CORE_DIR)/renderer/vk/vk_draw.c \
-		$(CORE_DIR)/renderer/vk/vk_shadow.c \
-		$(CORE_DIR)/renderer/vk/vk_thread.c
+		$(CORE_DIR)/renderer/vk/vk_shadow.c
 endif
 ifeq ($(HAVE_D3D11_RENDERER),1)
 	# the Direct3D 11 renderer's device side; its engine side is the one
@@ -426,6 +427,17 @@ ifeq ($(HAVE_D3D11_RENDERER),1)
 		$(CORE_DIR)/renderer/d3d11/d3d11_frame.c \
 		$(CORE_DIR)/renderer/d3d11/d3d11_target.c \
 		$(CORE_DIR)/renderer/d3d11/d3d11_draw.c
+endif
+ifeq ($(HAVE_D3D12_RENDERER),1)
+	# the Direct3D 12 renderer's device side, behind the same engine side
+	SRC_D3D12 := \
+		$(CORE_DIR)/renderer/d3d12/d3d12_device.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_image.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_buffer.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_state.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_frame.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_target.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_draw.c
 endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)
 	# more than one native renderer: the dispatcher owns the vkb_ names
@@ -463,7 +475,9 @@ SOURCES_C	:=\
 	$(CORE_DIR)/renderer/range_alloc.c \
 	$(CORE_DIR)/renderer/gles_pack.c \
 	$(SRC_VULKAN) \
+	$(SRC_NATIVE_SHARED) \
 	$(SRC_D3D11) \
+	$(SRC_D3D12) \
 	$(SRC_NATIVE_DISPATCH) \
 	$(LIBRETRO_COMM_DIR)/formats/data_transfer.c $(LIBRETRO_COMM_DIR)/streams/data_transfer_file.c \
 	$(LIBRETRO_COMM_DIR)/memmap/memmap.c \

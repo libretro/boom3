@@ -78,6 +78,21 @@ static const struct native_backend native_d3d11 =
 };
 #endif
 
+/* --- the Direct3D 12 backend -------------------------------------------- */
+
+#ifdef HAVE_D3D12_RENDERER
+#include "d3d12/d3d12_backend.h"
+
+static const struct native_backend native_d3d12 =
+{
+#define NATIVE_FN(ret, name, params, args)  d3d12_##name,
+#define NATIVE_VOID(name, params, args)     d3d12_##name,
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+#endif
+
 /* The backend that is up.  Chosen once, before the context is asked for,
  * and not changed while a context lives.  It starts on Vulkan because the
  * Vulkan negotiation interface is asked for before any context exists. */
@@ -85,6 +100,8 @@ static const struct native_backend native_d3d11 =
 static const struct native_backend *native_up = &native_vulkan;
 #elif defined(HAVE_D3D11_RENDERER)
 static const struct native_backend *native_up = &native_d3d11;
+#elif defined(HAVE_D3D12_RENDERER)
+static const struct native_backend *native_up = &native_d3d12;
 #else
 static const struct native_backend *native_up = NULL;
 #endif
@@ -101,6 +118,11 @@ int native_dispatch_select(enum native_dispatch_backend backend)
 #ifdef HAVE_D3D11_RENDERER
       case NATIVE_DISPATCH_D3D11:
          native_up = &native_d3d11;
+         return 1;
+#endif
+#ifdef HAVE_D3D12_RENDERER
+      case NATIVE_DISPATCH_D3D12:
+         native_up = &native_d3d12;
          return 1;
 #endif
       default:
