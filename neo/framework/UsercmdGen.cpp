@@ -715,6 +715,14 @@ void idUsercmdGenLocal::MouseMove( void ) {
 
 extern bool D3_IN_interactiveIngameGuiActive; // from sys/events.cpp
 
+static float usercmdGen_stickForward;
+static float usercmdGen_stickRight;
+
+void UsercmdGen_SetStickMove( float forward, float right ) {
+	usercmdGen_stickForward = forward;
+	usercmdGen_stickRight = right;
+}
+
 /*
 ==============
 idUsercmdGenLocal::CmdButtons
@@ -799,6 +807,10 @@ void idUsercmdGenLocal::MakeCurrent( void ) {
 
 		// set button bits
 		CmdButtons();
+
+		// a pad's stick first: KeyMove fills in only what it left at zero
+		cmd.forwardmove = idMath::ClampChar( (int)( usercmdGen_stickForward * KEY_MOVESPEED ) );
+		cmd.rightmove = idMath::ClampChar( (int)( usercmdGen_stickRight * KEY_MOVESPEED ) );
 
 		// get basic movement from keyboard
 		KeyMove();

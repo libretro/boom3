@@ -602,9 +602,20 @@ static void input_poll(void) { }
 /* look=from,to,value: the right stick's vertical axis held between two
  * frames, as egl_host takes it */
 static int look_from = -1, look_to = -1, look_val = 0;
+/* pad=from,to,id: a joypad button (its RETRO_DEVICE_ID_JOYPAD number) held
+ * between two frames; given more than once for more buttons or presses */
+static unsigned pad_device = RETRO_DEVICE_JOYPAD;
+#define PAD_HOLDS 64
+static struct { int from, to, id; } pad_holds[PAD_HOLDS];
+static int pad_hold_count;
 static int16_t input_state(unsigned a, unsigned b, unsigned c, unsigned d)
 {
-   (void)a;
+   int i;
+   if (a == 0 && b == RETRO_DEVICE_JOYPAD)
+      for (i = 0; i < pad_hold_count; i++)
+         if ((int)d == pad_holds[i].id && frame_index >= pad_holds[i].from
+               && frame_index < pad_holds[i].to)
+            return 1;
    if (b == RETRO_DEVICE_ANALOG && c == RETRO_DEVICE_INDEX_ANALOG_RIGHT && d == RETRO_DEVICE_ID_ANALOG_Y
          && frame_index >= look_from && frame_index < look_to)
       return (int16_t)look_val;
@@ -804,6 +815,14 @@ int main(int argc, char **argv)
          print_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "look"))
          sscanf(eq + 1, "%d,%d,%d", &look_from, &look_to, &look_val);
+      else if (!strcmp(argv[i], "device"))
+         pad_device = (unsigned)atoi(eq + 1);
+      else if (!strcmp(argv[i], "pad"))
+      {
+         if (pad_hold_count < PAD_HOLDS && sscanf(eq + 1, "%d,%d,%d", &pad_holds[pad_hold_count].from,
+               &pad_holds[pad_hold_count].to, &pad_holds[pad_hold_count].id) == 3)
+            pad_hold_count++;
+      }
       else
       {
          opt_key[num_opts] = argv[i];
@@ -845,6 +864,14 @@ int main(int argc, char **argv)
    {
       fprintf(stderr, "vk_host: load failed\n");
       return 2;
+   }
+   /* a frontend names the device on the first port once the content is
+    * loaded; device=<n> names another than the RetroPad */
+   {
+      void (*set_device)(unsigned, unsigned);
+      *(void **)&set_device = dlsym(so, "retro_set_controller_port_device");
+      if (set_device)
+         set_device(0, pad_device);
    }
    if (!have_hw)
    {

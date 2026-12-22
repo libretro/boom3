@@ -930,7 +930,8 @@ static bool libretro_supports_bitmasks = false;
 static void audio_upload_frame(void);
 
 #define MAX_PADS 1
-static unsigned doom_devices[MAX_PADS];
+/* the first port is a RetroPad until the frontend says otherwise */
+static unsigned doom_devices[MAX_PADS] = { RETRO_DEVICE_JOYPAD };
 
 // System analog stick range is -0x8000 to 0x8000
 #define ANALOG_RANGE 0x8000
@@ -939,14 +940,9 @@ static int analog_deadzone = (int)(0.15f * ANALOG_RANGE);
 
 #define GP_MAXBINDS 32
 
-#define LANALOG_LEFT  0x01
-#define LANALOG_RIGHT 0x02
-#define LANALOG_UP    0x04
-#define LANALOG_DOWN  0x08
 
 extern void Key_Event(int button, int val);
 extern void Mouse_Event(int x, int y);
-uint32_t oldanalogs;
 static uint32_t old_ret; // button bitmask from previous frame (bit 15 = R3, so keep it unsigned/wide)
 
 typedef struct {
@@ -1007,127 +1003,148 @@ static unsigned vr_tgt_w, vr_tgt_h;           /* the eye size they were made at 
 static bool   vr_targets_bad;
 #endif
 
+/* The pad layouts.  Every one reaches everything the game asks a player
+ * to do - fire, reload, the flashlight, jump, crouch, sprint, zoom, both
+ * weapon directions, the artifact or soul cube, the PDA, the menu and a
+ * quick save - with the left stick moving and the right one looking.
+ * There is no quick load: a bind is still live while the PDA is open, and
+ * one slip of the thumb there would throw the game back.  Loading is in
+ * the menu.
+ * JOY_BTN_SOUTH/EAST/WEST/NORTH are the RetroPad's B/A/Y/X and
+ * JOY_BTN_BACK its Select.  Start is sent as ESCAPE, which the game and
+ * its menus already answer to. */
+/* triggers as on a current shooter: aim on the left, sprint on the stick */
 gp_layout_t modern = {
    {
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,  "D-Pad Left" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,    "D-Pad Up" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,  "D-Pad Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,     "Swim Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,     "Strafe Right" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,     "Strafe Left" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,     "Swim Up" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,     "Previous Weapon" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,     "Next Weapon" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,    "Jump" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,    "Fire" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT,"Show Scores" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Menu" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,     "Quick Save" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,   "Center View" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "Previous Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT,  "Next Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,      "Jump" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Crouch" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Reload" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Flashlight" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Previous Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Next Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,     "Zoom" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,     "Fire" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Sprint" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,     "Artifact / Soul Cube" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "PDA" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START,  "Menu" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,  RETRO_DEVICE_ID_ANALOG_X, "Strafe" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,  RETRO_DEVICE_ID_ANALOG_Y, "Move" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Turn" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Look" },
       { 0 },
    },
    {
-      {"JOY_DPAD_LEFT",     "_moveLeft"},
-      {"JOY_DPAD_RIGHT",    "_moveRight"},
-      {"JOY_DPAD_DOWN",     "_back"},
-      {"JOY_DPAD_UP",       "_forward"},
-
-      {"JOY_BTN_SOUTH",     "_moveDown"},   // B = Swim Down
-      {"JOY_BTN_EAST",      "_moveRight"},  // A = Strafe Right
-      {"JOY_BTN_WEST",      "_moveLeft"},   // X = Strafe Left
-      {"JOY_BTN_NORTH",     "_moveUp"},     // Y = Swim Up / Jump
-
-      {"JOY_BTN_LSHOULDER", "_impulse12"},  // Previous Weapon
-      {"JOY_BTN_RSHOULDER", "_impulse10"},  // Next Weapon
-
-      {"JOY_TRIGGER1",      "_moveUp"},     // L2 = Jump (same as Y)
-      {"JOY_TRIGGER2",      "_attack"},     // R2 = Fire
-
-      {"JOY_BTN_BACK",      "_showscores"},
-      {"JOY_BTN_START",     "_escape"},
-
-      {0},
+      { "JOY_DPAD_UP",       "savegame quick"   },
+      { "JOY_DPAD_DOWN",     "_impulse18"       },
+      { "JOY_DPAD_LEFT",     "_impulse15"       },
+      { "JOY_DPAD_RIGHT",    "_impulse14"       },
+      { "JOY_BTN_SOUTH",     "_moveUp"          },
+      { "JOY_BTN_EAST",      "_moveDown"        },
+      { "JOY_BTN_WEST",      "_impulse13"       },
+      { "JOY_BTN_NORTH",     "_impulse41"       },
+      { "JOY_BTN_LSHOULDER", "_impulse15"       },
+      { "JOY_BTN_RSHOULDER", "_impulse14"       },
+      { "JOY_TRIGGER1",      "_zoom"            },
+      { "JOY_TRIGGER2",      "_attack"          },
+      { "JOY_BTN_LSTICK",    "_speed"           },
+      { "JOY_BTN_RSTICK",    "_impulse42"       },
+      { "JOY_BTN_BACK",      "_impulse19"       },
+      { 0 },
    },
 };
 
+/* the default: sprint and fire on the triggers, weapons on the shoulders */
 gp_layout_t classic = {
    {
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,  "D-Pad Left" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,    "D-Pad Up" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,  "D-Pad Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,     "Jump" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,     "Cycle Weapon" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,     "Freelook" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,     "Fire" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,     "Strafe Left" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,     "Strafe Right" },
-//      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,    "Look Up" },
-//      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,    "Look Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,    "Move Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,    "Swim Up" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT,"Toggle Run Mode" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Menu" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,     "Quick Save" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,   "Center View" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "Previous Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT,  "Next Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,      "Jump" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Crouch" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Reload" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Flashlight" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Previous Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Next Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,     "Sprint" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,     "Fire" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Artifact / Soul Cube" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,     "Zoom" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "PDA" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START,  "Menu" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,  RETRO_DEVICE_ID_ANALOG_X, "Strafe" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,  RETRO_DEVICE_ID_ANALOG_Y, "Move" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Turn" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Look" },
       { 0 },
    },
    {
-      { "JOY_DPAD_LEFT",     "_moveLeft"   },
-      { "JOY_DPAD_RIGHT",    "_moveRight"  },
-      { "JOY_DPAD_DOWN",     "_back"       },
-      { "JOY_DPAD_UP",       "_forward"    },
-      { "JOY_BTN_SOUTH",     "_moveUp"     },  // B = Jump
-      { "JOY_BTN_EAST",      "_impulse10"  },  // A = Next Weapon
-      { "JOY_BTN_WEST",      "_klook"      },  // X = Freelook
-      { "JOY_BTN_NORTH",     "_attack"     },  // Y = Fire
-      { "JOY_BTN_LSHOULDER", "_moveLeft"   },  // L = Strafe Left
-      { "JOY_BTN_RSHOULDER", "_moveRight"  },  // R = Strafe Right
-//      { "JOY_TRIGGER1",      "_lookUp"     },  // L2
-//      { "JOY_TRIGGER2",      "_lookDown"   },  // R2
-      { "JOY_BTN_LSTICK",    "_moveDown"   },  // L3
-      { "JOY_BTN_RSTICK",    "_impulse19"  },  // R3 = Use
-      { "JOY_BTN_BACK",      "_speed"      },  // Select = Run
-      { "JOY_BTN_START",     "_escape"  },
+      { "JOY_DPAD_UP",       "savegame quick"   },
+      { "JOY_DPAD_DOWN",     "_impulse18"       },
+      { "JOY_DPAD_LEFT",     "_impulse15"       },
+      { "JOY_DPAD_RIGHT",    "_impulse14"       },
+      { "JOY_BTN_SOUTH",     "_moveUp"          },
+      { "JOY_BTN_EAST",      "_moveDown"        },
+      { "JOY_BTN_WEST",      "_impulse13"       },
+      { "JOY_BTN_NORTH",     "_impulse41"       },
+      { "JOY_BTN_LSHOULDER", "_impulse15"       },
+      { "JOY_BTN_RSHOULDER", "_impulse14"       },
+      { "JOY_TRIGGER1",      "_speed"           },
+      { "JOY_TRIGGER2",      "_attack"          },
+      { "JOY_BTN_LSTICK",    "_impulse42"       },
+      { "JOY_BTN_RSTICK",    "_zoom"            },
+      { "JOY_BTN_BACK",      "_impulse19"       },
       { 0 },
    },
 };
 
+/* for a pad whose shoulder buttons are the comfortable pair: fire and
+ * sprint on them, the weapons on the triggers */
 gp_layout_t classic_alt = {
-
    {
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,  "D-Pad Left" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,    "D-Pad Up" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,  "D-Pad Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,     "Look Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,     "Look Right" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,     "Look Up" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,     "Look Left" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,     "Jump" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,     "Fire" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,    "Run" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,    "Next Weapon" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,    "Move Down" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,    "Previous Weapon" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT,"Toggle Run Mode" },
-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Menu" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,     "Quick Save" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,   "Center View" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "Previous Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT,  "Next Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,      "Jump" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Crouch" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Reload" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Flashlight" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Sprint" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Fire" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,     "Previous Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,     "Next Weapon" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Artifact / Soul Cube" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,     "Zoom" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "PDA" },
+      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START,  "Menu" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,  RETRO_DEVICE_ID_ANALOG_X, "Strafe" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,  RETRO_DEVICE_ID_ANALOG_Y, "Move" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Turn" },
+      { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Look" },
       { 0 },
    },
    {
-      { "JOY_DPAD_LEFT",     "_moveLeft"   },
-      { "JOY_DPAD_RIGHT",    "_moveRight"  },
-      { "JOY_DPAD_DOWN",     "_back"       },
-      { "JOY_DPAD_UP",       "_forward"    },
-      { "JOY_BTN_SOUTH",     "_lookDown"   },  // B
-      { "JOY_BTN_EAST",      "_right"      },  // A = Turn Right
-      { "JOY_BTN_WEST",      "_lookUp"     },  // X
-      { "JOY_BTN_NORTH",     "_left"       },  // Y = Turn Left
-      { "JOY_BTN_LSHOULDER", "_moveUp"     },  // L = Jump
-      { "JOY_BTN_RSHOULDER", "_attack"     },  // R = Fire
-      { "JOY_TRIGGER1",      "_speed"      },  // L2 = Run
-      { "JOY_TRIGGER2",      "_impulse10"  },  // R2 = Next Weapon
-      { "JOY_BTN_LSTICK",    "_moveDown"   },  // L3
-      { "JOY_BTN_RSTICK",    "_impulse12"  },  // R3 = Prev Weapon
-      { "JOY_BTN_BACK",      "_speed"      },  // Select = Toggle Run
-      { "JOY_BTN_START",     "_escape"  },
+      { "JOY_DPAD_UP",       "savegame quick"   },
+      { "JOY_DPAD_DOWN",     "_impulse18"       },
+      { "JOY_DPAD_LEFT",     "_impulse15"       },
+      { "JOY_DPAD_RIGHT",    "_impulse14"       },
+      { "JOY_BTN_SOUTH",     "_moveUp"          },
+      { "JOY_BTN_EAST",      "_moveDown"        },
+      { "JOY_BTN_WEST",      "_impulse13"       },
+      { "JOY_BTN_NORTH",     "_impulse41"       },
+      { "JOY_BTN_LSHOULDER", "_speed"           },
+      { "JOY_BTN_RSHOULDER", "_attack"          },
+      { "JOY_TRIGGER1",      "_impulse15"       },
+      { "JOY_TRIGGER2",      "_impulse14"       },
+      { "JOY_BTN_LSTICK",    "_impulse42"       },
+      { "JOY_BTN_RSTICK",    "_zoom"            },
+      { "JOY_BTN_BACK",      "_impulse19"       },
       { 0 },
    },
 };
@@ -1163,8 +1180,8 @@ gp_layout_t vr_quest = {
       { "JOY_DPAD_UP",       "_forward"    },
       { "JOY_BTN_SOUTH",     "_moveDown"   },  // B (right A) = Crouch
       { "JOY_BTN_EAST",      "_moveUp"     },  // A (right B) = Jump
-      { "JOY_BTN_NORTH",     "_impulse19"  },  // Y (left X) = PDA
-      { "JOY_BTN_WEST",      "_impulse42"  },  // X (left Y) = Artifact / Soul Cube
+      { "JOY_BTN_WEST",      "_impulse19"  },  // Y (left X) = PDA
+      { "JOY_BTN_NORTH",     "_impulse42"  },  // X (left Y) = Artifact / Soul Cube
       { "JOY_BTN_RSHOULDER", "_impulse13"  },  // R (right grip) = Reload
       { "JOY_TRIGGER1",      "_speed"      },  // L2 = Run
       { "JOY_TRIGGER2",      "_attack"     },  // R2 = Fire
@@ -3589,7 +3606,6 @@ static int ShiftChar(int c) {
 
 void Sys_SetKeys(){
 	int port;
-	uint32_t virt_buttons = 0x00;
 	
 	if (!poll_cb)
 		return;
@@ -3656,14 +3672,14 @@ void Sys_SetKeys(){
 				Key_Event(K_JOY_BTN_EAST, 0);
 
 			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)))
-				Key_Event(K_JOY_BTN_WEST, 1);
+				Key_Event(K_JOY_BTN_NORTH, 1);
 			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)))
-				Key_Event(K_JOY_BTN_WEST, 0);
+				Key_Event(K_JOY_BTN_NORTH, 0);
 
 			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)))
-				Key_Event(K_JOY_BTN_NORTH, 1);
+				Key_Event(K_JOY_BTN_WEST, 1);
 			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)))
-				Key_Event(K_JOY_BTN_NORTH, 0);
+				Key_Event(K_JOY_BTN_WEST, 0);
 
 			// Shoulders
 			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)))
@@ -3679,32 +3695,20 @@ void Sys_SetKeys(){
 			// Triggers
 			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)))
 			{
-				if (doom_devices[port] == RETRO_DEVICE_MODERN)
-					Key_Event(K_SPACE, 1);
-				else
-					Key_Event(K_JOY_TRIGGER1, 1);
+				Key_Event(K_JOY_TRIGGER1, 1);
 			}
 			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)))
 			{
-				if (doom_devices[port] == RETRO_DEVICE_MODERN)
-					Key_Event(K_SPACE, 0);
-				else
-					Key_Event(K_JOY_TRIGGER1, 0);
+				Key_Event(K_JOY_TRIGGER1, 0);
 			}
 
 			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)))
 			{
-				if (doom_devices[port] == RETRO_DEVICE_MODERN)
-					Key_Event(K_MOUSE1, 1);
-				else
-					Key_Event(K_JOY_TRIGGER2, 1);
+				Key_Event(K_JOY_TRIGGER2, 1);
 			}
 			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)))
 			{
-				if (doom_devices[port] == RETRO_DEVICE_MODERN)
-					Key_Event(K_MOUSE1, 0);
-				else
-					Key_Event(K_JOY_TRIGGER2, 0); // was 1: fire button got stuck on release
+				Key_Event(K_JOY_TRIGGER2, 0);
 			}
 
 			// Stick buttons
@@ -3718,7 +3722,7 @@ void Sys_SetKeys(){
 			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)))
 				Key_Event(K_JOY_BTN_RSTICK, 0);
 
-			// Start/Select still mapped to ESC/TAB for menus/scores
+			// Start is ESCAPE, which the game and its menus answer to
 			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_START)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_START))) {
 				Key_Event(K_ESCAPE, 1);
 				//Key_Event(K_JOY_BTN_START, 1);
@@ -3727,51 +3731,43 @@ void Sys_SetKeys(){
 				//Key_Event(K_JOY_BTN_START, 0);
 			}
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT))) {
-				Key_Event(K_TAB, 1);
-				//Key_Event(K_JOY_BTN_BACK, 1);
-			} else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT))) {
-				Key_Event(K_TAB, 0);
-				//Key_Event(K_JOY_BTN_BACK, 0);
+			/* Select is a pad key with its own bind: TAB, which it used to
+			 * be sent as, is bound to nothing here */
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)))
+				Key_Event(K_JOY_BTN_BACK, 1);
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)))
+				Key_Event(K_JOY_BTN_BACK, 0);
+
+			/* The left stick moves the player by how far it is pushed: a
+			 * round dead zone, and the rest of its travel spread over the
+			 * whole range of speeds.  In a menu it is the cursor's, with
+			 * the right one (Sys_SetMouse), and the player stands still. */
+			{
+				const float lsx = (float)input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+						RETRO_DEVICE_ID_ANALOG_X);
+				const float lsy = (float)input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+						RETRO_DEVICE_ID_ANALOG_Y);
+				const float push = idMath::Sqrt( lsx * lsx + lsy * lsy );
+				const float dead = (float)analog_deadzone;
+				float forward = 0.0f, right = 0.0f;
+
+				if ( push > dead && sessLocal.guiActive == NULL ) {
+					float speed = ( push - dead ) / ( (float)ANALOG_RANGE - dead );
+					if ( speed > 1.0f ) {
+						speed = 1.0f;
+					}
+					forward = -lsy / push * speed;
+					right   =  lsx / push * speed;
+				}
+				UsercmdGen_SetStickMove( forward, right );
 			}
 
-			int lsx, lsy;
-			lsx = input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
-               RETRO_DEVICE_ID_ANALOG_X);
-			lsy = input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
-               RETRO_DEVICE_ID_ANALOG_Y);
-
-			if (lsx > analog_deadzone || lsx < -analog_deadzone) {
-				if (lsx > analog_deadzone)
-					virt_buttons += LANALOG_RIGHT;
-				if (lsx < -analog_deadzone)
-					virt_buttons += LANALOG_LEFT;
-			}
-	  
-			if (lsy > analog_deadzone || lsy < -analog_deadzone) {
-				if (lsy > analog_deadzone)
-					virt_buttons += LANALOG_UP;
-				if (lsy < -analog_deadzone)
-					virt_buttons += LANALOG_DOWN;
-			}
-			
-			if (virt_buttons != oldanalogs){
-				if((virt_buttons & LANALOG_LEFT) != (oldanalogs & LANALOG_LEFT))
-					Key_Event(K_AUX7, (virt_buttons & LANALOG_LEFT) == LANALOG_LEFT);
-				if((virt_buttons & LANALOG_RIGHT) != (oldanalogs & LANALOG_RIGHT))
-					Key_Event(K_AUX8, (virt_buttons & LANALOG_RIGHT) == LANALOG_RIGHT);
-				if((virt_buttons & LANALOG_UP) != (oldanalogs & LANALOG_UP))
-					Key_Event(K_AUX10, (virt_buttons & LANALOG_UP) == LANALOG_UP);
-				if((virt_buttons & LANALOG_DOWN) != (oldanalogs & LANALOG_DOWN))
-					Key_Event(K_AUX9, (virt_buttons & LANALOG_DOWN) == LANALOG_DOWN);
-			}
-			
-			oldanalogs = virt_buttons;
 			old_ret = ret;
 		}
 		break;
 		case RETRO_DEVICE_KEYBOARD:
 		case RETRO_DEVICE_NONE:
+			UsercmdGen_SetStickMove( 0.0f, 0.0f );
 			break;
 		}
 
@@ -4051,6 +4047,15 @@ void Sys_SetMouse() {
         RETRO_DEVICE_ID_ANALOG_X);
     rsy = effective_invert * input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
         RETRO_DEVICE_ID_ANALOG_Y);
+    /* in a menu either stick is the cursor: whichever is pushed further */
+    if (sessLocal.guiActive != NULL) {
+        int lsx = input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+            RETRO_DEVICE_ID_ANALOG_X);
+        int lsy = input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+            RETRO_DEVICE_ID_ANALOG_Y);
+        if (abs(lsx) > abs(rsx)) rsx = lsx;
+        if (abs(lsy) > abs(rsy)) rsy = lsy;
+    }
 
     if (rsx > analog_deadzone || rsx < -analog_deadzone) {
         if (rsx > analog_deadzone) rsx = rsx - analog_deadzone;
@@ -4754,17 +4759,13 @@ static void gp_layout_set_bind(const gp_layout_t *layout)
         if (keynum != -1)
             idKeyInput::SetBinding(keynum, layout->bind[i].com);
     }
-    /* The left stick moves through AUX7-10, keys only this core sends.
-     * Their binds are set at startup, but the game's one-time re-exec of
-     * default.cfg (g_xp_bind_run_once) unbinds everything, and the config
-     * saved afterwards keeps them unbound for good; bind them with every
-     * layout so the stick always moves. */
-    if (layout != &kb_mouse) {
-        idKeyInput::SetBinding(K_AUX7,  "_moveLeft");
-        idKeyInput::SetBinding(K_AUX8,  "_moveRight");
-        idKeyInput::SetBinding(K_AUX9,  "_forward");
-        idKeyInput::SetBinding(K_AUX10, "_back");
-    }
+    /* AUX7-10 were the left stick as four keys; it moves the player
+     * directly now (UsercmdGen_SetStickMove), and a config saved with
+     * those binds must not leave them answering to anything. */
+    idKeyInput::SetBinding(K_AUX7,  "");
+    idKeyInput::SetBinding(K_AUX8,  "");
+    idKeyInput::SetBinding(K_AUX9,  "");
+    idKeyInput::SetBinding(K_AUX10, "");
 }
 
 #ifdef BOOM3_VR
@@ -10576,7 +10577,6 @@ void retro_unload_game(void)
 	extern void LibRetro_ResetInputQueues(void);
 	LibRetro_ResetInputQueues();
 	old_ret = 0;
-	oldanalogs = 0;
 	memset((void*)kb_mouse_btn, 0, sizeof(kb_mouse_btn));
 	audio_output_float = false;
 	memset(&audio_float_cb, 0, sizeof(audio_float_cb));

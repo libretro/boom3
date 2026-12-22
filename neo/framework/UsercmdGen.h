@@ -140,6 +140,11 @@ typedef enum {
 
 const int MAX_BUFFERED_USERCMD = 64;
 
+// A pad's movement stick, -1 to 1 each way, as the platform layer last
+// read it: how far it is pushed is how fast the player moves.  Zero
+// leaves the movement to the keys.
+void UsercmdGen_SetStickMove( float forward, float right );
+
 class idUsercmdGen {
 public:
 	virtual				~idUsercmdGen( void ) {}
