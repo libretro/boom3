@@ -2725,6 +2725,22 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 			draw.mirror = 1;
 			draw.cull = RB_VK_CullFor( shader->GetCullType(), true );
 			vkb_warm( &draw, format, VKB_PASS_SCENE );
+			// and with the depth bounds test, which a surface with a depth
+			// to drop behind is drawn with (RB_VK_DrawSoftParticle): any
+			// bound makes the pipeline, the draw sets its own
+			if ( RB_SOFT_FADE_DROPS( pStage->drawStateBits ) ) {
+				draw.depthMin = 1.0f;
+				vkb_warm( &draw, format, VKB_PASS_SCENE );
+				draw.mirror = 0;
+				draw.cull = RB_VK_CullFor( shader->GetCullType(), false );
+				vkb_warm( &draw, format, VKB_PASS_SCENE );
+				draw.program = VKB_PROGRAM_SOFT_PARTICLE;
+				draw.stencil = VKB_STENCIL_OFF;
+				draw.transmit = 0;
+				draw.cull = (unsigned char)shader->GetCullType();
+				RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
+				draw.depthMin = 0.0f;
+			}
 		}
 	}
 }
