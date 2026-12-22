@@ -39,6 +39,7 @@ typedef struct dx11_frame_image
 {
    ID3D11Texture2D        *texture;
    ID3D11RenderTargetView *rtv;
+   unsigned                sample;   /* the same texture as an image id, to sample */
 } dx11_frame_image_t;
 
 typedef struct dx11_frames
@@ -84,6 +85,11 @@ static void dx11_frame_images_free(void)
 
    for (i = 0; i < DX11_FRAMES; i++)
    {
+      if (dx11_frames.images[i].sample)
+      {
+         d3d11_image_destroy(dx11_frames.images[i].sample);
+         dx11_frames.images[i].sample = 0;
+      }
       if (dx11_frames.images[i].rtv)
       {
          ID3D11RenderTargetView_Release(dx11_frames.images[i].rtv);
@@ -131,7 +137,8 @@ well as drawn into, because the display transform reads the frame image
 where it has to take a copy of it.
 ================
 */
-static int dx11_frame_images_make(unsigned width, unsigned height, DXGI_FORMAT format)
+static int dx11_frame_images_make(unsigned width, unsigned height, DXGI_FORMAT format,
+      enum vkb_format engineFormat)
 {
    D3D11_TEXTURE2D_DESC desc;
    D3D11_RENDER_TARGET_VIEW_DESC rtv;
@@ -181,6 +188,15 @@ static int dx11_frame_images_make(unsigned width, unsigned height, DXGI_FORMAT f
       if (FAILED(ID3D11Device_CreateRenderTargetView(d3d11.device,
             (ID3D11Resource *)dx11_frames.images[i].texture, &rtv,
             &dx11_frames.images[i].rtv)) || !dx11_frames.images[i].rtv)
+      {
+         dx11_frame_images_free();
+         return 0;
+      }
+      /* and as something a draw samples by number: the bright pass reads
+       * the frame image when the scene was drawn into it */
+      dx11_frames.images[i].sample = d3d11_image_wrap(dx11_frames.images[i].texture,
+            width, height, engineFormat);
+      if (!dx11_frames.images[i].sample)
       {
          dx11_frame_images_free();
          return 0;
@@ -320,6 +336,13 @@ ID3D11RenderTargetView *d3d11_frame_rtv(void)
    return dx11_frames.images[dx11_frames.index].rtv;
 }
 
+unsigned d3d11_frame_sample_id(void)
+{
+   if (dx11_frames.index >= dx11_frames.count)
+      return 0;
+   return dx11_frames.images[dx11_frames.index].sample;
+}
+
 ID3D11Resource *d3d11_frame_resource(void)
 {
    if (dx11_frames.index >= dx11_frames.count)
@@ -375,7 +398,7 @@ int d3d11_frame_format(enum vkb_format format)
    }
    if (dx11_frames.open)
       return 0;
-   if (!dx11_frame_images_make(dx11_frames.width, dx11_frames.height, dxgi))
+   if (!dx11_frame_images_make(dx11_frames.width, dx11_frames.height, dxgi, format))
       return 0;
    dx11_frames.engineFormat = (unsigned char)format;
    return 1;
@@ -419,7 +442,8 @@ int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
     * frame images stay the size the frontend shows. */
    if (target == VKB_TARGET_FRAME && (width != dx11_frames.width || height != dx11_frames.height))
    {
-      if (!dx11_frame_images_make(width, height, dx11_frames.format))
+      if (!dx11_frame_images_make(width, height, dx11_frames.format,
+            (enum vkb_format)dx11_frames.engineFormat))
          return 0;
       if (dx11_frames.index >= dx11_frames.count)
          return 0;
@@ -606,7 +630,7 @@ int d3d11_frames_init(void)
       return 0;
 
    if (!dx11_frame_images_make(d3d11.frameWidth, d3d11.frameHeight,
-         DXGI_FORMAT_R8G8B8A8_UNORM))
+         DXGI_FORMAT_R8G8B8A8_UNORM, VKB_FORMAT_RGBA8))
       return 0;
 
    dx11_frames.depth = d3d11_image_create_target(d3d11.frameWidth, d3d11.frameHeight,

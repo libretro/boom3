@@ -97,6 +97,11 @@ static void dx11_bind_views(unsigned color, unsigned depth, int depthReadOnly)
    }
 
    ID3D11DeviceContext_OMSetRenderTargets(d3d11.context, 1, &rtv, dsv);
+   /* Direct3D takes an image off the units it is sampled on when it
+    * becomes the render target; a depth bound read-only stays where it is */
+   d3d11_draw_image_targeted(color ? color : d3d11_frame_sample_id());
+   if (depth && !(depthReadOnly && dsv))
+      d3d11_draw_image_targeted(depth);
 
    dx11_targets.openColor     = color;
    dx11_targets.openDepth     = depth;
@@ -207,13 +212,14 @@ int d3d11_target_begin_frame(enum vkb_target target, unsigned width, unsigned he
 ================
 d3d11_image_scene_ref
 
-The scene image as something to sample, or 0 when the frame drew straight
-into the frontend's image and there is nothing separate to read.
+The scene as something to sample: the scene image, or the frame image when
+the frame drew straight into it - which the bloom's bright pass reads, on a
+target of its own, before the display transform runs in place.
 ================
 */
 unsigned d3d11_image_scene_ref(void)
 {
-   return dx11_targets.sceneInFrame ? 0 : dx11_targets.scene;
+   return dx11_targets.sceneInFrame ? d3d11_frame_sample_id() : dx11_targets.scene;
 }
 
 int d3d11_scene_in_frame(void)

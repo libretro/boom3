@@ -210,9 +210,13 @@ int deko3d_target_begin_frame(enum vkb_target target, unsigned width, unsigned h
    return 1;
 }
 
+/* The scene as something to sample: the scene image, or the frame image
+ * when the frame drew straight into it - which the bloom's bright pass
+ * reads, on a target of its own, before the display transform runs in
+ * place. */
 unsigned deko3d_image_scene_ref(void)
 {
-   return dko_targets.sceneInFrame ? 0 : dko_targets.scene;
+   return dko_targets.sceneInFrame ? deko3d_frame_image_id() : dko_targets.scene;
 }
 
 int deko3d_scene_in_frame(void)

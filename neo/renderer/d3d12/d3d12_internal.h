@@ -178,6 +178,10 @@ D3D12_CPU_DESCRIPTOR_HANDLE d3d12_sampler_cpu(unsigned sampler);
 void d3d12_uploads_flush(void);
 /* a slot in the target view heap for a view the frame module makes */
 unsigned d3d12_target_view_slot(void);
+/* a resource of another module's as an image a draw can sample; its state
+ * is kept in the entry from then on */
+unsigned d3d12_image_wrap(ID3D12Resource *resource, unsigned width, unsigned height,
+      enum vkb_format format, D3D12_RESOURCE_STATES state);
 
 /* --- buffers ------------------------------------------------------------ */
 /* a draw's buffer number as a GPU address; 0 is the frame's ring */
@@ -191,6 +195,8 @@ ID3D12PipelineState *d3d12_pipeline(const vkb_draw_t *draw, DXGI_FORMAT color, i
 ID3D12Resource *d3d12_frame_resource(void);
 D3D12_RESOURCE_STATES *d3d12_frame_resource_state(void);
 unsigned        d3d12_frame_rtv(void);
+/* the frame image as an image to sample, when it is not being drawn into */
+unsigned        d3d12_frame_sample_id(void);
 unsigned        d3d12_frame_depth_id(void);
 enum vkb_format d3d12_frame_engine_format(void);
 void            d3d12_frame_extent(unsigned *width, unsigned *height);

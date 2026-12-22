@@ -107,6 +107,14 @@ void d3d11_context_enter(void);
 void d3d11_context_leave(void);
 /* captures the GPU has filled go to the sink: at the handoff */
 void d3d11_captures_deliver(void);
+/* a texture of another module's as an image a draw can sample */
+unsigned d3d11_image_wrap(ID3D11Texture2D *texture, unsigned width, unsigned height,
+      enum vkb_format format);
+/* the frame image as an image to sample, when it is not being drawn into */
+unsigned d3d11_frame_sample_id(void);
+/* an image was bound as a render target: Direct3D took it off every unit
+ * it was sampled on, so the draws' record of those units is dropped */
+void d3d11_draw_image_targeted(unsigned image);
 /* times the core's thread asked for it while the render thread had a frame */
 unsigned d3d11_context_waits(void);
 

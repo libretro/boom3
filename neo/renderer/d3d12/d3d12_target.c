@@ -240,9 +240,13 @@ int d3d12_target_begin_frame(enum vkb_target target, unsigned width, unsigned he
    return 1;
 }
 
+/* The scene as something to sample: the scene image, or the frame image
+ * when the frame drew straight into it - which the bloom's bright pass
+ * reads, on a target of its own, before the display transform runs in
+ * place. */
 unsigned d3d12_image_scene_ref(void)
 {
-   return dx12_targets.sceneInFrame ? 0 : dx12_targets.scene;
+   return dx12_targets.sceneInFrame ? d3d12_frame_sample_id() : dx12_targets.scene;
 }
 
 int d3d12_scene_in_frame(void)

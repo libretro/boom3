@@ -40,6 +40,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,9 +238,15 @@ static int make_device(void)
    return 1;
 }
 
+/* the core's frames are scRGB: set when it asks for that surface */
+static int scrgb_frames;
+
 static unsigned half_to_8(unsigned h)
 {
-   /* scRGB halves, clamped to [0,1] and scaled: enough to see and to hash */
+   /* Half floats, clamped: enough to see the picture and to hash it.  An
+    * scRGB frame is read relative to a 200-nit paper white and encoded
+    * sRGB, as vk_host and egl_host read theirs, so the hosts' pictures
+    * can be compared. */
    unsigned e = (h >> 10) & 31, m = h & 1023;
    double v;
    if (h & 0x8000)
@@ -253,6 +260,12 @@ static unsigned half_to_8(unsigned h)
       v = 1.0 + (double)m / 1024.0;
       if (e >= 15) { unsigned k; for (k = 15; k < e; k++) v *= 2.0; }
       else         { unsigned k; for (k = e; k < 15; k++) v *= 0.5; }
+   }
+   if (scrgb_frames)
+   {
+      v *= 80.0 / 200.0;
+      if (v < 1.0)
+         v = v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
    }
    if (v > 1.0)
       v = 1.0;
@@ -442,6 +455,7 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
          return false;
       if (f == RETRO_PIXEL_FORMAT_HDR10_2101010 && !strstr(have, "hdr10"))
          return false;
+      scrgb_frames = (f == RETRO_PIXEL_FORMAT_SCRGB_RGBA16F);
       return true;
    }
    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:

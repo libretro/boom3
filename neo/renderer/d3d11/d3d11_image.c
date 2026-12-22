@@ -611,6 +611,48 @@ unsigned d3d11_image_create_target(unsigned width, unsigned height, enum vkb_for
 
 /*
 ================
+d3d11_image_wrap
+
+A texture another module owns, entered in the table so a draw can sample it
+by number: the frame image, which the bloom's bright pass reads when the
+scene was drawn straight into it.  The entry holds its own reference and
+its own view, and no render target view: drawing into the texture stays
+its owner's business.
+================
+*/
+unsigned d3d11_image_wrap(ID3D11Texture2D *texture, unsigned width, unsigned height,
+      enum vkb_format format)
+{
+   d3d11_image_t *im;
+   unsigned id;
+
+   if (!texture || (unsigned)format >= VKB_FORMAT_COUNT)
+      return 0;
+   id = d3d11_image_slot();
+   if (!id)
+      return 0;
+
+   im = &d3d11_images[id];
+   memset(im, 0, sizeof(*im));
+   ID3D11Texture2D_AddRef(texture);
+   im->resource = (ID3D11Resource *)texture;
+   im->width    = width;
+   im->height   = height;
+   im->levels   = 1;
+   im->format   = (unsigned char)format;
+   im->target   = 1;
+   im->used     = 1;
+   im->sampler  = d3d11_sampler(VKB_FILTER_LINEAR_NOMIP, VKB_WRAP_CLAMP, 0, 0);
+   if (!d3d11_image_make_srv(im) || !im->sampler)
+   {
+      d3d11_image_release(im);
+      return 0;
+   }
+   return id;
+}
+
+/*
+================
 d3d11_image_destroy
 ================
 */

@@ -20,8 +20,11 @@
 typedef struct dx12_frame_image
 {
    ID3D12Resource       *resource;
-   D3D12_RESOURCE_STATES state;
    unsigned              rtv;
+   /* The same resource as an image id, which is what a draw samples it by
+    * and where its state is kept: one record for the pass that draws into
+    * it and the draw that reads it. */
+   unsigned              sample;
 } dx12_frame_image_t;
 
 typedef struct dx12_frames
@@ -63,6 +66,9 @@ static void dx12_frame_images_free(void)
       d3d12_fence_wait(dx12.fenceNext - 1);
    for (i = 0; i < DX12_MAX_SYNC; i++)
    {
+      if (dx12_frames.images[i].sample)
+         d3d12_image_destroy(dx12_frames.images[i].sample);
+      dx12_frames.images[i].sample = 0;
       if (dx12_frames.images[i].resource)
          ID3D12Resource_Release(dx12_frames.images[i].resource);
       dx12_frames.images[i].resource = NULL;
@@ -113,15 +119,22 @@ static int dx12_frame_images_make(unsigned width, unsigned height, enum vkb_form
          return 0;
       /* in the state the frontend reads it in, which is the one it is
        * handed back in and found in at the next frame */
-      im->state = dx12.iface->required_state;
       if (FAILED(ID3D12Device_CreateCommittedResource(dx12.device, &heap, D3D12_HEAP_FLAG_NONE,
-            &desc, im->state, NULL, &dx12_iid_resource, (void **)&im->resource)) || !im->resource)
+            &desc, dx12.iface->required_state, NULL, &dx12_iid_resource, (void **)&im->resource))
+            || !im->resource)
       {
          dx12_frame_images_free();
          return 0;
       }
       ID3D12Device_CreateRenderTargetView(dx12.device, im->resource, NULL,
             d3d12_heap_cpu(dx12.targetHeap, im->rtv, dx12.rtvSize));
+      im->sample = d3d12_image_wrap(im->resource, width, height, format,
+            dx12.iface->required_state);
+      if (!im->sample)
+      {
+         dx12_frame_images_free();
+         return 0;
+      }
    }
 
    dx12_frames.count        = needed;
@@ -145,9 +158,19 @@ ID3D12Resource *d3d12_frame_resource(void)
 
 D3D12_RESOURCE_STATES *d3d12_frame_resource_state(void)
 {
+   dx12_image_t *image;
+
    if (dx12_frames.index >= dx12_frames.count || !dx12_frames.images[dx12_frames.index].resource)
       return NULL;
-   return &dx12_frames.images[dx12_frames.index].state;
+   image = d3d12_image_get(dx12_frames.images[dx12_frames.index].sample);
+   return image ? &image->state : NULL;
+}
+
+unsigned d3d12_frame_sample_id(void)
+{
+   if (dx12_frames.index >= dx12_frames.count)
+      return 0;
+   return dx12_frames.images[dx12_frames.index].sample;
 }
 
 unsigned d3d12_frame_rtv(void)
@@ -285,8 +308,7 @@ int d3d12_end_frame(void)
    d3d12_target_end_frame();
 
    im = &dx12_frames.images[dx12_frames.index];
-   d3d12_resource_state(dx12.list, im->resource, im->state, dx12.iface->required_state);
-   im->state = dx12.iface->required_state;
+   d3d12_image_state(dx12.list, d3d12_image_get(im->sample), dx12.iface->required_state);
 
    value = d3d12_submit(dx12.list);
    dx12.frames[dx12.frameIndex].fenceValue = value;

@@ -61,13 +61,39 @@ typedef struct dx11_draw_state
    unsigned char         haveBound;
 } dx11_draw_state_t;
 
+static dx11_draw_state_t dx11_draw_state;
+
 /* no buffer number: 0 is the frame ring, so "nothing bound" needs its own */
 #define DX11_NO_BUFFER 0xffffffffu
 
 /* where the cross-compiled shaders read the input attachment (binding 8) */
 #define DX11_INPUT_REGISTER 8
 
-static dx11_draw_state_t dx11_draw_state;
+
+/*
+================
+d3d11_draw_image_targeted
+
+An image has just been bound as a render target.  Direct3D unbinds it from
+any unit it was being sampled on, without a word; the record of what is on
+each unit has to forget it too, or the next draw that samples it there is
+told it is already bound and reads nothing.
+================
+*/
+void d3d11_draw_image_targeted(unsigned image)
+{
+   unsigned i;
+
+   if (!image)
+      return;
+   for (i = 0; i < DX11_MAX_IMAGES; i++)
+   {
+      if (dx11_draw_state.boundImage[i] == image)
+         dx11_draw_state.boundImage[i] = 0xffffffffu;
+   }
+   if (dx11_draw_state.boundInput == image)
+      dx11_draw_state.boundInput = 0xffffffffu;
+}
 
 /*
 ================

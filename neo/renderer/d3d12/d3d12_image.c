@@ -491,6 +491,46 @@ unsigned d3d12_image_create_target(unsigned width, unsigned height, enum vkb_for
 
 /*
 ================
+d3d12_image_wrap
+
+A resource another module owns, entered in the table so a draw can sample
+it by number: the frame image, which the bloom's bright pass reads when the
+scene was drawn straight into it.  The entry holds its own reference and
+its own view, and it is where the resource's state is kept from then on, so
+that a draw sampling it and a pass drawing into it read and write the one
+record.
+================
+*/
+unsigned d3d12_image_wrap(ID3D12Resource *resource, unsigned width, unsigned height,
+      enum vkb_format format, D3D12_RESOURCE_STATES state)
+{
+   dx12_image_t *im;
+   unsigned id;
+
+   if (!resource || (unsigned)format >= VKB_FORMAT_COUNT)
+      return 0;
+   id = dx12_image_slot();
+   if (!id)
+      return 0;
+
+   im = &dx12_images[id];
+   memset(im, 0, sizeof(*im));
+   ID3D12Resource_AddRef(resource);
+   im->resource = resource;
+   im->state    = state;
+   im->width    = width;
+   im->height   = height;
+   im->levels   = 1;
+   im->format   = (unsigned char)format;
+   im->target   = 1;
+   im->used     = 1;
+   im->sampler  = (unsigned char)dx12_sampler_get(VKB_FILTER_LINEAR_NOMIP, VKB_WRAP_CLAMP, 0, 0);
+   dx12_image_make_srv(id);
+   return id;
+}
+
+/*
+================
 d3d12_image_destroy
 d3d12_image_filter
 ================
