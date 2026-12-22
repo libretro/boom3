@@ -18,7 +18,10 @@
  * with ppm=<prefix> writes those frames as <prefix>_<n>.ppm; allocs=<n>
  * fails the run when the core reports more than n renderer allocations
  * over its in-game frames, reads=<n> when the main thread read more than
- * n bytes from files over them.  Alpha is the frontend's to ignore and is
+ * n bytes from files over them; sync=<frame>,<n> does at that frame what a
+ * driver restarted under a kept context does: n sync indices from there
+ * on, and the render interface at a new address, the old one wiped, with
+ * no context_reset.  Alpha is the frontend's to ignore and is
  * left out of the hash.
  *
  * Nothing compiles on the draw path: the core reports at unload how many
@@ -53,6 +56,9 @@ static struct retro_hw_render_callback hw;
 static int have_hw;
 static const struct retro_hw_render_context_negotiation_interface_vulkan *negotiate;
 static struct retro_hw_render_interface_vulkan iface;
+/* where the core is given it: moved, and the old one wiped, at sync= */
+static struct retro_hw_render_interface_vulkan iface_at[2];
+static unsigned iface_now;
 
 static VkInstance instance;
 static VkPhysicalDevice gpu;
@@ -75,6 +81,8 @@ static VkSemaphore frame_wait[8];
 static uint32_t frame_num_wait;
 static VkSemaphore frame_signal;
 static uint32_t sync_index;
+static unsigned sync_count = SYNC_COUNT;
+static int sync_grow_from = -1, sync_grow_to;   /* sync=<frame>,<count> */
 
 static unsigned fb_w = 640, fb_h = 480;
 static unsigned frame_w, frame_h;
@@ -150,7 +158,7 @@ static void iface_set_image(void *handle, const struct retro_vulkan_image *image
 }
 
 static uint32_t iface_get_sync_index(void *handle) { (void)handle; return sync_index; }
-static uint32_t iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << SYNC_COUNT) - 1; }
+static uint32_t iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << sync_count) - 1; }
 static void iface_set_command_buffers(void *handle, uint32_t num_cmd, const VkCommandBuffer *cmds)
 { (void)handle; (void)num_cmd; (void)cmds; }
 /* every frame is read back synchronously, so the index's work is done */
@@ -311,6 +319,7 @@ static int make_device(void)
    iface.lock_queue            = iface_lock_queue;
    iface.unlock_queue          = iface_unlock_queue;
    iface.set_signal_semaphore  = iface_set_signal_semaphore;
+   iface_at[0]                 = iface;
 
    {
       VkCommandPoolCreateInfo pci;
@@ -594,7 +603,15 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
             p++;
       }
    }
-   sync_index = (sync_index + 1) % SYNC_COUNT;
+   if (sync_grow_from >= 0 && frame_index >= sync_grow_from
+         && sync_grow_to > 0 && sync_grow_to <= 8 && !iface_now)
+   {
+      sync_count  = (unsigned)sync_grow_to;
+      iface_at[1] = iface;
+      iface_now   = 1;
+      memset(&iface_at[0], 0, sizeof(iface_at[0]));
+   }
+   sync_index = (sync_index + 1) % sync_count;
 }
 
 static size_t audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
@@ -762,7 +779,7 @@ static bool env_cb(unsigned cmd_id, void *data)
    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
       if (!device)
          return false;
-      *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&iface;
+      *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&iface_at[iface_now];
       return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
@@ -817,6 +834,8 @@ int main(int argc, char **argv)
          print_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "look"))
          sscanf(eq + 1, "%d,%d,%d", &look_from, &look_to, &look_val);
+      else if (!strcmp(argv[i], "sync"))
+         sscanf(eq + 1, "%d,%d", &sync_grow_from, &sync_grow_to);
       else if (!strcmp(argv[i], "times"))
          frame_times = atoi(eq + 1);
       else if (!strcmp(argv[i], "device"))

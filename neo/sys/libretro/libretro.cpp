@@ -4479,7 +4479,17 @@ static bool initialize_opengl(void)
       hw_render.version_minor   = 1;
       hw_render.context_reset   = context_reset;
       hw_render.context_destroy = context_destroy;
-      hw_render.cache_context   = false;
+      /* The frontend keeps the device across a restart of its video
+       * driver - a fullscreen toggle, a video setting - and says nothing
+       * to the core, which goes on with everything it has on it.  Without
+       * this every image of the map is read, decoded and uploaded again,
+       * on this thread, each time.  Where the device cannot be kept the
+       * frontend destroys and resets the context as before.
+       *
+       * Vulkan alone: a frontend that does not honour the flag may still
+       * leave context_destroy out because of it, and the other drivers
+       * do not all honour it. */
+      hw_render.cache_context   = true;
       environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)neg);
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       {
@@ -4965,6 +4975,19 @@ void retro_run(void)
       video_cb( NULL, vr_eye_w * 2, vr_eye_h, 0 );
       audio_upload_silence();
       return;
+   }
+#endif
+
+#ifdef BOOM3_VULKAN_RENDERER
+   if (LR_VULKAN())
+   {
+      /* The context is kept over a restart of the frontend's video driver
+       * (cache_context), and a frontend whose render interface lived in
+       * that driver has freed the one the backend holds. */
+      const struct retro_hw_render_interface *iface = NULL;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) && iface
+            && iface->interface_type == RETRO_HW_RENDER_INTERFACE_VULKAN)
+         vulkan_interface_moved((const struct retro_hw_render_interface_vulkan *)iface);
    }
 #endif
 

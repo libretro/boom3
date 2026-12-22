@@ -37,6 +37,10 @@ const struct retro_hw_render_context_negotiation_interface_vulkan *vkb_negotiati
 int  vkb_init(const struct retro_hw_render_interface_vulkan *iface,
       unsigned width, unsigned height);
 void vkb_shutdown(void);
+/* the frontend's interface where it is now: a context that was kept over a
+ * restart of the video driver may have it at a new address.  Called with
+ * no frame open and nothing on the render thread. */
+void vulkan_interface_moved(const struct retro_hw_render_interface_vulkan *iface);
 int  vkb_ready(void);
 
 /* the device's limits, for the engine's glConfig */

@@ -586,6 +586,12 @@ void vkb_shutdown(void)
    memset(&vkb, 0, sizeof(vkb));
 }
 
+void vulkan_interface_moved(const struct retro_hw_render_interface_vulkan *iface)
+{
+   if (vkb.ready)
+      vkb.iface = iface;
+}
+
 int vkb_ready(void) { return vkb.ready; }
 int vkb_scene_in_frame(void) { return retro_atomic_load_relaxed_int(&vkb.frameOpen) && vkb.sceneTarget == &vkb.frameImage[vkb.syncIndex]; }
 unsigned vkb_max_texture_size(void) { return vkb.properties.limits.maxImageDimension2D; }
@@ -919,6 +925,16 @@ int vkb_begin_frame(enum vkb_target target, unsigned width, unsigned height,
 
    /* the frontend is done with this sync index's frame image */
    vkb.iface->wait_sync_index(vkb.iface->handle);
+
+   /* A swapchain the frontend made again - V-Sync switched, the window
+    * another one, the driver restarted under a context that was kept -
+    * may have more images than the one the frame images were made for,
+    * and the core is told nothing: the index's image is made when the
+    * index first comes up. */
+   if (!vkb.frameImage[vkb.syncIndex].color
+         && !vkb_target_create(&vkb.frameImage[vkb.syncIndex], vkb.frameWidth, vkb.frameHeight,
+            (enum vkb_format)vkb.frameFormat, 1))
+      return 0;
 
    if (target == VKB_TARGET_SCENE)
    {
