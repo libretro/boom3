@@ -4643,7 +4643,7 @@ bool retro_load_game(const struct retro_game_info *info)
 	libretro_renderer = renderer_option();
 	if (log_cb)
 	{
-		static const char *const names[] = { "ARB2", "ES2", "ES3", "ES3.1", "Vulkan", "Direct3D 11", "Direct3D 12", "deko3d" };
+		static const char *const names[] = { "ARB2", "ES2", "ES3", "ES3.1", "Vulkan", "Direct3D 11", "Direct3D 12", "deko3d", "Direct3D 9" };
 		log_cb(RETRO_LOG_INFO, "[boom3] renderer: %s\n",
 				(unsigned)libretro_renderer < sizeof(names) / sizeof(names[0]) ? names[libretro_renderer] : "?");
 	}
