@@ -20,6 +20,12 @@
  * over its in-game frames, reads=<n> when the main thread read more than
  * n bytes from files over them.  Alpha is the frontend's to ignore and is
  * left out of the hash.
+ * restart=<n>,<k> does before frame n what RetroArch's driver does when it
+ * is restarted under a core that asked for its context to be kept:
+ * context_reset with no context_destroy, the interface at another address
+ * and the old one wiped, a queue of its
+ * own on the same device, and k sync indices
+ * from there on.
  *
  * The interface's rules are checked as the core runs: a frame handed over
  * before every video_refresh that says there is one, the same texture for
@@ -62,6 +68,9 @@ static struct retro_hw_render_callback hw;
 static int have_hw;
 static unsigned iface_max = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
 static struct retro_hw_render_interface_d3d12 iface;
+/* where the core is given it: see restart= */
+static struct retro_hw_render_interface_d3d12 iface_moved;
+static int iface_is_moved;
 
 static ID3D12Device *device;
 static ID3D12CommandQueue *queue;
@@ -90,6 +99,8 @@ static UINT64 frame_value;
 static int frame_set;                         /* since the last video_refresh */
 static ID3D12Resource *sync_texture[SYNC_COUNT];
 static unsigned sync_index;
+static unsigned sync_count = SYNC_COUNT;
+static int restart_at = -1, restart_count = SYNC_COUNT, restart_new;
 
 static unsigned fb_w = 640, fb_h = 480;
 static unsigned frame_w, frame_h;
@@ -181,7 +192,7 @@ static void iface_set_texture_fenced(void *handle, ID3D12Resource *texture,
 }
 
 static unsigned iface_get_sync_index(void *handle) { (void)handle; return sync_index; }
-static unsigned iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << SYNC_COUNT) - 1; }
+static unsigned iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << sync_count) - 1; }
 /* the host reads every frame back before video_refresh returns, so it is
  * never still using a texture when the core asks */
 static void iface_wait_sync_index(void *handle) { (void)handle; }
@@ -335,7 +346,7 @@ static int read_frame(unsigned w, unsigned h)
    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
    barrier.Transition.pResource   = frame_texture;
    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-   barrier.Transition.StateBefore = iface.required_state;
+   barrier.Transition.StateBefore = (iface_is_moved ? iface_moved : iface).required_state;
    barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_COPY_SOURCE;
    ID3D12GraphicsCommandList_ResourceBarrier(list, 1, &barrier);
    memset(&src_loc, 0, sizeof(src_loc));
@@ -347,7 +358,7 @@ static int read_frame(unsigned w, unsigned h)
    dst_loc.PlacedFootprint = foot;
    ID3D12GraphicsCommandList_CopyTextureRegion(list, &dst_loc, 0, 0, 0, &src_loc, NULL);
    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
-   barrier.Transition.StateAfter  = iface.required_state;
+   barrier.Transition.StateAfter  = (iface_is_moved ? iface_moved : iface).required_state;
    ID3D12GraphicsCommandList_ResourceBarrier(list, 1, &barrier);
    ID3D12GraphicsCommandList_Close(list);
    lists[0] = (ID3D12CommandList *)list;
@@ -469,7 +480,7 @@ static void RETRO_CALLCONV video_refresh(const void *data, unsigned w, unsigned 
             p++;
       }
    }
-   sync_index = (sync_index + 1) % SYNC_COUNT;
+   sync_index = (sync_index + 1) % sync_count;
 }
 
 static size_t RETRO_CALLCONV audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
@@ -590,7 +601,7 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
       if (!device)
          return false;
-      *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&iface;
+      *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)(iface_is_moved ? &iface_moved : &iface);
       return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
@@ -600,6 +611,40 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
       return true;
    }
    return false;
+}
+
+/* restart=: see the top of the file */
+static void driver_restart(void)
+{
+   D3D12_COMMAND_QUEUE_DESC qd;
+   ID3D12Device *again = NULL;
+   unsigned i;
+
+   memset(&qd, 0, sizeof(qd));
+   qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+   ID3D12CommandQueue_Signal(queue, host_fence, ++host_fence_value);
+   wait_for(host_fence, host_fence_value, "the old queue at a restart");
+   ID3D12CommandQueue_Release(queue);
+   ID3D12Device_Release(device);
+   if (   FAILED(D3D12CreateDevice(NULL, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void **)&again))
+       || FAILED(ID3D12Device_CreateCommandQueue(again, &qd, &IID_ID3D12CommandQueue, (void **)&queue)))
+   {
+      contract("no device or queue at a restart");
+      return;
+   }
+   fprintf(stderr, "d3d12_host: driver restarted, %s device\n", again == device ? "the same" : "ANOTHER");
+   device             = again;
+   iface_moved        = iface;
+   iface_moved.handle = &iface_moved;
+   iface_moved.device = device;
+   iface_moved.queue  = queue;
+   iface_is_moved     = 1;
+   memset(&iface, 0, sizeof(iface));
+   sync_count = (unsigned)restart_count <= SYNC_COUNT && restart_count > 0 ? (unsigned)restart_count : SYNC_COUNT;
+   sync_index = 0;
+   for (i = 0; i < SYNC_COUNT; i++)
+      sync_texture[i] = NULL;
+   hw.context_reset();
 }
 
 int main(int argc, char **argv)
@@ -639,6 +684,8 @@ int main(int argc, char **argv)
                &pad_holds[pad_hold_count].to, &pad_holds[pad_hold_count].id) == 3)
             pad_hold_count++;
       }
+      else if (!strcmp(argv[i], "restart"))
+         sscanf(eq + 1, "%d,%d,%d", &restart_at, &restart_count, &restart_new);
       else if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
       else if (!strcmp(argv[i], "shots"))
@@ -716,6 +763,8 @@ int main(int argc, char **argv)
 
    for (frame_index = 0; frame_index < frames; frame_index++)
    {
+      if (frame_index == restart_at)
+         driver_restart();
       r_run();
    }
 

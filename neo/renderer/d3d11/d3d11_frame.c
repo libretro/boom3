@@ -665,6 +665,30 @@ int d3d11_frames_init(void)
 
 /*
 ================
+d3d11_frames_restarted
+
+The frontend's video driver is another one on the same device: nothing the
+core bound is bound any more, and the sync indices may be others - with
+threaded video switched there are more, or fewer.
+================
+*/
+int d3d11_frames_restarted(void)
+{
+   unsigned mask = d3d11.iface->get_sync_index_mask
+         ? d3d11.iface->get_sync_index_mask(d3d11.iface->handle) : 0;
+
+   dx11_frames.stateLost = 1;
+   if (!mask)
+      return 0;
+   if (mask == dx11_frames.mask)
+      return 1;
+   dx11_frames.mask = mask;
+   return dx11_frame_images_make(dx11_frames.width, dx11_frames.height,
+         dx11_frames.format, (enum vkb_format)dx11_frames.engineFormat);
+}
+
+/*
+================
 d3d11_frames_shutdown
 
 The frontend may still be reading the texture it was last given, so it is

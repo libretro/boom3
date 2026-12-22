@@ -20,6 +20,12 @@
  * over its in-game frames, reads=<n> when the main thread read more than
  * n bytes from files over them.  Alpha is the frontend's to ignore and is
  * left out of the hash.
+ * restart=<n>,<k> does before frame n what RetroArch's driver does when it
+ * is restarted under a core that asked for its context to be kept:
+ * context_reset with no context_destroy, the interface at another address
+ * and the old one wiped, the context's
+ * state cleared, and k sync indices
+ * from there on; a third number that is not 0 makes it another device.
  *
  * The interface's rules on the context lock are checked as the core runs:
  * set_texture only with the lock held, wait_sync_index only without it,
@@ -60,6 +66,9 @@ static struct retro_hw_render_callback hw;
 static int have_hw;
 static unsigned iface_max = RETRO_HW_RENDER_INTERFACE_D3D11_VERSION;
 static struct retro_hw_render_interface_d3d11 iface;
+/* where the core is given it: see restart= */
+static struct retro_hw_render_interface_d3d11 iface_moved;
+static int iface_is_moved;
 
 static ID3D11Device *device;
 static ID3D11DeviceContext *context;
@@ -92,6 +101,8 @@ static void contract(const char *what)
 
 static ID3D11Texture2D *frame_texture;
 static unsigned sync_index;
+static unsigned sync_count = SYNC_COUNT;
+static int restart_at = -1, restart_count = SYNC_COUNT, restart_new;
 
 static unsigned fb_w = 640, fb_h = 480;
 static unsigned frame_w, frame_h;
@@ -193,7 +204,7 @@ static void iface_set_texture(void *handle, ID3D11Texture2D *texture)
 }
 
 static unsigned iface_get_sync_index(void *handle) { (void)handle; return sync_index; }
-static unsigned iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << SYNC_COUNT) - 1; }
+static unsigned iface_get_sync_index_mask(void *handle) { (void)handle; return (1u << sync_count) - 1; }
 static void iface_wait_sync_index(void *handle)
 {
    (void)handle;
@@ -426,7 +437,7 @@ static void RETRO_CALLCONV video_refresh(const void *data, unsigned w, unsigned 
             p++;
       }
    }
-   sync_index = (sync_index + 1) % SYNC_COUNT;
+   sync_index = (sync_index + 1) % sync_count;
 }
 
 static size_t RETRO_CALLCONV audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
@@ -547,7 +558,7 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
       if (!device)
          return false;
-      *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&iface;
+      *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)(iface_is_moved ? &iface_moved : &iface);
       return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
@@ -557,6 +568,29 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
       return true;
    }
    return false;
+}
+
+/* restart=: see the top of the file */
+static void driver_restart(void)
+{
+   if (restart_new)
+   {
+      ID3D11DeviceContext_Release(context);
+      ID3D11Device_Release(device);
+      if (staging)
+         ID3D11Texture2D_Release(staging);
+      staging = NULL;
+      make_device();
+   }
+   ID3D11DeviceContext_ClearState(context);
+   ID3D11DeviceContext_Flush(context);
+   iface_moved        = iface;
+   iface_moved.handle = &iface_moved;
+   iface_is_moved     = 1;
+   memset(&iface, 0, sizeof(iface));
+   sync_count = (unsigned)restart_count <= SYNC_COUNT && restart_count > 0 ? (unsigned)restart_count : SYNC_COUNT;
+   sync_index = 0;
+   hw.context_reset();
 }
 
 int main(int argc, char **argv)
@@ -596,6 +630,8 @@ int main(int argc, char **argv)
                &pad_holds[pad_hold_count].to, &pad_holds[pad_hold_count].id) == 3)
             pad_hold_count++;
       }
+      else if (!strcmp(argv[i], "restart"))
+         sscanf(eq + 1, "%d,%d,%d", &restart_at, &restart_count, &restart_new);
       else if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
       else if (!strcmp(argv[i], "shots"))
@@ -673,6 +709,8 @@ int main(int argc, char **argv)
 
    for (frame_index = 0; frame_index < frames; frame_index++)
    {
+      if (frame_index == restart_at)
+         driver_restart();
       r_run();
       /* by either of the core's threads: the frame is over */
       if (context_depth > 0)

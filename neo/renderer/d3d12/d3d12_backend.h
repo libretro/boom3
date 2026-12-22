@@ -35,6 +35,13 @@ struct retro_hw_render_interface_d3d12;
 int d3d12_start(const struct retro_hw_render_interface_d3d12 *iface,
       unsigned width, unsigned height);
 
+/* The frontend's video driver was restarted and has its interface at iface
+ * now, with a queue of its own.  1 when the device under it is the one the
+ * backend is on and still works: the backend goes on with everything it
+ * has, on the new queue.  0 when it is not, and the backend has to be shut
+ * down and started. */
+int d3d12_restarted(const struct retro_hw_render_interface_d3d12 *iface);
+
 /* draws that asked for the depth bounds test and were drawn without it */
 unsigned d3d12_depth_bounds_dropped(void);
 /* copies of the frame image made for the in-place pass, which Vulkan reads

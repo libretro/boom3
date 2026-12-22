@@ -278,6 +278,24 @@ here; everything the backend made is.  Safe to call on a half-built
 backend, which is how d3d11_init gives up.
 ================
 */
+int d3d11_restarted(const struct retro_hw_render_interface_d3d11 *iface)
+{
+   if (     !d3d11.ready
+         || !iface
+         || iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D11
+         || iface->interface_version < RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2)
+      return 0;
+
+   d3d11.iface = iface;
+   /* what the backend made keeps its device alive, so no other device can
+    * be at that address */
+   if (     iface->device  != d3d11.device
+         || iface->context != d3d11.context
+         || FAILED(ID3D11Device_GetDeviceRemovedReason(d3d11.device)))
+      return 0;
+   return d3d11_frames_restarted();
+}
+
 void d3d11_shutdown(void)
 {
    d3d11.ready = 0;

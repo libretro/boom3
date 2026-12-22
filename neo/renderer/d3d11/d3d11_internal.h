@@ -91,6 +91,7 @@ void d3d11_buffers_shutdown(void);
 int  d3d11_states_init(void);
 void d3d11_states_shutdown(void);
 int  d3d11_frames_init(void);
+int  d3d11_frames_restarted(void);
 void d3d11_frames_shutdown(void);
 int  d3d11_draws_init(void);
 void d3d11_draws_shutdown(void);

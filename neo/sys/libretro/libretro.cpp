@@ -3266,11 +3266,47 @@ static const char *lr_native_name( void )
 }
 #endif
 
+#ifdef BOOM3_NATIVE_RENDERERS
+/* A context_reset that no context_destroy went before.  Direct3D 11 and 12
+ * ask for their context to be kept (cache_context), and RetroArch then
+ * restarts its driver - a fullscreen toggle, a video setting - without the
+ * destroy.  Where the device is still the backend's, everything on it is
+ * good and there is nothing to do; where it is not, the destroy that was
+ * left out is made up for, and the reset goes on as any other. */
+static void context_destroy(void);
+
+static bool lr_native_context_kept( void )
+{
+   const struct retro_hw_render_interface *iface = NULL;
+
+   if (!vkb_ready())
+      return false;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) && iface)
+   {
+#ifdef BOOM3_D3D11_RENDERER
+      if (LR_D3D11() && d3d11_restarted((const struct retro_hw_render_interface_d3d11 *)iface))
+         return true;
+#endif
+#ifdef BOOM3_D3D12_RENDERER
+      if (LR_D3D12() && d3d12_restarted((const struct retro_hw_render_interface_d3d12 *)iface))
+         return true;
+#endif
+   }
+#if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER)
+   if (LR_D3D11() || LR_D3D12())
+      context_destroy();
+#endif
+   return false;
+}
+#endif
+
 static void context_reset(void)
 {
 #ifdef BOOM3_NATIVE_RENDERERS
    if (LR_NATIVE())
    {
+      if (lr_native_context_kept())
+         return;
       /* the previous device's tables and bloom bands went with it */
       hdr_aces2_lut = hdr_aces2_gui_tex = hdr_filmic_lut = hdr_filmic_desat = 0;
       hdr_aces2_gui_ready = false;
@@ -4406,7 +4442,7 @@ static bool initialize_opengl(void)
       hw_render.version_minor   = 0;
       hw_render.context_reset   = context_reset;
       hw_render.context_destroy = context_destroy;
-      hw_render.cache_context   = false;
+      hw_render.cache_context   = true;   /* see lr_native_context_kept */
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       {
          log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 11 context from the frontend.\n");
@@ -4460,7 +4496,7 @@ static bool initialize_opengl(void)
       hw_render.version_minor   = 0;
       hw_render.context_reset   = context_reset;
       hw_render.context_destroy = context_destroy;
-      hw_render.cache_context   = false;
+      hw_render.cache_context   = true;   /* see lr_native_context_kept */
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       {
          log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 12 context from the frontend.\n");
@@ -4486,9 +4522,9 @@ static bool initialize_opengl(void)
        * on this thread, each time.  Where the device cannot be kept the
        * frontend destroys and resets the context as before.
        *
-       * Vulkan alone: a frontend that does not honour the flag may still
-       * leave context_destroy out because of it, and the other drivers
-       * do not all honour it. */
+       * A frontend that does not honour the flag may still leave
+       * context_destroy out because of it: lr_native_context_kept is for
+       * the Direct3D 11 and 12 drivers, where that happens. */
       hw_render.cache_context   = true;
       environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)neg);
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))

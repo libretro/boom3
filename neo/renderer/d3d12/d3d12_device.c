@@ -396,6 +396,7 @@ int d3d12_start(const struct retro_hw_render_interface_d3d12 *iface,
    dx12.iface          = iface;
    dx12.device         = iface->device;
    dx12.queue          = iface->queue;
+   dx12.frontState    = iface->required_state;
    dx12.maxTextureSize = 16384;   /* D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION */
    dx12.hasBC7         = 1;       /* every D3D12 device is feature level 11.0 or above */
    dx12.frameWidth     = width;
@@ -418,6 +419,40 @@ int d3d12_start(const struct retro_hw_render_interface_d3d12 *iface,
 
    dx12.ready = 1;
    return 1;
+}
+
+/*
+================
+d3d12_restarted
+
+A process has one D3D12 device per adapter for as long as anything holds
+it, and what the backend made does: a driver that makes its device again
+gets the same one.  The queue is another.  The last value is waited for,
+as the two queues are not in order with each other; the old driver waited
+for its queue before it let go of it, so there is nothing left to wait for.
+================
+*/
+int d3d12_restarted(const struct retro_hw_render_interface_d3d12 *iface)
+{
+   D3D12_RESOURCE_STATES state;
+
+   if (     !dx12.ready
+         || !iface
+         || iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D12
+         || iface->interface_version < RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2)
+      return 0;
+
+   state      = dx12.frontState;
+   dx12.iface = iface;
+   if (     iface->device != dx12.device
+         || !iface->queue
+         || FAILED(ID3D12Device_GetDeviceRemovedReason(dx12.device)))
+      return 0;
+   if (dx12.fenceNext > 1)
+      d3d12_fence_wait(dx12.fenceNext - 1);
+   dx12.queue       = iface->queue;
+   dx12.frontState = iface->required_state;
+   return d3d12_frames_restarted(state != iface->required_state);
 }
 
 /*

@@ -94,6 +94,7 @@ typedef struct dx12_state
    ID3D12Device              *device;
    ID3D12CommandQueue        *queue;
    const struct retro_hw_render_interface_d3d12 *iface;
+   D3D12_RESOURCE_STATES      frontState;    /* the one the frontend reads the frame images in */
 
    ID3D12GraphicsCommandList *list;      /* the frame's */
    /* the depth bounds test: the list and the device as their later
@@ -150,6 +151,7 @@ void d3d12_states_shutdown(void);
 int  d3d12_targets_init(void);
 void d3d12_targets_shutdown(void);
 int  d3d12_frames_init(void);
+int  d3d12_frames_restarted(int stateChanged);
 void d3d12_frames_shutdown(void);
 int  d3d12_draws_init(void);
 void d3d12_draws_shutdown(void);

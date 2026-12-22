@@ -61,6 +61,13 @@ struct retro_hw_render_interface_d3d11;
 int d3d11_start(const struct retro_hw_render_interface_d3d11 *iface,
       unsigned width, unsigned height);
 
+/* The frontend's video driver was restarted and has its interface at iface
+ * now.  1 when the device under it is the one the backend is on and still
+ * works: the backend goes on with everything it has.  0 when it is not,
+ * and the backend has to be shut down and started; the interface is taken
+ * either way, so that the shutdown has a lock to take. */
+int d3d11_restarted(const struct retro_hw_render_interface_d3d11 *iface);
+
 /* Reported at unload, and meant to read 0 where the engine side asked
  * first (d3d11_shadows_available, d3d11_depth_read_ready):
  *

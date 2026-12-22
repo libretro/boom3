@@ -465,6 +465,21 @@ int d3d12_frames_init(void)
    return dx12_frames.depth != 0;
 }
 
+/* the frontend's video driver is another one on the same device: its sync
+ * indices may be others, and the state it reads the images in */
+int d3d12_frames_restarted(int stateChanged)
+{
+   unsigned mask = dx12.iface->get_sync_index_mask(dx12.iface->handle);
+
+   if (!mask)
+      return 0;
+   if (mask == dx12_frames.mask && !stateChanged)
+      return 1;
+   dx12_frames.mask = mask;
+   return dx12_frame_images_make(dx12_frames.width, dx12_frames.height,
+         (enum vkb_format)dx12_frames.engineFormat);
+}
+
 void d3d12_frames_shutdown(void)
 {
    /* the frontend is told the texture is going before it goes */
