@@ -89,6 +89,7 @@ extern "C" {
 #endif
 #ifdef BOOM3_DEKO3D_RENDERER
 #include "../libretro-common/include/libretro_deko3d.h"
+#include "renderer/deko3d/deko3d_backend.h"
 #endif
 static bool lr_vulkan( void );
 static bool lr_d3d11( void );
@@ -3161,6 +3162,28 @@ static bool lr_native_backend_up( void )
       return true;
    }
 #endif
+#ifdef BOOM3_DEKO3D_RENDERER
+   if (LR_DEKO3D())
+   {
+      const struct retro_hw_render_interface_deko3d *iface = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) || !iface
+            || iface->interface_type != RETRO_HW_RENDER_INTERFACE_DEKO3D)
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the frontend has no deko3d render interface.\n");
+         return false;
+      }
+#ifdef BOOM3_NATIVE_DISPATCH
+      native_dispatch_select(NATIVE_DISPATCH_DEKO3D);
+#endif
+      /* deko3d_start checks the interface version */
+      if (!deko3d_start(iface, scr_width, scr_height))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the deko3d backend did not come up.\n");
+         return false;
+      }
+      return true;
+   }
+#endif
    return false;
 }
 
@@ -4298,6 +4321,26 @@ static bool initialize_opengl(void)
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       {
          log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 11 context from the frontend.\n");
+         return false;
+      }
+      libretro_shared_context = false;
+      return true;
+   }
+#endif
+#ifdef BOOM3_DEKO3D_RENDERER
+   if (LR_DEKO3D())
+   {
+      /* the frontend lends its device; the queue and everything on it are
+       * the core's own */
+      hw_render.context_type    = RETRO_HW_CONTEXT_DEKO3D;
+      hw_render.version_major   = 1;
+      hw_render.version_minor   = 0;
+      hw_render.context_reset   = context_reset;
+      hw_render.context_destroy = context_destroy;
+      hw_render.cache_context   = false;
+      if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: no deko3d context from the frontend.\n");
          return false;
       }
       libretro_shared_context = false;
@@ -10327,6 +10370,14 @@ static bool vk_presented;   /* the render thread handed a frame image to the fro
  * turn with it */
 static void vk_present( void ) {
 	RB_VK_Sync();
+#ifdef BOOM3_DEKO3D_RENDERER
+	/* The deko3d interface is called from this thread and no other, and
+	 * the frame may have been recorded on the render thread: its image
+	 * and fence go to the frontend here, the render thread joined. */
+	if ( LR_DEKO3D() && vk_presented ) {
+		deko3d_present();
+	}
+#endif
 	video_cb( vk_presented ? RETRO_HW_FRAME_BUFFER_VALID : NULL, scr_width, scr_height, 0 );
 	if ( vk_presented ) {
 		vkb_presented();

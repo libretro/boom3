@@ -5,15 +5,17 @@
  * libretro.cpp) describes a frame through the vkb_ functions of
  * vk/vk_backend.h, and there is nothing Vulkan in that description: images,
  * buffers, a program and the state bits of a draw.  On a build that has
- * more than one renderer speaking it - Windows, where Vulkan and the
+ * a renderer speaking it besides Vulkan - Windows, where Vulkan and the
  * Direct3D ones are all compiled in and the core option picks one at
- * load - this file owns the vkb_ names and forwards each to the backend
- * that is up.  The backends' own definitions are renamed out of the way by
- * the preprocessor (vk/vk_impl_names.h), so neither the engine side nor a
- * backend has a line that differs between the two kinds of build.
+ * load, or the Switch, where deko3d is the only one - this file owns the
+ * vkb_ names and forwards each to the backend that is up.  The Vulkan
+ * backend's own definitions are renamed out of the way by the preprocessor
+ * (vk/vk_impl_names.h), so neither the engine side nor a backend has a
+ * line that differs between the two kinds of build.
  *
- * On a build with one native renderer this file is not compiled at all and
- * the engine side calls the backend directly.
+ * On a build whose only native renderer is Vulkan this file is not compiled
+ * at all and the engine side calls the backend directly: Vulkan's are the
+ * only definitions that carry the vkb_ names themselves.
  *
  * The cost here is one load of a pointer that never changes after the
  * renderer is chosen, on a call that already crossed a translation unit:
@@ -93,6 +95,21 @@ static const struct native_backend native_d3d12 =
 };
 #endif
 
+/* --- the deko3d backend ------------------------------------------------- */
+
+#ifdef HAVE_DEKO3D_RENDERER
+#include "deko3d/deko3d_backend.h"
+
+static const struct native_backend native_deko3d =
+{
+#define NATIVE_FN(ret, name, params, args)  deko3d_##name,
+#define NATIVE_VOID(name, params, args)     deko3d_##name,
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+#endif
+
 /* The backend that is up.  Chosen once, before the context is asked for,
  * and not changed while a context lives.  It starts on Vulkan because the
  * Vulkan negotiation interface is asked for before any context exists. */
@@ -102,6 +119,8 @@ static const struct native_backend *native_up = &native_vulkan;
 static const struct native_backend *native_up = &native_d3d11;
 #elif defined(HAVE_D3D12_RENDERER)
 static const struct native_backend *native_up = &native_d3d12;
+#elif defined(HAVE_DEKO3D_RENDERER)
+static const struct native_backend *native_up = &native_deko3d;
 #else
 static const struct native_backend *native_up = NULL;
 #endif
@@ -123,6 +142,11 @@ int native_dispatch_select(enum native_dispatch_backend backend)
 #ifdef HAVE_D3D12_RENDERER
       case NATIVE_DISPATCH_D3D12:
          native_up = &native_d3d12;
+         return 1;
+#endif
+#ifdef HAVE_DEKO3D_RENDERER
+      case NATIVE_DISPATCH_DEKO3D:
+         native_up = &native_deko3d;
          return 1;
 #endif
       default:

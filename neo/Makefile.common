@@ -400,7 +400,7 @@ ifeq ($(HAVE_GLSL_RENDERERS),1)
 endif
 # The engine side the native renderers share: it names no API, and draws
 # through the vkb_ backend interface whichever backend stands behind it.
-ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER)))
+ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
 	SRC_RENDERER += $(CORE_DIR)/renderer/draw_vulkan.cpp
 	# the render thread they share: it names no API either
 	SRC_NATIVE_SHARED := $(CORE_DIR)/renderer/vk/vk_thread.c
@@ -438,6 +438,17 @@ ifeq ($(HAVE_D3D12_RENDERER),1)
 		$(CORE_DIR)/renderer/d3d12/d3d12_frame.c \
 		$(CORE_DIR)/renderer/d3d12/d3d12_target.c \
 		$(CORE_DIR)/renderer/d3d12/d3d12_draw.c
+endif
+ifeq ($(HAVE_DEKO3D_RENDERER),1)
+	# the deko3d renderer's device side, for the Switch
+	SRC_DEKO3D := \
+		$(CORE_DIR)/renderer/deko3d/deko3d_device.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_image.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_buffer.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_state.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_frame.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_target.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_draw.c
 endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)
 	# more than one native renderer: the dispatcher owns the vkb_ names
@@ -478,6 +489,7 @@ SOURCES_C	:=\
 	$(SRC_NATIVE_SHARED) \
 	$(SRC_D3D11) \
 	$(SRC_D3D12) \
+	$(SRC_DEKO3D) \
 	$(SRC_NATIVE_DISPATCH) \
 	$(LIBRETRO_COMM_DIR)/formats/data_transfer.c $(LIBRETRO_COMM_DIR)/streams/data_transfer_file.c \
 	$(LIBRETRO_COMM_DIR)/memmap/memmap.c \

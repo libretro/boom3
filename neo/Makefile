@@ -448,24 +448,16 @@ ifeq ($(HAVE_DEKO3D_RENDERER),1)
 endif
 
 # One engine side drives every native renderer through the vkb_ functions.
-# Where a build has more than one of them the dispatcher owns those names
-# and forwards to the renderer that is up (renderer/native_dispatch.c);
-# where it has one, the engine side calls it directly and none of this is
-# compiled.  It can be forced on with a single renderer, which is how the
-# dispatcher is gated against the Vulkan frame hashes on Linux.
+# The Vulkan backend defines those names itself, so a build whose only
+# native renderer is Vulkan calls it directly and none of this is compiled.
+# Every other backend defines its own names (d3d11_, d3d12_, deko3d_), so a
+# build with any of them has the dispatcher own the vkb_ names and forward
+# to the renderer that is up (renderer/native_dispatch.c) - whether or not
+# Vulkan is there beside it.  It can be forced on with Vulkan alone, which
+# is how the dispatcher is gated against the Vulkan frame hashes on Linux.
 BOOM3_NATIVE_DISPATCH ?= 0
-ifeq ($(HAVE_VULKAN_RENDERER),1)
-ifeq ($(HAVE_D3D11_RENDERER),1)
+ifneq (,$(filter 1,$(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
    BOOM3_NATIVE_DISPATCH := 1
-endif
-ifeq ($(HAVE_D3D12_RENDERER),1)
-   BOOM3_NATIVE_DISPATCH := 1
-endif
-endif
-ifeq ($(HAVE_D3D11_RENDERER),1)
-ifeq ($(HAVE_D3D12_RENDERER),1)
-   BOOM3_NATIVE_DISPATCH := 1
-endif
 endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)
    CFLAGS   += -DBOOM3_NATIVE_DISPATCH

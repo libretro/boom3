@@ -57,6 +57,9 @@ jobs:
       run: |
         sudo apt-get install -y gcc-mingw-w64-x86-64
         sh tools/d3d_build/check.sh
+    - name: deko3d backend names (and compile, where deko3d.h is)
+      run: |
+        sh tools/deko3d_build/check.sh
     - name: Native renderer ABI lists
       run: |
         python3 tools/native_abi/gen.py --check
