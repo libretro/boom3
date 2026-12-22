@@ -47,9 +47,19 @@ static vkb_mem_block_t blocks[VKB_MEM_MAX_BLOCKS];
 static vkb_mem_t renderFrees[256];
 static unsigned numRenderFrees;
 
+/* Which side of the backend the caller is on.  The render side is
+ * whoever is recording the frame: the render thread, or - with the render
+ * thread off, or stopped - the one thread there is, for as long as it has
+ * a frame open.  What that side queues is the frame's own: a texture
+ * loaded at the draw that needs it is uploaded ahead of that draw, not
+ * left for the next frame while this one samples it unwritten. */
 enum vkb_side vkb_side(void)
 {
-   return vkt_on_render_thread() ? VKB_SIDE_RENDER : VKB_SIDE_MAIN;
+   if (vkt_on_render_thread())
+      return VKB_SIDE_RENDER;
+   if (!vkt_busy() && retro_atomic_load_acquire_int(&vkb.frameOpen))
+      return VKB_SIDE_RENDER;
+   return VKB_SIDE_MAIN;
 }
 
 /* --- blocks ------------------------------------------------------------------ */
