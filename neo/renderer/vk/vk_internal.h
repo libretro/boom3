@@ -136,6 +136,8 @@ extern vkb_procs_t vk;
 
 #define VKB_FRAMES 3          /* frames in flight, the ring's segments */
 #define VKB_MAX_IMAGES 4096
+/* a sampler's anisotropy: none, 2, 4, 8, 16 */
+#define VKB_ANISOTROPY_STEPS 5
 #define VKB_MAX_STATIC_BUFFERS 64
 #define VKB_STATIC_BUFFER_BYTES (16u * 1024u * 1024u)
 /* a segment starts at a multiple of every vertex stride (base-vertex
@@ -358,7 +360,7 @@ typedef struct vkb_state
    unsigned sideColor, sideDepth;               /* their image ids */
    unsigned char sideSceneKind;
    unsigned postImage;
-   VkSampler samplers[VKB_FILTER_COUNT][4][2];   /* filter, wrap, anisotropy */
+   VkSampler samplers[VKB_FILTER_COUNT][4][VKB_ANISOTROPY_STEPS];   /* filter, wrap, anisotropy */
 
    /* the frame images handed to the frontend, one per sync index */
    vkb_target_t frameImage[8];

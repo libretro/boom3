@@ -72,7 +72,16 @@ VkSampler vkb_sampler(enum vkb_filter filter, enum vkb_wrap wrap, int anisotropy
 {
    VkSampler *slot;
    VkSamplerCreateInfo sci;
-   int f = (int)filter, w = (int)wrap, a = anisotropy && vkb.features.samplerAnisotropy ? 1 : 0;
+   int f = (int)filter, w = (int)wrap, a = 0;
+   float level = 1.0f;
+   /* the level asked for, to the power of two below it and the device's most */
+   if (anisotropy > 1 && vkb.features.samplerAnisotropy)
+   {
+      while (a < VKB_ANISOTROPY_STEPS - 1 && (2 << a) <= anisotropy
+            && (float)(2 << a) <= vkb.properties.limits.maxSamplerAnisotropy)
+         a++;
+      level = (float)(1 << a);
+   }
    if (!mips && (filter == VKB_FILTER_LINEAR || filter == VKB_FILTER_LINEAR_MIP_NEAREST))
       f = VKB_FILTER_LINEAR_NOMIP;
    slot = &vkb.samplers[f][w][a];
@@ -89,8 +98,7 @@ VkSampler vkb_sampler(enum vkb_filter filter, enum vkb_wrap wrap, int anisotropy
    sci.addressModeV = sci.addressModeU;
    sci.addressModeW = sci.addressModeU;
    sci.anisotropyEnable = a ? VK_TRUE : VK_FALSE;
-   sci.maxAnisotropy    = a ? (vkb.properties.limits.maxSamplerAnisotropy < 8.0f
-         ? vkb.properties.limits.maxSamplerAnisotropy : 8.0f) : 1.0f;
+   sci.maxAnisotropy    = level;
    sci.maxLod       = f == VKB_FILTER_LINEAR_NOMIP ? 0.0f : VK_LOD_CLAMP_NONE;
    sci.borderColor  = w == VKB_WRAP_CLAMP_TO_ZERO_ALPHA
       ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
@@ -138,7 +146,7 @@ void vkb_images_shutdown(void)
          vkb_image_release(&vkb.images[i]);
    for (f = 0; f < VKB_FILTER_COUNT; f++)
       for (w = 0; w < 4; w++)
-         for (a = 0; a < 2; a++)
+         for (a = 0; a < VKB_ANISOTROPY_STEPS; a++)
             if (vkb.samplers[f][w][a])
             {
                vk.vkDestroySampler(vkb.device, vkb.samplers[f][w][a], NULL);

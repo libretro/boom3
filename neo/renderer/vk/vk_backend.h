@@ -85,6 +85,7 @@ enum vkb_wrap
 };
 
 /* A texture: 2D or cube, with its mip chain.  An id of 0 is no image.
+ * anisotropy is the level asked for, 2 to 16; 0 or 1 is none.
  * Creation and destruction are free-threaded; uploads are queued and
  * take effect on the frame after they are queued, so a texture loaded
  * on a worker thread reaches the GPU without the frame waiting. */

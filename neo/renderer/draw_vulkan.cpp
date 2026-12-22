@@ -78,8 +78,13 @@ static enum vkb_wrap RB_VK_Wrap( textureRepeat_t repeat ) {
 	}
 }
 
+// the level image_anisotropy asks for, as the GL renderers give it to a
+// default-filtered image; 0 for none
 static int RB_VK_Anisotropy( const idImage *image ) {
-	return image->filter == TF_DEFAULT && globalImages->textureAnisotropy > 1.0f;
+	if ( image->filter != TF_DEFAULT || globalImages->textureAnisotropy <= 1.0f ) {
+		return 0;
+	}
+	return (int)globalImages->textureAnisotropy;
 }
 
 /* image_filter or image_anisotropy changed: every loaded image's sampler */
