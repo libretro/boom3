@@ -483,7 +483,10 @@ const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _tim
 					key = K_MOUSE1;
 					break;
 				case K_JOY_BTN_EAST: // B on xbox controller
-					key = K_MOUSE2;
+					// back: out of the menu, or of what is open in it.  The
+					// right mouse button, which this was, does nothing in
+					// the game's menus.
+					key = K_ESCAPE;
 					break;
 				// emulate cursor keys (sometimes used for scrolling or selecting in a list)
 				case K_JOY_DPAD_UP:

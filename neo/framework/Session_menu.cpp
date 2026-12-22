@@ -401,6 +401,28 @@ bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
 
 	if ( !idStr::Icmp( cmd, "saveGame" ) ) {
 		const char *saveGameName = guiActive->State().GetString("saveGameName");
+		// A save needs a name and a name needs a keyboard.  With none
+		// typed and none picked from the list, the save is given the first
+		// "Save <n>" that is free, so a pad can make a new one.
+		idStr freeName;
+		if ( !saveGameName || !saveGameName[0] ) {
+			for ( int n = 1; n < 1000; n++ ) {
+				freeName = va( "Save %d", n );
+				idStr freeFile = freeName;
+				sessLocal.ScrubSaveGameFileName( freeFile );
+				freeFile = "savegames/" + freeFile;
+				freeFile.SetFileExtension( ".save" );
+				idStr freeGame = cvarSystem->GetCVarString( "fs_game" );
+				idFile *taken = freeGame.Length() ? fileSystem->OpenFileRead( freeFile, true, freeGame )
+						: fileSystem->OpenFileRead( freeFile );
+				if ( taken == NULL ) {
+					break;
+				}
+				fileSystem->CloseFile( taken );
+			}
+			guiActive->SetStateString( "saveGameName", freeName );
+			saveGameName = guiActive->State().GetString( "saveGameName" );
+		}
 		if ( saveGameName && saveGameName[0] ) {
 
 			// First see if the file already exists unless they pass '1' to authorize the overwrite
