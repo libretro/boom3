@@ -3431,6 +3431,14 @@ static void context_destroy(void)
     if (!first_boot && glConfig.isInitialized) {
         renderModelManager->FreeModelVertexCaches();
         R_FreeDerivedData();
+        /* The surfaces that just freed are only queued to be, for the
+         * frame that might still be drawing them, and each still names
+         * its vertex cache blocks.  context_reset remakes the vertex
+         * cache, after which those names are of nothing: freed at the
+         * next frame, as the queue is, they were read as blocks and the
+         * core crashed on the first frame after a device was lost in
+         * game.  No frame is drawing now, so they go now. */
+        R_FreeDeferredTriSurfs( frameData );
     }
 #ifdef BOOM3_NATIVE_RENDERERS
     if (LR_NATIVE()) {
