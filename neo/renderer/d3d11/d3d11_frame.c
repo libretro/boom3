@@ -451,6 +451,15 @@ int d3d11_begin_frame(enum vkb_target target, unsigned width, unsigned height,
 
    d3d11_context_enter();
 
+   /* Nothing bound for the last frame is taken as bound for this one,
+    * whether or not the frontend used the context in between.  The
+    * geometry and the constant blocks are in this frame's buffers, which
+    * are other buffers than the last frame's under the same numbers; when
+    * two frames are drawn in one retro_run - a loading screen, or the
+    * first frame with the render thread off - the frontend has not had
+    * the context, and the draws would go on reading the last frame's. */
+   dx11_frames.stateLost = 1;
+
    dx11_frames.open = 1;
 
    /* The target module opens the pass, which also puts the viewport and the
