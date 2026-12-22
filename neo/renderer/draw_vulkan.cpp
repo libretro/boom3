@@ -610,7 +610,9 @@ static bool RB_VK_FrameIndexes( const srfTriangles_t *tri, vkb_draw_t *draw ) {
 	if ( vkFrameIndexes.tri != tri ) {
 		const bool shortIndexes = tri->numVerts <= 0xffff;
 		const size_t bytes = (size_t)tri->numIndexes * ( shortIndexes ? 2 : 4 );
-		void *p = vkb_ring_alloc_frame( bytes, 4, &vkFrameIndexes.buffer, &vkFrameIndexes.offset );
+		// the alignment is the index's size, which also says what the run
+		// is to a backend that keeps indexes apart by width (vk_backend.h)
+		void *p = vkb_ring_alloc_frame( bytes, shortIndexes ? 2 : 4, &vkFrameIndexes.buffer, &vkFrameIndexes.offset );
 		if ( !p ) {
 			return false;
 		}

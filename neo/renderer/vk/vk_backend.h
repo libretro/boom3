@@ -116,7 +116,10 @@ void vkb_image_filter(unsigned image, enum vkb_filter filter, enum vkb_wrap wrap
 
 /* Static vertex and index data lives in a few large device-local
  * buffers; a block is named by buffer and offset, uploaded once.  Free
- * returns it after the frames in flight are done with it. */
+ * returns it after the frames in flight are done with it.
+ * indexes is 0 for vertex data, 1 for 32-bit indexes and 2 for 16-bit
+ * ones: Direct3D 9's index buffers hold one width, so that backend keeps
+ * them apart, and the others read it as "indexes or not". */
 int  vkb_static_alloc(size_t bytes, int indexes, unsigned *buffer, unsigned *offset);
 void vkb_static_upload(unsigned buffer, unsigned offset, const void *data, size_t bytes);
 void vkb_static_free(unsigned buffer, unsigned offset, size_t bytes);
@@ -124,7 +127,11 @@ void vkb_static_free(unsigned buffer, unsigned offset, size_t bytes);
 /* The frame's ring: host-visible memory the GPU reads as written.  The
  * front end's allocations go to the segment of the frame it is building;
  * the buffer/offset name it for a draw.  NULL when the segment is full.
- * vkb_ring_alloc_frame is the backend's, during a frame's recording. */
+ * vkb_ring_alloc_frame is the backend's, during a frame's recording.
+ * A run of indexes is aligned to the index's size, 2 or 4 bytes, and a
+ * run of anything else to more: which is how Direct3D 9's backend, whose
+ * vertexes and indexes of each width are separate buffers, tells them
+ * apart. */
 void *vkb_ring_alloc(size_t bytes, size_t align, unsigned *buffer, unsigned *offset);
 void *vkb_ring_alloc_frame(size_t bytes, size_t align, unsigned *buffer, unsigned *offset);
 

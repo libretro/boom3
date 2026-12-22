@@ -1286,7 +1286,9 @@ bool idVertexCache::VulkanAlloc( vertCache_t *block, const void *data, int size,
 	} else {
 		bytes = ( ( size + VERTEX_ALIGN - 1 ) / VERTEX_ALIGN ) * VERTEX_ALIGN;
 	}
-	if ( !vkb_static_alloc( (size_t)bytes, indexBuffer, &buffer, &offset ) ) {
+	// 2 says the indexes are 16-bit ones, for a backend whose index buffers
+	// hold one width (vk_backend.h)
+	if ( !vkb_static_alloc( (size_t)bytes, indexBuffer ? ( shortIndexes ? 2 : 1 ) : 0, &buffer, &offset ) ) {
 		return false;
 	}
 	if ( shortIndexes ) {
