@@ -233,7 +233,7 @@ void d3d12_draw(const vkb_draw_t *draw)
       D3D12_GPU_VIRTUAL_ADDRESS vb = d3d12_buffer_va(draw->vertexBuffer, &vbBytes);
       D3D12_GPU_VIRTUAL_ADDRESS ib = d3d12_buffer_va(draw->indexBuffer, &ibBytes);
 
-      if (!vb || !ib || !draw->indexCount)
+      if (!vb || (!draw->shadowVolume && (!ib || !draw->indexCount)))
          return;
 
       /* the stride is the view's, so it is part of what is bound */
@@ -247,6 +247,13 @@ void d3d12_draw(const vkb_draw_t *draw)
          ID3D12GraphicsCommandList_IASetVertexBuffers(dx12.list, 0, 1, &view);
          dx12_draws.vertexBuffer = draw->vertexBuffer;
          dx12_draws.vertexStride = stride;
+      }
+      if (draw->shadowVolume)
+      {
+         /* a volume built this frame: its indexes and counts are the build's */
+         dx12_draws.indexBuffer = DX12_NOTHING;
+         d3d12_shadows_draw(draw);
+         return;
       }
       if (     draw->indexBuffer != dx12_draws.indexBuffer
             || draw->shortIndexes != dx12_draws.indexShort)

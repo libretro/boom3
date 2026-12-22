@@ -148,6 +148,8 @@ int  d3d12_frames_init(void);
 void d3d12_frames_shutdown(void);
 int  d3d12_draws_init(void);
 void d3d12_draws_shutdown(void);
+int  d3d12_shadows_init(void);
+void d3d12_shadows_shutdown(void);
 
 /* --- device ------------------------------------------------------------- */
 const dx12_format_t *d3d12_format(enum vkb_format format);
@@ -155,6 +157,8 @@ const dx12_format_t *d3d12_format(enum vkb_format format);
  * which the C declarations of two SDKs disagree about */
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_heap_cpu(ID3D12DescriptorHeap *heap, UINT index, UINT size);
 D3D12_GPU_DESCRIPTOR_HANDLE d3d12_heap_gpu(ID3D12DescriptorHeap *heap, UINT index, UINT size);
+/* a root signature from its description, or NULL */
+ID3D12RootSignature *d3d12_root_create(const D3D12_ROOT_SIGNATURE_DESC *desc);
 /* the queue has reached a fence value; and the wait for it, which only a
  * slot still in flight after DX12_FRAMES frames ever takes */
 int  d3d12_fence_reached(UINT64 value);
@@ -173,6 +177,9 @@ void d3d12_resource_state(ID3D12GraphicsCommandList *list, ID3D12Resource *resou
       D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to);
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_image_srv(unsigned id);
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_sampler_cpu(unsigned sampler);
+/* a resource the queue may still be reading: released once it is past
+ * every list recorded so far */
+void d3d12_resource_bury(ID3D12Resource *resource);
 /* the uploads recorded between frames go onto the queue; called as a
  * frame begins, ahead of its own commands */
 void d3d12_uploads_flush(void);
@@ -187,6 +194,15 @@ unsigned d3d12_image_wrap(ID3D12Resource *resource, unsigned width, unsigned hei
 /* a draw's buffer number as a GPU address; 0 is the frame's ring */
 D3D12_GPU_VIRTUAL_ADDRESS d3d12_buffer_va(unsigned buffer, unsigned *bytes);
 void *d3d12_block_alloc(size_t bytes, D3D12_GPU_VIRTUAL_ADDRESS *va);
+
+/* --- shadow volumes built on the GPU ------------------------------------ */
+/* at a handoff: the volumes the front end queued become the frame's, and
+ * the buffers they are built into are made large enough */
+void d3d12_shadows_handoff(void);
+/* the frame's list is open and nothing is bound on it: the builds */
+void d3d12_shadows_record(void);
+/* a draw with shadowVolume set, its pipeline and vertex buffer bound */
+void d3d12_shadows_draw(const vkb_draw_t *draw);
 
 /* --- pipeline states ---------------------------------------------------- */
 ID3D12PipelineState *d3d12_pipeline(const vkb_draw_t *draw, DXGI_FORMAT color, int depth);
@@ -234,5 +250,6 @@ extern const GUID dx12_iid_resource;
 extern const GUID dx12_iid_pipeline;
 extern const GUID dx12_iid_root;
 extern const GUID dx12_iid_fence;
+extern const GUID dx12_iid_signature;
 
 #endif

@@ -259,10 +259,12 @@ void d3d12_frame_handoff(void)
          dx12.allocIndex = n;
          retro_atomic_store_release_int(&dx12.frames[n].ringUsed, 0);
          dx12.frames[n].tablesUsed = 0;
+         d3d12_shadows_handoff();
          return;
       }
    }
    dx12.slotsShared++;
+   d3d12_shadows_handoff();
 }
 
 unsigned d3d12_slots_shared(void)

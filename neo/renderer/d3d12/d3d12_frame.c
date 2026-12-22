@@ -269,6 +269,9 @@ int d3d12_begin_frame(enum vkb_target target, unsigned width, unsigned height,
       return 0;
    dx12.frameOpen = 1;
 
+   /* the frame's shadow volumes, ahead of everything that draws them */
+   d3d12_shadows_record();
+
    heaps[0] = dx12.tableHeap;
    heaps[1] = dx12.samplerHeap;
    ID3D12GraphicsCommandList_SetDescriptorHeaps(dx12.list, 2, heaps);

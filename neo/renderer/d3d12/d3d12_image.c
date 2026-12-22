@@ -255,6 +255,11 @@ static void dx12_bury(ID3D12Resource *resource)
    dx12_dead_count++;
 }
 
+void d3d12_resource_bury(ID3D12Resource *resource)
+{
+   dx12_bury(resource);
+}
+
 /*
 ================
 dx12_image_slot

@@ -437,7 +437,8 @@ ifeq ($(HAVE_D3D12_RENDERER),1)
 		$(CORE_DIR)/renderer/d3d12/d3d12_state.c \
 		$(CORE_DIR)/renderer/d3d12/d3d12_frame.c \
 		$(CORE_DIR)/renderer/d3d12/d3d12_target.c \
-		$(CORE_DIR)/renderer/d3d12/d3d12_draw.c
+		$(CORE_DIR)/renderer/d3d12/d3d12_draw.c \
+		$(CORE_DIR)/renderer/d3d12/d3d12_shadow.c
 endif
 ifeq ($(HAVE_DEKO3D_RENDERER),1)
 	# the deko3d renderer's device side, for the Switch

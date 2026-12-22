@@ -34,6 +34,8 @@ const GUID dx12_iid_pipeline =
    { 0x765a30f3, 0xf624, 0x4c6f, { 0xa8, 0x28, 0xac, 0xe9, 0x48, 0x62, 0x24, 0x45 } };
 const GUID dx12_iid_root =
    { 0xc54a6b66, 0x72df, 0x4ee8, { 0x8b, 0xe5, 0xa9, 0x46, 0xa1, 0x42, 0x92, 0x14 } };
+const GUID dx12_iid_signature =
+   { 0xc36a797c, 0xec80, 0x4f0a, { 0x89, 0x85, 0xa7, 0xb2, 0x47, 0x50, 0x82, 0xd1 } };
 const GUID dx12_iid_fence =
    { 0x0a753dcf, 0xc4d8, 0x4b91, { 0xad, 0xf6, 0xbe, 0x5a, 0x60, 0xd9, 0x5a, 0x76 } };
 
@@ -214,11 +216,9 @@ for.
 typedef HRESULT (WINAPI *dx12_serialize_fn)(const D3D12_ROOT_SIGNATURE_DESC *,
       D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
 
-static int dx12_root_make(void)
+ID3D12RootSignature *d3d12_root_create(const D3D12_ROOT_SIGNATURE_DESC *desc)
 {
-   D3D12_ROOT_PARAMETER params[4];
-   D3D12_DESCRIPTOR_RANGE srvs, samplers;
-   D3D12_ROOT_SIGNATURE_DESC desc;
+   ID3D12RootSignature *root = NULL;
    ID3DBlob *blob = NULL;
    HMODULE module;
    dx12_serialize_fn serialize;
@@ -228,10 +228,25 @@ static int dx12_root_make(void)
    if (!module)
       module = LoadLibraryA("d3d12.dll");
    if (!module)
-      return 0;
+      return NULL;
    serialize = (dx12_serialize_fn)(void (*)(void))GetProcAddress(module, "D3D12SerializeRootSignature");
    if (!serialize)
-      return 0;
+      return NULL;
+
+   hr = serialize(desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, NULL);
+   if (FAILED(hr) || !blob)
+      return NULL;
+   hr = ID3D12Device_CreateRootSignature(dx12.device, 0, ID3D10Blob_GetBufferPointer(blob),
+         ID3D10Blob_GetBufferSize(blob), &dx12_iid_root, (void **)&root);
+   ID3D10Blob_Release(blob);
+   return SUCCEEDED(hr) ? root : NULL;
+}
+
+static int dx12_root_make(void)
+{
+   D3D12_ROOT_PARAMETER params[4];
+   D3D12_DESCRIPTOR_RANGE srvs, samplers;
+   D3D12_ROOT_SIGNATURE_DESC desc;
 
    memset(params, 0, sizeof(params));
    params[0].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -264,13 +279,8 @@ static int dx12_root_make(void)
    desc.pParameters   = params;
    desc.Flags         = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
-   hr = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, NULL);
-   if (FAILED(hr) || !blob)
-      return 0;
-   hr = ID3D12Device_CreateRootSignature(dx12.device, 0, ID3D10Blob_GetBufferPointer(blob),
-         ID3D10Blob_GetBufferSize(blob), &dx12_iid_root, (void **)&dx12.rootSignature);
-   ID3D10Blob_Release(blob);
-   return SUCCEEDED(hr) && dx12.rootSignature != NULL;
+   dx12.rootSignature = d3d12_root_create(&desc);
+   return dx12.rootSignature != NULL;
 }
 
 /*
@@ -359,7 +369,8 @@ int d3d12_start(const struct retro_hw_render_interface_d3d12 *iface,
          || !d3d12_targets_init()
          || !d3d12_frames_init()
          || !d3d12_draws_init()
-         || !d3d12_pipelines_probe())
+         || !d3d12_pipelines_probe()
+         || !d3d12_shadows_init())
    {
       d3d12_shutdown();
       return 0;
@@ -384,6 +395,7 @@ void d3d12_shutdown(void)
    if (dx12.fence && dx12.fenceEvent && dx12.fenceNext > 1)
       d3d12_fence_wait(dx12.fenceNext - 1);
 
+   d3d12_shadows_shutdown();
    d3d12_draws_shutdown();
    d3d12_frames_shutdown();
    d3d12_targets_shutdown();
@@ -453,26 +465,6 @@ const char *d3d12_device_name(void)
 unsigned d3d12_depth_bounds_dropped(void)
 {
    return dx12.depthBoundsDropped;
-}
-
-/* shadow volumes on the GPU: the compute shaders are in the tree and the
- * path for them is not written yet, so the engine builds them on the CPU */
-int d3d12_shadows_available(void)
-{
-   return 0;
-}
-
-unsigned d3d12_shadow_queue(const void *key, const vkb_shadow_volume_t *volume)
-{
-   (void)key;
-   (void)volume;
-   return 0;
-}
-
-unsigned d3d12_shadow_find(const void *key)
-{
-   (void)key;
-   return 0;
 }
 
 unsigned d3d12_owner_violations(void)
