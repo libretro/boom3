@@ -295,6 +295,9 @@ static bool   hdr_pq_output = false;
  * FP16 surface - no transfer curve, no dither.  hdr_pq_output is true
  * with it: the frontend's HDR contract applies to both HDR surfaces. */
 static bool   hdr_scrgb_output = false;
+/* scRGB was accepted at load.  The two above follow what the frontend
+ * shows after that: see hdr_scrgb_follow. */
+static bool   hdr_scrgb_accepted = false;
 /* the three ends of the composite: outEnc.x in the shaders */
 #define HDR_ENC_GAMMA  0.0f
 #define HDR_ENC_PQ     1.0f
@@ -4618,12 +4621,14 @@ bool retro_load_game(const struct retro_game_info *info)
 		particle_resolution_apply();
 		hdr_pq_output = false;
 		hdr_scrgb_output = false;
+		hdr_scrgb_accepted = false;
 		if (scrgb) {
 			enum retro_pixel_format sf = RETRO_PIXEL_FORMAT_SCRGB_RGBA16F;
 			if (environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &sf)) {
 				fmt = sf;
 				hdr_pq_output = true;
 				hdr_scrgb_output = true;
+				hdr_scrgb_accepted = true;
 			} else if (log_cb)
 				log_cb(RETRO_LOG_WARN, "[boom3] this frontend has no scRGB FP16 surface; asking for HDR10\n");
 		}
@@ -7632,6 +7637,7 @@ static void hdr_fail( const char *why ) {
 	particle_resolution_apply();
 	hdr_pq_output = false;
 	hdr_scrgb_output = false;
+	hdr_scrgb_accepted = false;
 }
 
 #ifdef LR_ARB_PASSES
@@ -9696,6 +9702,28 @@ static void hdr_present_vk( float paperWhite, float H, const float mat[9] ) {
  * per present as it asks: on the thread that runs retro_run, which the
  * render thread is not, so the Vulkan present reads a copy taken before
  * the frame.  A frontend without the call leaves the defaults. */
+/* The pixel format is settled at load, before the frontend knows its
+ * output, and the display can leave HDR mode later.  A frontend that shows
+ * SDR then has no use for linear light in a half float - it puts the image
+ * up as it is, far too dark - so the frame ends as 24bit-tonemapped's
+ * does for as long as that lasts.  HDR10 needs none of this: its frame is
+ * converted by the frontend.  On retro_run's thread, no frame recording. */
+static void hdr_scrgb_follow( const struct retro_hdr_metadata *md ) {
+	/* either says so: a driver that takes the frames as scRGB may not be
+	 * able to tell what the display makes of them */
+	const bool on = md->output_mode != 0
+			|| ( md->source_formats & RETRO_HDR_SOURCE_FORMAT_SCRGB_RGBA16F );
+	if ( !hdr_scrgb_accepted || on == hdr_scrgb_output )
+		return;
+	hdr_pq_output = on;
+	hdr_scrgb_output = on;
+	if ( log_cb )
+		log_cb( RETRO_LOG_INFO, on ? "[boom3] HDR output is on: scRGB frames\n"
+				: "[boom3] HDR output is off: tone-mapped SDR frames instead of scRGB\n" );
+	/* the frame image changes format with it */
+	GLimp_WarmPrograms();
+}
+
 static void hdr_fe_query( hdr_frontend_t *fe ) {
 	struct retro_display_metadata dm;
 	struct retro_hdr_metadata md;
@@ -9733,6 +9761,9 @@ static void hdr_fe_query( hdr_frontend_t *fe ) {
 		md.size = sizeof( md );
 		have = environ_cb( RETRO_ENVIRONMENT_GET_HDR_METADATA, &md );
 	}
+	if ( have ) {
+		hdr_scrgb_follow( &md );
+	}
 	if ( !hdr_pq_output ) {
 		/* SDR tone-mapped: the display is the 100-nit Rec.709 reference
 		 * - ACES 2.0's own SDR output-transform convention, which its
@@ -9763,7 +9794,7 @@ static void hdr_fe_query( hdr_frontend_t *fe ) {
 		return;
 	}
 	fe->gamutMode = md.expand_gamut;
-	if ( md.output_mode == 0 && !hdr_warned_sdr && log_cb ) {
+	if ( md.output_mode == 0 && hdr_pq_output && !hdr_warned_sdr && log_cb ) {
 		log_cb( RETRO_LOG_WARN, "[boom3] Color Format is 30-bit HDR but frontend HDR output is off; switch the core option to 24-bit for correct SDR colors\n" );
 		hdr_warned_sdr = true;
 	}
