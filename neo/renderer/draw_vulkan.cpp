@@ -1981,6 +1981,17 @@ static void RB_VK_DrawView( const void *data ) {
 	RB_VK_SetView();
 	RB_DetermineLightScale();
 
+	// the low resolution particle pass's images, made with the first view
+	// that could use them rather than at the first puff of smoke
+	if ( r_particleHalfRes && viewDef->viewEntitys != NULL && !viewDef->isSubview
+			&& viewDef->renderView.viewID >= 0 && viewDef->viewport.x1 == 0 && viewDef->viewport.y1 == 0 ) {
+		unsigned tw = 0, th = 0;
+		vkb_target_extent( &tw, &th );
+		if ( (int)tw == viewDef->viewport.x2 + 1 && (int)th == viewDef->viewport.y2 + 1 ) {
+			RB_VK_LowResImages( (int)( tw + 1 ) >> 1, (int)( th + 1 ) >> 1 );
+		}
+	}
+
 	drawSurfs = (drawSurf_t **)&viewDef->drawSurfs[0];
 	numDrawSurfs = viewDef->numDrawSurfs;
 
@@ -2557,9 +2568,10 @@ does and hands it to vkb_warm, which derives the key with the code
 vkb_draw uses, so the two cannot drift apart; vkb_pipeline_misses counts
 a key neither warmed, and is a regression at anything but 0.
 
-A key's axes outside the pass's own state: the view's mirror flag, and the
-low resolution particle pass's stencil over everything drawn while it is
-active (VKB_STENCIL_MARKED, with transmit set).
+A key's axes outside the pass's own state: the view's mirror flag, and
+the low resolution particle pass's two draws of a surface - into its half
+resolution image with transmit set, and onto the scene's marked pixels
+(VKB_STENCIL_MARKED).
 ====================
 */
 static unsigned char RB_VK_CullFor( cullType_t cullType, bool mirror ) {
@@ -2572,21 +2584,30 @@ static unsigned char RB_VK_CullFor( cullType_t cullType, bool mirror ) {
 /* draw->cull holds the material's cullType_t here; a mirror view flips
  * it, as RB_VK_Cull does */
 static void RB_VK_WarmViews( vkb_draw_t *draw, enum vkb_format format, enum vkb_pass pass ) {
-	int mirror, lowres;
+	int mirror;
 	for ( mirror = 0; mirror < 2; mirror++ ) {
-		for ( lowres = 0; lowres < 2; lowres++ ) {
-			vkb_draw_t d = *draw;
-			d.mirror = (unsigned char)mirror;
-			d.cull = RB_VK_CullFor( (cullType_t)draw->cull, mirror != 0 );
-			if ( lowres ) {
-				if ( d.stencil != VKB_STENCIL_OFF ) {
-					continue;	// a pass with its own stencil draws before the low-res pass
-				}
-				d.stencil = VKB_STENCIL_MARKED;
-				d.transmit = 1;
-			}
-			vkb_warm( &d, format, pass );
+		vkb_draw_t d = *draw;
+		d.mirror = (unsigned char)mirror;
+		d.cull = RB_VK_CullFor( (cullType_t)draw->cull, mirror != 0 );
+		vkb_warm( &d, format, pass );
+		// a pass with its own stencil draws before the low resolution
+		// pass, and a subview has none
+		if ( mirror || d.stencil != VKB_STENCIL_OFF ) {
+			continue;
 		}
+		// RB_VK_LowResRun's two draws of a surface, with the keys
+		// RB_VK_Draw gives them: into the half resolution image, which
+		// is RB_VK_LowResImages' format whatever the scene's is, and
+		// onto the scene's marked pixels, where a soft particle keeps
+		// every fragment
+		d.transmit = 1;
+		vkb_warm( &d, VKB_FORMAT_RGBA16F, pass );
+		d.transmit = 0;
+		d.stencil = VKB_STENCIL_MARKED;
+		if ( d.program == VKB_PROGRAM_SOFT_PARTICLE ) {
+			d.program = VKB_PROGRAM_SOFT_PARTICLE_KEEP;
+		}
+		vkb_warm( &d, format, pass );
 	}
 }
 
@@ -2721,28 +2742,11 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 			draw.program = VKB_PROGRAM_SOFT_PARTICLE;
 			draw.stateBits = (unsigned)pStage->drawStateBits | GLS_DEPTHFUNC_ALWAYS;
 			RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
-			draw.program = VKB_PROGRAM_SOFT_PARTICLE_KEEP;
-			draw.stencil = VKB_STENCIL_MARKED;
-			draw.transmit = 1;
-			draw.mirror = 0;
-			draw.cull = RB_VK_CullFor( shader->GetCullType(), false );
-			vkb_warm( &draw, format, VKB_PASS_SCENE );
-			draw.mirror = 1;
-			draw.cull = RB_VK_CullFor( shader->GetCullType(), true );
-			vkb_warm( &draw, format, VKB_PASS_SCENE );
 			// and with the depth bounds test, which a surface with a depth
 			// to drop behind is drawn with (RB_VK_DrawSoftParticle): any
 			// bound makes the pipeline, the draw sets its own
 			if ( RB_SOFT_FADE_DROPS( pStage->drawStateBits ) ) {
 				draw.depthMin = 1.0f;
-				vkb_warm( &draw, format, VKB_PASS_SCENE );
-				draw.mirror = 0;
-				draw.cull = RB_VK_CullFor( shader->GetCullType(), false );
-				vkb_warm( &draw, format, VKB_PASS_SCENE );
-				draw.program = VKB_PROGRAM_SOFT_PARTICLE;
-				draw.stencil = VKB_STENCIL_OFF;
-				draw.transmit = 0;
-				draw.cull = (unsigned char)shader->GetCullType();
 				RB_VK_WarmViews( &draw, format, VKB_PASS_SCENE );
 				draw.depthMin = 0.0f;
 			}
@@ -2839,7 +2843,7 @@ void RB_VK_WarmPipelines( void ) {
 	draw.cull = VKB_CULL_NONE;
 	draw.program = VKB_PROGRAM_LOWRES_DOWN;
 	draw.stateBits = GLS_DEPTHFUNC_ALWAYS;
-	vkb_warm( &draw, format, VKB_PASS_SCENE );
+	vkb_warm( &draw, VKB_FORMAT_RG32F, VKB_PASS_SCENE );	// into RB_VK_LowResImages' range image
 	draw.program = VKB_PROGRAM_LOWRES_MARK;
 	draw.stateBits = GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS | GLS_COLORMASK | GLS_ALPHAMASK;
 	draw.stencil = VKB_STENCIL_MARK;

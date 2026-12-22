@@ -1600,7 +1600,11 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 
 			// add the surface for drawing
 			R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, shader, vEntity->scissorRect, particle_radius );
-			if ( r_particleHalfRes && dynamic_cast<const idRenderModelPrt *>( def->parms.hModel ) ) {
+			// particle systems, and the game's smoke (idSmokeParticles: weapon
+			// smoke, trails, what an explosion leaves), which is one model
+			// rebuilt for each view rather than a particle model
+			if ( r_particleHalfRes && ( dynamic_cast<const idRenderModelPrt *>( def->parms.hModel )
+					|| !idStr::Cmpn( def->parms.hModel->Name(), "_SmokeParticle", 14 ) ) ) {
 				tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_PARTICLE;
 			}
 
