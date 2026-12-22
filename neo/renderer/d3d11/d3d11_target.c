@@ -520,8 +520,13 @@ static void dx11_copy_region(unsigned image, ID3D11Resource *src, int x, int y, 
    box.front  = 0;
    box.back   = 1;
 
+   /* dstY is from the image's bottom, as y is from the target's: the
+    * rectangle's rows end at the image's last row less that, which is where
+    * the stages that read the copy look for them */
+   if ((int)im->height < dstY + h)
+      return;
    ID3D11DeviceContext_CopySubresourceRegion(d3d11.context, im->resource, 0,
-         (UINT)dstX, (UINT)dstY, 0, src, 0, &box);
+         (UINT)dstX, (UINT)((int)im->height - (dstY + h)), 0, src, 0, &box);
 }
 
 void d3d11_copy_color(unsigned image, int x, int y, int w, int h)

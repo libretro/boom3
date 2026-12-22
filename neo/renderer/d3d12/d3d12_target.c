@@ -522,7 +522,12 @@ static void dx12_copy_color_region(unsigned image, int x, int y, int w, int h, i
    box.bottom = (UINT)((int)th - y);
    box.front  = 0;
    box.back   = 1;
-   ID3D12GraphicsCommandList_CopyTextureRegion(dx12.list, &to, (UINT)dstX, (UINT)dstY, 0, &from, &box);
+   /* dstY is from the image's bottom, as y is from the target's: the
+    * rectangle's rows end at the image's last row less that, which is where
+    * the stages that read the copy look for them */
+   if ((int)dst->height >= dstY + h)
+      ID3D12GraphicsCommandList_CopyTextureRegion(dx12.list, &to, (UINT)dstX,
+            (UINT)((int)dst->height - (dstY + h)), 0, &from, &box);
 
    /* the pass draws on */
    dx12_bind_views();

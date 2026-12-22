@@ -518,8 +518,17 @@ static void dko_copy_region(unsigned source, unsigned image, int x, int y, int w
    if (w <= 0 || h <= 0)
       return;
 
-   dko_copy(deko3d_image_get(source), (unsigned)x, (unsigned)top,
-         deko3d_image_get(image), (unsigned)dstX, (unsigned)dstY, (unsigned)w, (unsigned)h);
+   /* dstY is from the image's bottom, as y is from the target's: the
+    * rectangle's rows end at the image's last row less that, which is where
+    * the stages that read the copy look for them */
+   {
+      dko_image_t *to = deko3d_image_get(image);
+
+      if (!to || (int)to->height < dstY + h)
+         return;
+      dko_copy(deko3d_image_get(source), (unsigned)x, (unsigned)top,
+            to, (unsigned)dstX, (unsigned)((int)to->height - (dstY + h)), (unsigned)w, (unsigned)h);
+   }
 }
 
 void deko3d_copy_color(unsigned image, int x, int y, int w, int h)
