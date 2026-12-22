@@ -207,6 +207,10 @@ void d3d12_target_open(D3D12_CPU_DESCRIPTOR_HANDLE *rtv, D3D12_CPU_DESCRIPTOR_HA
 unsigned d3d12_inplace_source(void);
 /* a draw is about to write depth or stencil: the pass has it writable */
 void d3d12_target_depth_writable(void);
+/* the frame's captures: stamped with the fence value the frame went to the
+ * queue under, and handed to the sink at a handoff once it is reached */
+void d3d12_captures_submitted(UINT64 value);
+void d3d12_captures_deliver(void);
 
 /* --- draw --------------------------------------------------------------- */
 /* a new list was opened: nothing is bound on it */

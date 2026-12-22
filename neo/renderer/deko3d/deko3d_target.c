@@ -561,12 +561,38 @@ void deko3d_set_composite(enum vkb_program program, const float parms[4][4], uns
 ================
 deko3d_set_capture_sink
 deko3d_capture
+deko3d_captures_deliver
 
-The objective screenshots the game asks for in play.  Not written yet: a
-capture is refused, and the engine side sees the refusal, rather than
-handed back a black image.
+The screenshots the game asks for in play: a save's preview, an objective.
+A read back is the one thing that leaves the GPU, and never with a wait:
+the rectangle is copied into a block of memory by the frame's own
+commands, and at a handoff after the queue is past that frame - one or a
+few later - the rows go to the sink, on the main thread.  deko3d writes
+them one after another with nothing between, which is how the sink takes
+them.
+
+A block is made at a capture and kept for the next one it is large enough
+for: a capture is a save or an objective, not a frame.
 ================
 */
+#define DKO_MAX_CAPTURES 4
+
+typedef struct dko_capture
+{
+   DkMemBlock     block;
+   unsigned char *map;
+   DkGpuAddr      addr;
+   unsigned       blockBytes;
+   unsigned       serial;      /* the frame whose commands fill it */
+   unsigned       width;
+   unsigned       height;
+   unsigned char  format;      /* enum vkb_format, what the sink is told */
+   unsigned char  pending;
+   char           name[256];
+} dko_capture_t;
+
+static dko_capture_t dko_captures[DKO_MAX_CAPTURES];
+
 void deko3d_set_capture_sink(vkb_capture_sink_t sink)
 {
    dko_targets.sink = sink;
@@ -574,12 +600,103 @@ void deko3d_set_capture_sink(vkb_capture_sink_t sink)
 
 int deko3d_capture(int x, int y, int w, int h, const char *name)
 {
-   (void)x;
-   (void)y;
-   (void)w;
-   (void)h;
-   (void)name;
-   return 0;
+   dko_image_t *color = deko3d_image_get(dko_open_color());
+   const dko_format_t *fmt;
+   dko_capture_t *c = NULL;
+   DkImageView view;
+   DkImageRect rect;
+   DkCopyBuf to;
+   unsigned i, bytes;
+   const int tw = (int)dko_targets.openWidth;
+   const int th = (int)dko_targets.openHeight;
+
+   if (!dko.frameOpen || !color || !name || w <= 0 || h <= 0)
+      return 0;
+   if (x < 0 || y < 0 || x + w > tw || y + h > th)
+      return 0;
+   for (i = 0; i < DKO_MAX_CAPTURES; i++)
+   {
+      if (!dko_captures[i].pending)
+      {
+         c = &dko_captures[i];
+         break;
+      }
+   }
+   if (!c)
+      return 0;
+
+   fmt = deko3d_format((enum vkb_format)color->format);
+   if (fmt->block)
+      return 0;
+   bytes = (unsigned)w * (unsigned)h * fmt->texelBytes;
+   if (!c->block || c->blockBytes < bytes)
+   {
+      /* a capture that is not pending has a block the queue is done with */
+      if (c->block)
+         dkMemBlockDestroy(c->block);
+      c->block = deko3d_memory(bytes, 0, &c->map, &c->addr);
+      if (!c->block || !c->map)
+      {
+         c->block = NULL;
+         return 0;
+      }
+      c->blockBytes = bytes;
+   }
+
+   deko3d_image_view(&view, color);
+   /* the engine's rectangle is from the bottom; the image's rows from the top */
+   rect.x      = (uint32_t)x;
+   rect.y      = (uint32_t)(th - (y + h));
+   rect.z      = 0;
+   rect.width  = (uint32_t)w;
+   rect.height = (uint32_t)h;
+   rect.depth  = 1;
+   to.addr        = c->addr;
+   to.rowLength   = 0;       /* the rows one after another */
+   to.imageHeight = 0;
+
+   /* what was drawn so far is what is read */
+   dko_pass_barrier();
+   dkCmdBufCopyImageToBuffer(dko.cmd, &view, &rect, &to, 0);
+
+   c->serial = dko.serialNext;
+   c->width  = (unsigned)w;
+   c->height = (unsigned)h;
+   c->format = color->format;
+   strncpy(c->name, name, sizeof(c->name) - 1);
+   c->name[sizeof(c->name) - 1] = 0;
+   c->pending = 1;
+   return 1;
+}
+
+/* At the handoff, on the main thread with the render thread idle, after
+ * the look at the queue (deko3d_frames_poll). */
+void deko3d_captures_deliver(void)
+{
+   unsigned i;
+
+   for (i = 0; i < DKO_MAX_CAPTURES; i++)
+   {
+      dko_capture_t *c = &dko_captures[i];
+
+      if (!c->pending || c->serial > dko.serialDone)
+         continue;
+      c->pending = 0;
+      if (dko_targets.sink && c->map)
+         dko_targets.sink(c->map, c->width, c->height, (enum vkb_format)c->format, c->name);
+   }
+}
+
+static void dko_captures_release(void)
+{
+   unsigned i;
+
+   for (i = 0; i < DKO_MAX_CAPTURES; i++)
+   {
+      if (dko_captures[i].block)
+         dkMemBlockDestroy(dko_captures[i].block);
+   }
+   memset(dko_captures, 0, sizeof(dko_captures));
 }
 
 /*
@@ -591,10 +708,13 @@ deko3d_targets_shutdown
 int deko3d_targets_init(void)
 {
    memset(&dko_targets, 0, sizeof(dko_targets));
+   memset(dko_captures, 0, sizeof(dko_captures));
    return 1;
 }
 
 void deko3d_targets_shutdown(void)
 {
+   /* deko3d_shutdown ran the queue dry first */
+   dko_captures_release();
    memset(&dko_targets, 0, sizeof(dko_targets));
 }

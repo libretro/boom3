@@ -191,6 +191,8 @@ unsigned deko3d_inplace_source(void);
 /* a draw is about to write depth or stencil: the pass's depth is no longer
  * being sampled */
 void deko3d_target_depth_writable(void);
+/* captures the queue has filled go to the sink: at the handoff */
+void deko3d_captures_deliver(void);
 
 /* --- draw --------------------------------------------------------------- */
 void deko3d_draw_reset(void);

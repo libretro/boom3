@@ -413,6 +413,9 @@ void d3d11_frame_handoff(void)
     * Mapped here, an allocation is a pointer and an add, as it is on the
     * Vulkan ring, and nothing is copied. */
    dx11_ring_open(&d3d11_buf.geom[d3d11_buf.writeIndex]);
+
+   /* and what was read back in the frames before is looked for */
+   d3d11_captures_deliver();
 }
 
 /*

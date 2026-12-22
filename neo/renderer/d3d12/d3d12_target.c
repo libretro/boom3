@@ -576,12 +576,41 @@ void d3d12_set_composite(enum vkb_program program, const float parms[4][4], unsi
 ================
 d3d12_set_capture_sink
 d3d12_capture
+d3d12_captures_submitted
+d3d12_captures_deliver
 
-The objective screenshots the game asks for in play.  Not written yet: a
-capture is refused, and the engine side sees the refusal, rather than
-handed back a black image.
+The screenshots the game asks for in play: a save's preview, an objective.
+A read back is the one thing that leaves the GPU, and never with a wait:
+the rectangle is copied into a readback buffer by the frame's own
+commands, the frame's fence value is noted when the frame is submitted,
+and at a handoff after the queue has reached it - one or a few frames
+later - the rows go to the sink, on the main thread.
+
+A readback buffer is made at a capture and kept for the next one it is
+large enough for: a capture is a save or an objective, not a frame.
 ================
 */
+#define DX12_MAX_CAPTURES 4
+
+#define DX12_CAPTURE_FREE      0
+#define DX12_CAPTURE_RECORDED  1   /* the copy is on the open list */
+#define DX12_CAPTURE_SUBMITTED 2   /* the list is on the queue: fenceValue covers it */
+
+typedef struct dx12_capture
+{
+   ID3D12Resource *buffer;
+   unsigned        bufferBytes;
+   UINT64          fenceValue;
+   unsigned        width;
+   unsigned        height;
+   unsigned        pitch;       /* a row in the buffer: a multiple of 256 */
+   unsigned char   format;      /* enum vkb_format, what the sink is told */
+   unsigned char   state;
+   char            name[256];
+} dx12_capture_t;
+
+static dx12_capture_t dx12_captures[DX12_MAX_CAPTURES];
+
 void d3d12_set_capture_sink(vkb_capture_sink_t sink)
 {
    dx12_targets.sink = sink;
@@ -589,12 +618,172 @@ void d3d12_set_capture_sink(vkb_capture_sink_t sink)
 
 int d3d12_capture(int x, int y, int w, int h, const char *name)
 {
-   (void)x;
-   (void)y;
-   (void)w;
-   (void)h;
-   (void)name;
-   return 0;
+   dx12_image_t *color = dx12_targets.openColor ? d3d12_image_get(dx12_targets.openColor) : NULL;
+   D3D12_RESOURCE_STATES *frameState = d3d12_frame_resource_state();
+   D3D12_TEXTURE_COPY_LOCATION to, from;
+   const dx12_format_t *fmt;
+   dx12_capture_t *c = NULL;
+   D3D12_BOX box;
+   enum vkb_format format;
+   unsigned i, bytes;
+   const int tw = (int)dx12_targets.openWidth;
+   const int th = (int)dx12_targets.openHeight;
+
+   if (!dx12.frameOpen || !name || w <= 0 || h <= 0)
+      return 0;
+   if ((dx12_targets.openColor && !color) || (!dx12_targets.openColor && !frameState))
+      return 0;
+   if (x < 0 || y < 0 || x + w > tw || y + h > th)
+      return 0;
+   for (i = 0; i < DX12_MAX_CAPTURES; i++)
+   {
+      if (dx12_captures[i].state == DX12_CAPTURE_FREE)
+      {
+         c = &dx12_captures[i];
+         break;
+      }
+   }
+   if (!c)
+      return 0;
+
+   format = color ? (enum vkb_format)color->format : d3d12_frame_engine_format();
+   fmt    = d3d12_format(format);
+   if (fmt->block)
+      return 0;
+   c->pitch = ((unsigned)w * fmt->texelBytes + 255u) & ~255u;
+   bytes    = c->pitch * (unsigned)h;
+
+   if (!c->buffer || c->bufferBytes < bytes)
+   {
+      D3D12_HEAP_PROPERTIES heap;
+      D3D12_RESOURCE_DESC desc;
+
+      /* a free capture's buffer is one the queue is done with */
+      if (c->buffer)
+         ID3D12Resource_Release(c->buffer);
+      c->buffer = NULL;
+      memset(&heap, 0, sizeof(heap));
+      heap.Type = D3D12_HEAP_TYPE_READBACK;
+      memset(&desc, 0, sizeof(desc));
+      desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+      desc.Width            = bytes;
+      desc.Height           = 1;
+      desc.DepthOrArraySize = 1;
+      desc.MipLevels        = 1;
+      desc.SampleDesc.Count = 1;
+      desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+      if (FAILED(ID3D12Device_CreateCommittedResource(dx12.device, &heap, D3D12_HEAP_FLAG_NONE,
+            &desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, &dx12_iid_resource, (void **)&c->buffer))
+            || !c->buffer)
+         return 0;
+      c->bufferBytes = bytes;
+   }
+
+   memset(&to, 0, sizeof(to));
+   memset(&from, 0, sizeof(from));
+   to.pResource                          = c->buffer;
+   to.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   to.PlacedFootprint.Footprint.Format   = fmt->stored;
+   to.PlacedFootprint.Footprint.Width    = (UINT)w;
+   to.PlacedFootprint.Footprint.Height   = (UINT)h;
+   to.PlacedFootprint.Footprint.Depth    = 1;
+   to.PlacedFootprint.Footprint.RowPitch = c->pitch;
+   from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   if (color)
+   {
+      d3d12_image_state(dx12.list, color, D3D12_RESOURCE_STATE_COPY_SOURCE);
+      from.pResource = color->resource;
+   }
+   else
+   {
+      d3d12_resource_state(dx12.list, d3d12_frame_resource(), *frameState,
+            D3D12_RESOURCE_STATE_COPY_SOURCE);
+      *frameState = D3D12_RESOURCE_STATE_COPY_SOURCE;
+      from.pResource = d3d12_frame_resource();
+   }
+
+   /* the engine's rectangle is from the bottom; the image's rows from the top */
+   box.left   = (UINT)x;
+   box.right  = (UINT)(x + w);
+   box.top    = (UINT)(th - (y + h));
+   box.bottom = (UINT)(th - y);
+   box.front  = 0;
+   box.back   = 1;
+   ID3D12GraphicsCommandList_CopyTextureRegion(dx12.list, &to, 0, 0, 0, &from, &box);
+   /* the pass draws on */
+   dx12_bind_views();
+
+   c->width  = (unsigned)w;
+   c->height = (unsigned)h;
+   c->format = (unsigned char)format;
+   strncpy(c->name, name, sizeof(c->name) - 1);
+   c->name[sizeof(c->name) - 1] = 0;
+   c->state = DX12_CAPTURE_RECORDED;
+   return 1;
+}
+
+/* the frame's list went to the queue: this is the value that covers it */
+void d3d12_captures_submitted(UINT64 value)
+{
+   unsigned i;
+
+   for (i = 0; i < DX12_MAX_CAPTURES; i++)
+   {
+      if (dx12_captures[i].state == DX12_CAPTURE_RECORDED)
+      {
+         dx12_captures[i].fenceValue = value;
+         dx12_captures[i].state      = DX12_CAPTURE_SUBMITTED;
+      }
+   }
+}
+
+/* At the handoff, on the main thread with the render thread idle. */
+void d3d12_captures_deliver(void)
+{
+   unsigned i, y;
+
+   for (i = 0; i < DX12_MAX_CAPTURES; i++)
+   {
+      dx12_capture_t *c = &dx12_captures[i];
+      D3D12_RANGE range;
+      unsigned rowBytes;
+      void *p = NULL;
+
+      if (c->state != DX12_CAPTURE_SUBMITTED || !d3d12_fence_reached(c->fenceValue))
+         continue;
+      c->state = DX12_CAPTURE_FREE;
+
+      range.Begin = 0;
+      range.End   = (SIZE_T)c->pitch * c->height;
+      if (FAILED(ID3D12Resource_Map(c->buffer, 0, &range, &p)) || !p)
+         continue;
+      /* the sink takes the rows one after another */
+      rowBytes = c->width * d3d12_format((enum vkb_format)c->format)->texelBytes;
+      if (c->pitch != rowBytes)
+      {
+         for (y = 1; y < c->height; y++)
+            memmove((unsigned char *)p + (size_t)y * rowBytes,
+                  (unsigned char *)p + (size_t)y * c->pitch, rowBytes);
+      }
+      if (dx12_targets.sink)
+         dx12_targets.sink((const unsigned char *)p, c->width, c->height,
+               (enum vkb_format)c->format, c->name);
+      /* nothing of what was written there is the GPU's to read */
+      range.End = 0;
+      ID3D12Resource_Unmap(c->buffer, 0, &range);
+   }
+}
+
+static void dx12_captures_release(void)
+{
+   unsigned i;
+
+   for (i = 0; i < DX12_MAX_CAPTURES; i++)
+   {
+      if (dx12_captures[i].buffer)
+         ID3D12Resource_Release(dx12_captures[i].buffer);
+   }
+   memset(dx12_captures, 0, sizeof(dx12_captures));
 }
 
 /*
@@ -606,10 +795,13 @@ d3d12_targets_shutdown
 int d3d12_targets_init(void)
 {
    memset(&dx12_targets, 0, sizeof(dx12_targets));
+   memset(dx12_captures, 0, sizeof(dx12_captures));
    return 1;
 }
 
 void d3d12_targets_shutdown(void)
 {
+   /* d3d12_shutdown waited for the queue's last value first */
+   dx12_captures_release();
    memset(&dx12_targets, 0, sizeof(dx12_targets));
 }

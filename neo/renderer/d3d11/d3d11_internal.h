@@ -105,6 +105,8 @@ ID3D11Buffer *d3d11_static_buffer(unsigned buffer);
 /* The shared context, taken around any use of it outside a frame. */
 void d3d11_context_enter(void);
 void d3d11_context_leave(void);
+/* captures the GPU has filled go to the sink: at the handoff */
+void d3d11_captures_deliver(void);
 /* times the core's thread asked for it while the render thread had a frame */
 unsigned d3d11_context_waits(void);
 

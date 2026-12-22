@@ -290,6 +290,7 @@ int d3d12_end_frame(void)
 
    value = d3d12_submit(dx12.list);
    dx12.frames[dx12.frameIndex].fenceValue = value;
+   d3d12_captures_submitted(value);
    dx12.frameOpen = 0;
 
    dx12.iface->set_texture_fenced(dx12.iface->handle, im->resource,

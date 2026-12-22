@@ -246,6 +246,9 @@ void d3d12_frame_handoff(void)
 {
    unsigned i;
 
+   /* what was read back in the frames before, if the queue is past it */
+   d3d12_captures_deliver();
+
    dx12.frameIndex = dx12.allocIndex;
    for (i = 1; i < DX12_FRAMES; i++)
    {

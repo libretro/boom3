@@ -231,6 +231,8 @@ void deko3d_frame_handoff(void)
    dko.syncIndex  = dko.iface->get_sync_index(dko.iface->handle) & (DKO_MAX_SYNC - 1u);
 
    deko3d_frames_poll();
+   /* what was read back in the frames the queue is now past */
+   deko3d_captures_deliver();
    for (i = 1; i < DKO_FRAMES; i++)
    {
       unsigned n = (dko.frameIndex + i) % DKO_FRAMES;

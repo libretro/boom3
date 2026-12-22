@@ -602,19 +602,45 @@ void d3d11_presented(void)
 ================
 d3d11_set_capture_sink
 d3d11_capture
+d3d11_captures_deliver
 
-The objective screenshots the game asks for in play.  A read back is the one
-thing AGENTS.md allows to leave the GPU, and never with a wait: the
-rectangle is copied into a staging texture the GPU fills, and the pixels are
-taken when the frame is off the GPU - a frame or three later, polled, never
-waited for.
+The screenshots the game asks for in play: a save's preview, an objective.
+A read back is the one thing AGENTS.md allows to leave the GPU, and never
+with a wait.  The rectangle is copied into a staging texture, which the GPU
+fills when it gets there; at each handoff after that the texture is asked
+for without waiting, and the frame it comes back in - one or a few later -
+its rows go to the sink, on the main thread.
 
-Not yet wired: the staging texture and its poll belong with the frame's own
-per-index resources, so this is where they will go.  Until then a capture is
-refused rather than silently returning a black image, and the engine side
-sees the refusal.
+A staging texture is made at a capture and kept for the next one of its
+size and format: a capture is a save or an objective, not a frame.
 ================
 */
+#define DX11_MAX_CAPTURES 4
+
+typedef struct dx11_capture
+{
+   ID3D11Texture2D *staging;
+   unsigned         width;
+   unsigned         height;
+   DXGI_FORMAT      stored;
+   unsigned char    format;      /* enum vkb_format, what the sink is told */
+   unsigned char    pending;     /* copied into, not yet delivered */
+   char             name[256];
+} dx11_capture_t;
+
+static dx11_capture_t dx11_captures[DX11_MAX_CAPTURES];
+
+static unsigned dx11_capture_texel_bytes(enum vkb_format format)
+{
+   switch (format)
+   {
+      case VKB_FORMAT_RGBA16F:
+      case VKB_FORMAT_RGBA16:  return 8;
+      case VKB_FORMAT_RGBA32F: return 16;
+      default:                 return 4;
+   }
+}
+
 void d3d11_set_capture_sink(vkb_capture_sink_t sink)
 {
    dx11_targets.sink = sink;
@@ -622,12 +648,126 @@ void d3d11_set_capture_sink(vkb_capture_sink_t sink)
 
 int d3d11_capture(int x, int y, int w, int h, const char *name)
 {
-   (void)x;
-   (void)y;
-   (void)w;
-   (void)h;
-   (void)name;
-   return 0;
+   d3d11_image_t *color = dx11_targets.openColor ? d3d11_image_get(dx11_targets.openColor) : NULL;
+   ID3D11Resource *src = color ? color->resource : d3d11_frame_resource();
+   D3D11_TEXTURE2D_DESC desc;
+   dx11_capture_t *c = NULL;
+   D3D11_BOX box;
+   unsigned i;
+   const int tw = (int)dx11_targets.openWidth;
+   const int th = (int)dx11_targets.openHeight;
+
+   if (!src || !name || w <= 0 || h <= 0 || (dx11_targets.openColor && !color))
+      return 0;
+   if (x < 0 || y < 0 || x + w > tw || y + h > th)
+      return 0;
+   for (i = 0; i < DX11_MAX_CAPTURES; i++)
+   {
+      if (!dx11_captures[i].pending)
+      {
+         c = &dx11_captures[i];
+         break;
+      }
+   }
+   if (!c)
+      return 0;
+
+   ID3D11Texture2D_GetDesc((ID3D11Texture2D *)src, &desc);
+   if (!c->staging || c->width != (unsigned)w || c->height != (unsigned)h || c->stored != desc.Format)
+   {
+      D3D11_TEXTURE2D_DESC sd;
+
+      if (c->staging)
+         ID3D11Texture2D_Release(c->staging);
+      c->staging = NULL;
+      memset(&sd, 0, sizeof(sd));
+      sd.Width            = (UINT)w;
+      sd.Height           = (UINT)h;
+      sd.MipLevels        = 1;
+      sd.ArraySize        = 1;
+      sd.Format           = desc.Format;
+      sd.SampleDesc.Count = 1;
+      sd.Usage            = D3D11_USAGE_STAGING;
+      /* written too: the rows are closed up where they lie before the sink
+       * is handed them */
+      sd.CPUAccessFlags   = D3D11_CPU_ACCESS_READ | D3D11_CPU_ACCESS_WRITE;
+      if (FAILED(ID3D11Device_CreateTexture2D(d3d11.device, &sd, NULL, &c->staging)) || !c->staging)
+         return 0;
+      c->width  = (unsigned)w;
+      c->height = (unsigned)h;
+      c->stored = desc.Format;
+   }
+
+   /* the engine's rectangle is from the bottom; the image's rows from the top */
+   memset(&box, 0, sizeof(box));
+   box.left   = (UINT)x;
+   box.right  = (UINT)(x + w);
+   box.top    = (UINT)(th - (y + h));
+   box.bottom = (UINT)(th - y);
+   box.back   = 1;
+   ID3D11DeviceContext_CopySubresourceRegion(d3d11.context, (ID3D11Resource *)c->staging, 0,
+         0, 0, 0, src, 0, &box);
+
+   c->format = color ? color->format : (unsigned char)d3d11_frame_engine_format();
+   strncpy(c->name, name, sizeof(c->name) - 1);
+   c->name[sizeof(c->name) - 1] = 0;
+   c->pending = 1;
+   return 1;
+}
+
+/* At the handoff, on the main thread with the render thread idle.  A
+ * texture the GPU has not filled yet says so and is asked for again at the
+ * next one. */
+void d3d11_captures_deliver(void)
+{
+   unsigned i, y;
+   int entered = 0;
+
+   for (i = 0; i < DX11_MAX_CAPTURES; i++)
+   {
+      dx11_capture_t *c = &dx11_captures[i];
+      D3D11_MAPPED_SUBRESOURCE map;
+      unsigned rowBytes;
+
+      if (!c->pending || !c->staging)
+         continue;
+      if (!entered)
+      {
+         d3d11_context_enter();
+         entered = 1;
+      }
+      if (FAILED(ID3D11DeviceContext_Map(d3d11.context, (ID3D11Resource *)c->staging, 0,
+            D3D11_MAP_READ_WRITE, D3D11_MAP_FLAG_DO_NOT_WAIT, &map)))
+         continue;
+
+      /* the sink takes the rows one after another */
+      rowBytes = c->width * dx11_capture_texel_bytes((enum vkb_format)c->format);
+      if (map.RowPitch != rowBytes)
+      {
+         for (y = 1; y < c->height; y++)
+            memmove((unsigned char *)map.pData + (size_t)y * rowBytes,
+                  (unsigned char *)map.pData + (size_t)y * map.RowPitch, rowBytes);
+      }
+      if (dx11_targets.sink)
+         dx11_targets.sink((const unsigned char *)map.pData, c->width, c->height,
+               (enum vkb_format)c->format, c->name);
+      ID3D11DeviceContext_Unmap(d3d11.context, (ID3D11Resource *)c->staging, 0);
+      c->pending = 0;
+   }
+   if (entered)
+      d3d11_context_leave();
+}
+
+static void dx11_captures_release(void)
+{
+   unsigned i;
+
+   for (i = 0; i < DX11_MAX_CAPTURES; i++)
+   {
+      if (dx11_captures[i].staging)
+         ID3D11Texture2D_Release(dx11_captures[i].staging);
+   }
+   memset(dx11_captures, 0, sizeof(dx11_captures));
 }
 
 /*
@@ -662,6 +802,7 @@ d3d11_targets_init
 int d3d11_targets_init(void)
 {
    memset(&dx11_targets, 0, sizeof(dx11_targets));
+   memset(dx11_captures, 0, sizeof(dx11_captures));
    return 1;
 }
 
@@ -676,5 +817,6 @@ void d3d11_targets_shutdown(void)
       d3d11_image_destroy(dx11_targets.scene);
    if (dx11_targets.inplaceCopy)
       d3d11_image_destroy(dx11_targets.inplaceCopy);
+   dx11_captures_release();
    memset(&dx11_targets, 0, sizeof(dx11_targets));
 }
