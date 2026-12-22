@@ -24,14 +24,53 @@ def literals(text):
     """the C string literals in a field, before concatenation"""
     return re.findall(r'"((?:[^"\\]|\\.)*)"', text)
 
+def branches(src):
+    """For each offset in the file, which arm of which #if chain it is in:
+    a function from an offset to a tuple of (chain, arm) pairs, outermost
+    first.  Two entries that sit in different arms of one chain are never
+    compiled together."""
+    marks, stack, chain = [], [], 0
+    pos = 0
+    for line in src.split('\n'):
+        d = line.strip()
+        if d.startswith('#if'):
+            chain += 1
+            stack.append([chain, 0])
+        elif d.startswith('#elif') or d.startswith('#else'):
+            if stack:
+                stack[-1][1] += 1
+        elif d.startswith('#endif'):
+            if stack:
+                stack.pop()
+        marks.append((pos, tuple((c, a) for c, a in stack)))
+        pos += len(line) + 1
+    def at(offset):
+        lo, hi = 0, len(marks) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if marks[mid][0] <= offset:
+                lo = mid
+            else:
+                hi = mid - 1
+        return marks[lo][1]
+    return at
+
+def exclusive(a, b):
+    """two branch paths that share a chain and differ in its arm"""
+    arms = dict(a)
+    return any(c in arms and arms[c] != arm for c, arm in b)
+
 def main():
     src = open(PATH).read()
+    branch_at = branches(src)
     # the file mixes three-space and tab indentation for entry openers -
     # a splitter that knows only one of them silently drops the others,
     # which is how an option went missing while everything still built
-    entries = re.split(r'\n(?:   |\t)\{\n', src)[1:]
-    fails, keys = [], []
-    for e in entries:
+    opener = re.compile(r'\n(?:   |\t)\{\n')
+    starts = [m.end() for m in opener.finditer(src)]
+    entries = opener.split(src)[1:]
+    fails, keys, where = [], [], {}
+    for start, e in zip(starts, entries):
         head = re.split(r'\n(?:   |\t)\},', e)[0]
         lines = head.split('\n')
         km = re.match(r'\s*"([a-z0-9_]+)",\s*$', lines[0])
@@ -39,6 +78,7 @@ def main():
             continue                      # not an option entry
         key = km.group(1)
         keys.append(key)
+        where.setdefault(key, []).append(branch_at(start))
 
         # field 2, the label: everything up to the next line ending in a
         # comma at field indentation
@@ -78,14 +118,25 @@ def main():
             if '{ NULL, NULL }' not in vm.group(1) and 'NULL, NULL' not in vm.group(1):
                 fails.append('%s: values table is not NULL-terminated' % key)
 
-    dupes = set(k for k in keys if keys.count(k) > 1)
+    # one key written once per build is one option: the renderer list is
+    # spelled out per platform, in arms of one #if chain.  Twice in one
+    # build is the duplicate.
+    dupes = set()
+    for k, paths in where.items():
+        for i in range(len(paths)):
+            for j in range(i + 1, len(paths)):
+                if not exclusive(paths[i], paths[j]):
+                    dupes.add(k)
     if dupes:
         fails.append('duplicate keys: %s' % sorted(dupes))
 
+    # every key the file spells is one the parser found; the categories'
+    # keys are entries too and are not options
+    options  = [k for k in keys if k.startswith('doom_')]
     declared = len(re.findall(r'\n\s+"doom_[a-z0-9_]+",\n', src))
-    if len(keys) != declared:
-        fails.append('parsed %d entries but the file declares %d keys - the '
-            'parser is missing some' % (len(keys), declared))
+    if len(options) != declared:
+        fails.append('parsed %d options but the file declares %d keys - the '
+            'parser is missing some' % (len(options), declared))
     print('  %d option entries checked' % len(keys))
     for f in fails:
         print('  FAIL %s' % f)
