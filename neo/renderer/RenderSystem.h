@@ -68,10 +68,13 @@ as well, run on the desktop GL contexts that match their GLES versions.
 #endif
 /*
 The Direct3D renderers are Windows-only and the deko3d one is the Switch's,
-so the Makefile decides both: it defines HAVE_D3D11_RENDERER and
-HAVE_D3D12_RENDERER on a Windows target and HAVE_DEKO3D_RENDERER on the libnx
+so the Makefile decides both: it defines HAVE_D3D9_RENDERER,
+HAVE_D3D11_RENDERER and HAVE_D3D12_RENDERER on a Windows target and HAVE_DEKO3D_RENDERER on the libnx
 and libounce targets, and on no other.  Nothing here widens that.
 */
+#if defined(HAVE_D3D9_RENDERER)
+#define BOOM3_D3D9_RENDERER
+#endif
 #if defined(HAVE_D3D11_RENDERER)
 #define BOOM3_D3D11_RENDERER
 #endif
@@ -87,7 +90,8 @@ They share the GLSL renderers' engine side - the renderer option, the GL
 no-op entry points - and call no GL themselves.
 */
 #if defined(BOOM3_VULKAN_RENDERER) || defined(BOOM3_D3D11_RENDERER) || \
-    defined(BOOM3_D3D12_RENDERER) || defined(BOOM3_DEKO3D_RENDERER)
+    defined(BOOM3_D3D12_RENDERER) || defined(BOOM3_DEKO3D_RENDERER) || \
+    defined(BOOM3_D3D9_RENDERER)
 #define BOOM3_NATIVE_RENDERERS
 #endif
 
@@ -110,7 +114,8 @@ typedef enum {
 	R_RENDERER_VULKAN,
 	R_RENDERER_D3D11,
 	R_RENDERER_D3D12,
-	R_RENDERER_DEKO3D
+	R_RENDERER_DEKO3D,
+	R_RENDERER_D3D9
 } rendererKind_t;
 
 // whether the renderer running is the Vulkan one; it counts as a GLSL one
@@ -139,6 +144,12 @@ typedef enum {
 #define R_Deko3DRenderer()	false
 #endif
 
+#if defined(BOOM3_D3D9_RENDERER)
+#define R_D3D9Renderer()	( glConfig.renderer == R_RENDERER_D3D9 )
+#else
+#define R_D3D9Renderer()	false
+#endif
+
 // whether a renderer kind is one that draws through an API of its own; a
 // kind the build does not carry is never requested, so this needs no
 // per-renderer guard
@@ -147,7 +158,7 @@ typedef enum {
 // whether the renderer running draws through an API of its own rather than
 // GL.  Code that would otherwise call GL asks this before it does.
 #if defined(BOOM3_NATIVE_RENDERERS)
-#define R_NativeRenderer()	( R_VulkanRenderer() || R_D3D11Renderer() || R_D3D12Renderer() || R_Deko3DRenderer() )
+#define R_NativeRenderer()	( R_VulkanRenderer() || R_D3D11Renderer() || R_D3D12Renderer() || R_Deko3DRenderer() || R_D3D9Renderer() )
 #else
 #define R_NativeRenderer()	false
 #endif

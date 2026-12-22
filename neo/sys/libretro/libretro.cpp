@@ -79,6 +79,10 @@ extern "C" {
 #ifdef BOOM3_NATIVE_DISPATCH
 #include "renderer/native_dispatch.h"
 #endif
+#ifdef BOOM3_D3D9_RENDERER
+#include "../libretro-common/include/libretro_d3d9.h"
+#include "renderer/d3d9/d3d9_backend.h"
+#endif
 #ifdef BOOM3_D3D11_RENDERER
 #include "../libretro-common/include/libretro_d3d11.h"
 #include "renderer/d3d11/d3d11_backend.h"
@@ -95,11 +99,13 @@ static bool lr_vulkan( void );
 static bool lr_d3d11( void );
 static bool lr_d3d12( void );
 static bool lr_deko3d( void );
+static bool lr_d3d9( void );
 static bool lr_native( void );
 #define LR_VULKAN() lr_vulkan()
 #define LR_D3D11()  lr_d3d11()
 #define LR_D3D12()  lr_d3d12()
 #define LR_DEKO3D() lr_deko3d()
+#define LR_D3D9()   lr_d3d9()
 #define LR_NATIVE() lr_native()
 
 /* the frontend's HDR state, queried on retro_run's thread (hdr_fe_query) */
@@ -1244,11 +1250,19 @@ static bool lr_deko3d( void ) {
 #endif
 }
 
+static bool lr_d3d9( void ) {
+#ifdef BOOM3_D3D9_RENDERER
+	return libretro_renderer == R_RENDERER_D3D9;
+#else
+	return false;
+#endif
+}
+
 /* Any renderer that draws through an API of its own: there is no GL
  * context, glsm is not set up, and the present passes are the backend's.
  * Everything that asked LR_NATIVE() because it meant "not GL" asks this. */
 static bool lr_native( void ) {
-	return lr_vulkan() || lr_d3d11() || lr_d3d12() || lr_deko3d();
+	return lr_vulkan() || lr_d3d11() || lr_d3d12() || lr_deko3d() || lr_d3d9();
 }
 
 /* The display transform's lookup tables are GL textures, or the Vulkan
@@ -1273,6 +1287,10 @@ static retro_hw_context_type get_hw_context_type(void)
 #ifdef BOOM3_VULKAN_RENDERER
    if (LR_VULKAN())
       return RETRO_HW_CONTEXT_VULKAN;
+#endif
+#ifdef BOOM3_D3D9_RENDERER
+   if (LR_D3D9())
+      return RETRO_HW_CONTEXT_D3D9;
 #endif
 #ifdef BOOM3_D3D11_RENDERER
    if (LR_D3D11())
@@ -3146,6 +3164,26 @@ static bool lr_native_backend_up( void )
       return true;
    }
 #endif
+#ifdef BOOM3_D3D9_RENDERER
+   if (LR_D3D9())
+   {
+      const struct retro_hw_render_interface_d3d9 *iface = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) || !iface
+            || iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D9)
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the frontend has no Direct3D 9 render interface.\n");
+         return false;
+      }
+      native_dispatch_select(NATIVE_DISPATCH_D3D9);
+      /* d3d9_start checks the interface, shader model 3 and the formats */
+      if (!d3d9_start(iface, scr_width, scr_height))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the Direct3D 9 backend did not come up.\n");
+         return false;
+      }
+      return true;
+   }
+#endif
 #ifdef BOOM3_D3D11_RENDERER
    if (LR_D3D11())
    {
@@ -3222,6 +3260,8 @@ static const char *lr_native_name( void )
       return "d3d12";
    if (LR_DEKO3D())
       return "deko3d";
+   if (LR_D3D9())
+      return "d3d9";
    return "vulkan";
 }
 #endif
@@ -4232,6 +4272,10 @@ static rendererKind_t renderer_auto(void)
       case RETRO_HW_CONTEXT_VULKAN:
          return R_RENDERER_VULKAN;
 #endif
+#ifdef BOOM3_D3D9_RENDERER
+      case RETRO_HW_CONTEXT_D3D9:
+         return R_RENDERER_D3D9;
+#endif
 #ifdef BOOM3_D3D11_RENDERER
       case RETRO_HW_CONTEXT_D3D11:
          return R_RENDERER_D3D11;
@@ -4283,6 +4327,10 @@ static rendererKind_t renderer_option(void)
    if (!strcmp(var.value, "vulkan"))
       return R_RENDERER_VULKAN;
 #endif
+#ifdef BOOM3_D3D9_RENDERER
+   if (!strcmp(var.value, "d3d9"))
+      return R_RENDERER_D3D9;
+#endif
 #ifdef BOOM3_D3D11_RENDERER
    if (!strcmp(var.value, "d3d11"))
       return R_RENDERER_D3D11;
@@ -4306,6 +4354,25 @@ static bool initialize_opengl(void)
 {
    glsm_ctx_params_t params = {0};
 
+#ifdef BOOM3_D3D9_RENDERER
+   if (LR_D3D9())
+   {
+      /* the frontend lends its device, by turns (libretro_d3d9.h) */
+      hw_render.context_type    = RETRO_HW_CONTEXT_D3D9;
+      hw_render.version_major   = 9;
+      hw_render.version_minor   = 0;
+      hw_render.context_reset   = context_reset;
+      hw_render.context_destroy = context_destroy;
+      hw_render.cache_context   = false;
+      if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 9 context from the frontend.\n");
+         return false;
+      }
+      libretro_shared_context = false;
+      return true;
+   }
+#endif
 #ifdef BOOM3_D3D11_RENDERER
    if (LR_D3D11())
    {

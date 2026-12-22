@@ -52,11 +52,13 @@ done
 
 echo "-- Direct3D: not on a platform that has no Direct3D, even when asked for"
 for p in unix osx libnx libounce; do
+	expect "$p" HAVE_D3D9_RENDERER 0 HAVE_D3D9_RENDERER=1
 	expect "$p" HAVE_D3D11_RENDERER 0 HAVE_D3D11_RENDERER=1
 	expect "$p" HAVE_D3D12_RENDERER 0 HAVE_D3D12_RENDERER=1
 done
 
 echo "-- Direct3D: available to ask for on Windows"
+expect win HAVE_D3D9_RENDERER 1 HAVE_D3D9_RENDERER=1
 expect win HAVE_D3D11_RENDERER 1 HAVE_D3D11_RENDERER=1
 expect win HAVE_D3D12_RENDERER 1 HAVE_D3D12_RENDERER=1
 

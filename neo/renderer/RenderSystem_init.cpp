@@ -515,6 +515,7 @@ renderers report theirs.  No GL entry point is ever called.
 */
 static const char *R_NativeRendererName( rendererKind_t kind ) {
 	switch ( kind ) {
+		case R_RENDERER_D3D9:   return "Direct3D 9";
 		case R_RENDERER_D3D11:  return "Direct3D 11";
 		case R_RENDERER_D3D12:  return "Direct3D 12";
 		case R_RENDERER_DEKO3D: return "deko3d";
@@ -525,6 +526,7 @@ static const char *R_NativeRendererName( rendererKind_t kind ) {
 // the API level each backend asks its device for
 static const char *R_NativeRendererVersion( rendererKind_t kind ) {
 	switch ( kind ) {
+		case R_RENDERER_D3D9:   return "9.0c";
 		case R_RENDERER_D3D11:  return "11.0";
 		case R_RENDERER_D3D12:  return "12.0";
 		case R_RENDERER_DEKO3D: return "1.0";

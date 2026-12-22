@@ -11,10 +11,11 @@ HAVE_GLSL_RENDERERS ?= 1
 # the Vulkan renderer, on desktop builds; the frontend serves it a Vulkan context
 HAVE_VULKAN_RENDERER ?= 1
 # The Direct3D renderers; the frontend serves them a device through
-# libretro_d3d11.h / libretro_d3d12.h, so they can only exist on Windows
+# libretro_d3d9.h / libretro_d3d11.h / libretro_d3d12.h, so they can only exist on Windows
 # targets, which the D3_OSTYPE test further down enforces.  Off until the
 # backend each one dispatches to is in the tree.
 HAVE_D3D11_RENDERER ?= 0
+HAVE_D3D9_RENDERER ?= 0
 HAVE_D3D12_RENDERER ?= 0
 # The deko3d renderer: Nintendo Switch and Switch 2 only, where deko3d is the
 # native API.  It is never defaulted on here - the libnx and libounce targets
@@ -379,6 +380,7 @@ endif
 # there is nothing to build from on another platform.
 ifneq ($(D3_OSTYPE), windows)
    override HAVE_D3D11_RENDERER := 0
+   override HAVE_D3D9_RENDERER := 0
    override HAVE_D3D12_RENDERER := 0
 endif
 
@@ -439,6 +441,11 @@ ifeq ($(HAVE_D3D12_RENDERER),1)
    CFLAGS   += -DHAVE_D3D12_RENDERER -DHAVE_D3D12
    CXXFLAGS += -DHAVE_D3D12_RENDERER -DHAVE_D3D12
 endif
+ifeq ($(HAVE_D3D9_RENDERER),1)
+   # d3d9.h is in mingw-w64 and in the Windows SDK alike
+   CFLAGS   += -DHAVE_D3D9_RENDERER
+   CXXFLAGS += -DHAVE_D3D9_RENDERER
+endif
 ifeq ($(HAVE_DEKO3D_RENDERER),1)
    # deko3d comes from devkitPro, whose include path the switch rules above
    # have already put in CFLAGS
@@ -450,13 +457,13 @@ endif
 # One engine side drives every native renderer through the vkb_ functions.
 # The Vulkan backend defines those names itself, so a build whose only
 # native renderer is Vulkan calls it directly and none of this is compiled.
-# Every other backend defines its own names (d3d11_, d3d12_, deko3d_), so a
+# Every other backend defines its own names (d3d9_, d3d11_, d3d12_, deko3d_), so a
 # build with any of them has the dispatcher own the vkb_ names and forward
 # to the renderer that is up (renderer/native_dispatch.c) - whether or not
 # Vulkan is there beside it.  It can be forced on with Vulkan alone, which
 # is how the dispatcher is gated against the Vulkan frame hashes on Linux.
 BOOM3_NATIVE_DISPATCH ?= 0
-ifneq (,$(filter 1,$(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
+ifneq (,$(filter 1,$(HAVE_D3D9_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
    BOOM3_NATIVE_DISPATCH := 1
 endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)

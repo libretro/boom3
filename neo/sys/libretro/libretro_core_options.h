@@ -85,6 +85,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER)
       " The Direct3D renderers draw on the device the frontend's D3D driver already holds, with shader bytecode compiled ahead of the build rather than at a draw: 'Direct3D 11' on a feature level 11 device, 'Direct3D 12' with its pipeline states built when the backend comes up and when a material is parsed, never at a draw."
 #endif
+#if defined(BOOM3_D3D9_RENDERER)
+      " 'Direct3D 9' draws on the frontend's Direct3D 9 device with shader model 3 bytecode, likewise compiled ahead of the build."
+#endif
       ,
       NULL,
       NULL,
@@ -96,6 +99,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          { "es31", "ES3.1 (OpenGL 4.3 Core)" },
 #if defined(BOOM3_VULKAN_RENDERER)
          { "vulkan", "Vulkan" },
+#endif
+#if defined(BOOM3_D3D9_RENDERER)
+         { "d3d9", "Direct3D 9" },
 #endif
 #if defined(BOOM3_D3D11_RENDERER)
          { "d3d11", "Direct3D 11" },

@@ -95,6 +95,21 @@ static const struct native_backend native_d3d12 =
 };
 #endif
 
+/* --- the Direct3D 9 backend --------------------------------------------- */
+
+#ifdef HAVE_D3D9_RENDERER
+#include "d3d9/d3d9_backend.h"
+
+static const struct native_backend native_d3d9 =
+{
+#define NATIVE_FN(ret, name, params, args)  d3d9_##name,
+#define NATIVE_VOID(name, params, args)     d3d9_##name,
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+#endif
+
 /* --- the deko3d backend ------------------------------------------------- */
 
 #ifdef HAVE_DEKO3D_RENDERER
@@ -121,6 +136,8 @@ static const struct native_backend *native_up = &native_d3d11;
 static const struct native_backend *native_up = &native_d3d12;
 #elif defined(HAVE_DEKO3D_RENDERER)
 static const struct native_backend *native_up = &native_deko3d;
+#elif defined(HAVE_D3D9_RENDERER)
+static const struct native_backend *native_up = &native_d3d9;
 #else
 static const struct native_backend *native_up = NULL;
 #endif
@@ -147,6 +164,11 @@ int native_dispatch_select(enum native_dispatch_backend backend)
 #ifdef HAVE_DEKO3D_RENDERER
       case NATIVE_DISPATCH_DEKO3D:
          native_up = &native_deko3d;
+         return 1;
+#endif
+#ifdef HAVE_D3D9_RENDERER
+      case NATIVE_DISPATCH_D3D9:
+         native_up = &native_d3d9;
          return 1;
 #endif
       default:

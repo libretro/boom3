@@ -15,7 +15,7 @@ if ! command -v "$CC" > /dev/null 2>&1; then
 	exit 0
 fi
 
-sources=$(find "$neo/renderer/d3d11" "$neo/renderer/d3d12" -name '*.c' 2>/dev/null | sort)
+sources=$(find "$neo/renderer/d3d9" "$neo/renderer/d3d11" "$neo/renderer/d3d12" -name '*.c' 2>/dev/null | sort)
 # the dispatcher holds the backend in its table, so it is compiled with it
 [ -n "$sources" ] && sources="$sources $neo/renderer/native_dispatch.c"
 if [ -z "$sources" ]; then
@@ -32,14 +32,14 @@ fail=0
 # a build error on the day someone turns the renderer on, and a silent
 # wrong value if the collision is between two enumerators of the same
 # spelling.  The backends' own enumerations are DX11_ and DX12_.
-for hdr in $(find "$neo/renderer/d3d11" "$neo/renderer/d3d12" -name '*.h' 2>/dev/null | sort); do
+for hdr in $(find "$neo/renderer/d3d9" "$neo/renderer/d3d11" "$neo/renderer/d3d12" -maxdepth 1 -name '*.h' 2>/dev/null | sort); do
 	# an enumerator or macro the backend itself defines, in Microsoft's prefix
-	bad=$(sed -n -E 's/^[[:space:]]*(D3D1[12]_[A-Z0-9_]+)[[:space:]]*(=|,).*/\1/p; s/^[[:space:]]*#[[:space:]]*define[[:space:]]+(D3D1[12]_[A-Z0-9_]+).*/\1/p' "$hdr" \
-		| grep -v -E '^(D3D11|D3D12)_(INTERNAL|BACKEND)_H$' || true)
+	bad=$(sed -n -E 's/^[[:space:]]*(D3D(9|1[12]|[A-Z]+)_[A-Z0-9_]+)[[:space:]]*(=|,).*/\1/p; s/^[[:space:]]*#[[:space:]]*define[[:space:]]+(D3D(9|1[12]|[A-Z]+)_[A-Z0-9_]+).*/\1/p' "$hdr" \
+		| grep -v -E '^(D3D9|D3D11|D3D12)_(INTERNAL|BACKEND)_H$' || true)
 	if [ -n "$bad" ]; then
 		echo "FAILED  ${hdr#$neo/} defines these in Microsoft's namespace:"
 		echo "$bad" | sed 's/^/          /'
-		echo "        the backends' own names are DX11_ and DX12_"
+		echo "        the backends' own names are DX9_, DX11_ and DX12_"
 		fail=1
 	fi
 done
@@ -49,7 +49,7 @@ for src in $sources; do
 	if "$CC" -std=c89 -pedantic -Wall -Wextra -Wno-long-long -Wno-unused-parameter \
 			-Werror=implicit-function-declaration -c -o /dev/null "$src" \
 			-I"$neo" -I"$neo/sys/libretro-common/include" \
-			-I"$neo/renderer" -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DHAVE_D3D12 -DHAVE_D3D12_RENDERER -DBOOM3_NATIVE_DISPATCH 2>"$here/err.log"; then
+			-I"$neo/renderer" -DHAVE_D3D9_RENDERER -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DHAVE_D3D12 -DHAVE_D3D12_RENDERER -DBOOM3_NATIVE_DISPATCH 2>"$here/err.log"; then
 		echo ok
 	else
 		echo FAILED
@@ -69,11 +69,11 @@ if [ $fail -eq 0 ] && command -v "${NM_MINGW:-x86_64-w64-mingw32-nm}" > /dev/nul
 	for src in $sources; do
 		"$CC" -std=c89 -c -o "$objdir/$(basename "$src" .c).o" "$src" \
 			-I"$neo" -I"$neo/sys/libretro-common/include" \
-			-I"$neo/renderer" -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DHAVE_D3D12 -DHAVE_D3D12_RENDERER -DBOOM3_NATIVE_DISPATCH 2> /dev/null || true
+			-I"$neo/renderer" -DHAVE_D3D9_RENDERER -DHAVE_D3D11 -DHAVE_D3D11_RENDERER -DHAVE_D3D12 -DHAVE_D3D12_RENDERER -DBOOM3_NATIVE_DISPATCH 2> /dev/null || true
 	done
 	defined=$("$NM" --defined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* [TtDdBbRr] //p' | sort -u)
 	wanted=$("$NM" --undefined-only "$objdir"/*.o 2>/dev/null | sed -n 's/.* U //p' | sort -u \
-		| grep -E '^(d3d1[12]|dx1[12])_' || true)
+		| grep -E '^(d3d9|dx9|d3d1[12]|dx1[12])_' || true)
 	missing=""
 	for sym in $wanted; do
 		echo "$defined" | grep -qx "$sym" || missing="$missing $sym"
@@ -95,6 +95,19 @@ fi
 if [ -f "$here/../d3d11_host/d3d11_host.c" ]; then
 	printf 'tools/d3d11_host/d3d11_host.c: '
 	if "$CC" -std=c89 -pedantic -Wall -Wno-long-long -c -o /dev/null "$here/../d3d11_host/d3d11_host.c" \
+			-I"$neo/sys/libretro-common/include" 2>"$here/err.log"; then
+		echo ok
+	else
+		echo FAILED
+		cat "$here/err.log"
+		fail=1
+	fi
+	rm -f "$here/err.log"
+fi
+
+if [ -f "$here/../d3d9_host/d3d9_host.c" ]; then
+	printf 'tools/d3d9_host/d3d9_host.c: '
+	if "$CC" -std=c89 -pedantic -Wall -Wno-long-long -c -o /dev/null "$here/../d3d9_host/d3d9_host.c" \
 			-I"$neo/sys/libretro-common/include" 2>"$here/err.log"; then
 		echo ok
 	else
