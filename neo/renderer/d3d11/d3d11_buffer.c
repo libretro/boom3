@@ -135,14 +135,17 @@ int d3d11_static_alloc(size_t bytes, int indexes, unsigned *buffer, unsigned *of
 {
    unsigned i;
    unsigned need;
+   unsigned at;
 
    if (!d3d11.device || !bytes || !buffer || !offset)
       return 0;
    if (bytes > DX11_STATIC_BUFFER_BYTES)
       return 0;
 
-   /* 16 bytes keeps a vertex's float4s aligned and costs nothing */
-   need = dx11_align_up((unsigned)bytes, 16);
+   /* a vertex block starts at a multiple of every stride drawn: 240 is
+    * a multiple of the draw vertex's 60 and the shadow vertex's 16, so
+    * its offset is a whole base vertex whatever was put before it */
+   need = indexes ? 4u : 240u;
 
    for (i = 0; i < DX11_MAX_STATIC_BUFFERS; i++)
    {
@@ -156,12 +159,13 @@ int d3d11_static_alloc(size_t bytes, int indexes, unsigned *buffer, unsigned *of
       else if (sb->indexes != (unsigned char)(indexes != 0))
          continue;
 
-      if (DX11_STATIC_BUFFER_BYTES - sb->used < need)
+      at = (sb->used + need - 1u) / need * need;
+      if (at > DX11_STATIC_BUFFER_BYTES || DX11_STATIC_BUFFER_BYTES - at < (unsigned)bytes)
          continue;
 
       *buffer = i + 1;          /* 0 is no buffer */
-      *offset = sb->used;
-      sb->used += need;
+      *offset = at;
+      sb->used = at + (unsigned)bytes;
       return 1;
    }
    return 0;

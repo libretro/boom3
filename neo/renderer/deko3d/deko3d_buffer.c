@@ -45,10 +45,14 @@ int deko3d_static_alloc(size_t bytes, int indexes, unsigned *buffer, unsigned *o
 {
    unsigned i;
    unsigned need;
+   unsigned at;
 
    if (!dko.device || !bytes || !buffer || !offset || bytes > DKO_STATIC_BUFFER_BYTES)
       return 0;
-   need = ((unsigned)bytes + 15u) & ~15u;
+   /* a vertex block starts at a multiple of every stride drawn: 240 is
+    * a multiple of the draw vertex's 60 and the shadow vertex's 16, so
+    * its offset is a whole base vertex whatever was put before it */
+   need = indexes ? 4u : 240u;
 
    for (i = 0; i < DKO_MAX_STATIC_BUFFERS; i++)
    {
@@ -67,11 +71,12 @@ int deko3d_static_alloc(size_t bytes, int indexes, unsigned *buffer, unsigned *o
       else if (sb->indexes != (unsigned char)(indexes != 0))
          continue;
 
-      if (DKO_STATIC_BUFFER_BYTES - sb->used < need)
+      at = (sb->used + need - 1u) / need * need;
+      if (at > DKO_STATIC_BUFFER_BYTES || DKO_STATIC_BUFFER_BYTES - at < (unsigned)bytes)
          continue;
       *buffer = i + 1;          /* 0 is the frame's ring */
-      *offset = sb->used;
-      sb->used += need;
+      *offset = at;
+      sb->used = at + (unsigned)bytes;
       return 1;
    }
    return 0;
