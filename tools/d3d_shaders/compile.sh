@@ -36,6 +36,13 @@
 #                                           is why the SPIR-V goes back to
 #                                           GLSL on the way)
 #
+# Direct3D 9 takes shader model 3 bytecode, which the same two compilers
+# write (fxc /T vs_3_0, vkd3d-compiler -b d3dbc).  That model has no vertex
+# index, so the GLSL is compiled once more with D3D9 defined, which gives
+# the fullscreen passes their three corners as vertexes; and it has no
+# constant buffers, so d3dbc.py writes beside each shader where each
+# constant register it reads lies in the engine's blocks.
+#
 # deko3d takes DKSH and nothing else, so that is what its renderer carries;
 # the GLSL uam is handed is a temporary like the HLSL.  Vertex and fragment
 # shaders only, as for D3D11.
@@ -58,6 +65,7 @@ src="$here/../../neo/renderer/vk/shaders"
 dxbcout="$here/../../neo/renderer/d3d11/dxbc"
 dxilout="$here/../../neo/renderer/d3d12/dxil"
 dkshout="$here/../../neo/renderer/deko3d/dksh"
+d3dbcout="$here/../../neo/renderer/d3d9/d3dbc"
 
 stages=all
 dxbc_cc=
@@ -66,6 +74,8 @@ dxil_cc=
 dxil_by=
 dksh_cc=
 dksh_by=
+d3dbc_cc=
+d3dbc_by=
 for arg in "$@"; do
 	case $arg in
 		stages=*) stages=${arg#stages=} ;;
@@ -86,6 +96,15 @@ if [ "$stages" = all ]; then
 		dxbc_by=$(vkd3d-compiler --version | sed 's/^vkd3d shader compiler version /vkd3d-compiler /')
 	else
 		echo "note: neither fxc nor an HLSL-capable vkd3d-compiler found, DXBC not built" >&2
+	fi
+	if have fxc; then
+		d3dbc_cc=fxc
+		d3dbc_by="fxc"
+	elif have vkd3d-compiler && vkd3d-compiler -x hlsl --print-target-types 2>/dev/null | grep -q '^ *d3dbc '; then
+		d3dbc_cc=vkd3d
+		d3dbc_by=$(vkd3d-compiler --version | sed 's/^vkd3d shader compiler version /vkd3d-compiler /')
+	else
+		echo "note: neither fxc nor a vkd3d-compiler that writes shader model 3 found, Direct3D 9 bytecode not built" >&2
 	fi
 	if have dxc; then
 		dxil_cc=dxc
@@ -217,6 +236,19 @@ echo "$variants" | while read -r name file profile defines; do
 	spirv-cross --hlsl --shader-model 60 --output "$hlsltmp/$name.sm60.hlsl" "$tmp/$name.spv" \
 		> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to HLSL (SM 6.0) failed"; cat "$tmp/log"; exit 1; }
 
+	# Direct3D 9: shader model 3, from the GLSL with D3D9 defined.  No
+	# compute, and not the in-place composite, which reads the frame as
+	# an input attachment.
+	d3d9=
+	if [ "$profile" != cs ] && [ "$name" != hdr_composite_inplace_frag ]; then
+		d3d9=1
+		glslangValidator -V --target-env vulkan1.0 -S "$stage" -I"$src" -DD3D9=1 $defines \
+			-o "$tmp/$name.d3d9.spv" "$src/$file" > "$tmp/log" 2>&1 \
+			|| { echo "$name: GLSL to SPIR-V (Direct3D 9) failed"; cat "$tmp/log"; exit 1; }
+		spirv-cross --hlsl --shader-model 30 --output "$hlsltmp/$name.sm30.hlsl" "$tmp/$name.d3d9.spv" \
+			> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to HLSL (SM 3.0) failed"; cat "$tmp/log"; exit 1; }
+	fi
+
 	# deko3d's compiler reads GL's GLSL: the bindings stay, the set goes
 	if [ "$profile" != cs ]; then
 		spirv-cross --version 460 --no-es --separate-shader-objects \
@@ -256,6 +288,23 @@ echo "$variants" | while read -r name file profile defines; do
 			"$dxbc_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
 	fi
 
+	if [ -n "$d3dbc_cc" ] && [ -n "$d3d9" ]; then
+		if [ "$d3dbc_cc" = fxc ]; then
+			fxc /nologo /T "${profile}_3_0" /E main /O3 /Fo "$tmp/$name.d3dbc" \
+				"$hlsltmp/$name.sm30.hlsl" > "$tmp/log" 2>&1 \
+				|| { echo "$name: HLSL to shader model 3 failed"; cat "$tmp/log"; exit 1; }
+		else
+			vkd3d-compiler -x hlsl -b d3dbc -p "${profile}_3_0" -e main \
+				-o "$tmp/$name.d3dbc" "$hlsltmp/$name.sm30.hlsl" > "$tmp/log" 2>&1 \
+				|| { echo "$name: HLSL to shader model 3 failed"; cat "$tmp/log"; exit 1; }
+		fi
+		spirv-cross "$tmp/$name.d3d9.spv" --reflect > "$tmp/$name.json" 2> "$tmp/log" \
+			|| { echo "$name: SPIR-V reflection failed"; cat "$tmp/log"; exit 1; }
+		python3 "$here/d3dbc.py" emit "$name" "$profile" "$tmp/$name.d3dbc" "$hlsltmp/$name.sm30.hlsl" \
+			"$tmp/$name.json" "$file -DD3D9=1 $defines" "$d3dbc_by" \
+			"$(python3 "$here/dxbc.py" srchash "$file" $defines -DD3D9=1)"
+	fi
+
 	if [ -n "$dxil_cc" ]; then
 		mkdir -p "$dxilout"
 		if [ "$dxil_cc" = dxc ]; then
@@ -291,6 +340,11 @@ fi
 if [ -n "$dxil_cc" ]; then
 	python3 "$here/dxbc.py" index d3d12
 	python3 "$here/dxbc.py" check d3d12
+fi
+
+if [ -n "$d3dbc_cc" ]; then
+	python3 "$here/d3dbc.py" index
+	python3 "$here/d3dbc.py" check
 fi
 
 if [ -n "$dksh_cc" ]; then

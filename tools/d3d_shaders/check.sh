@@ -35,7 +35,7 @@ fi
 
 # and nothing may have been left behind in the tree
 stray=$(find "$here" "$here/../../neo/renderer/d3d11" "$here/../../neo/renderer/d3d12" \
-	"$here/../../neo/renderer/deko3d" \
+	"$here/../../neo/renderer/deko3d" "$here/../../neo/renderer/d3d9" \
 	\( -name '*.hlsl' -o -name '*.glsl' -o -name '*.dksh' \) 2>/dev/null || true)
 if [ -n "$stray" ]; then
 	echo "FAILED: shader source or loose bytecode was written into the tree:"
@@ -49,3 +49,4 @@ echo "$n shader variants reach the bytecode stage, no HLSL left in the tree"
 
 # the D3D11 bytecode the tree carries: whole, and built from this GLSL
 python3 "$here/dxbc.py" check
+python3 "$here/d3dbc.py" check

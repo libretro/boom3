@@ -1,6 +1,6 @@
 /* blit.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: uam 1.1.0
- * source-sha256: 58f7c6b561da5edad5bc725978c3ae681b35735fb9e34c5f97913f01592f8288
+ * source-sha256: e7e5d101442ca54993f5fa9a5c05d3ea8995bd889c4e8ef94d2d452ae8ea40c6
  */
 static const unsigned char dksh_blit_vert[] = {
  0x44, 0x4b, 0x53, 0x48, 0x18, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,

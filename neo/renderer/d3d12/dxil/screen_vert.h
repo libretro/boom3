@@ -1,6 +1,6 @@
 /* screen.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: spirv2dxil (Mesa 25.2.8)
- * source-sha256: 7f0fb279f77fa2768fc904292894bc9b68c5f822712cde3e1222f9014bbcf728
+ * source-sha256: db665dda1efcfceeab96b90d5c0a68a467b8d7787797dba37329a644d01b5e38
  */
 static const unsigned char dxil_screen_vert[] = {
  0x44, 0x58, 0x42, 0x43, 0xbe, 0x73, 0xa8, 0xb7, 0x35, 0x03, 0x8b, 0xd6, 0x40, 0x83, 0x9e, 0xa6,

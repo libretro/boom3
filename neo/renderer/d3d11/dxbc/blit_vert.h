@@ -1,6 +1,6 @@
 /* blit.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: vkd3d-compiler 2.1 using vkd3d-shader 2.1
- * source-sha256: 58f7c6b561da5edad5bc725978c3ae681b35735fb9e34c5f97913f01592f8288
+ * source-sha256: e7e5d101442ca54993f5fa9a5c05d3ea8995bd889c4e8ef94d2d452ae8ea40c6
  */
 static const unsigned char dxbc_blit_vert[] = {
  0x44, 0x58, 0x42, 0x43, 0x90, 0xaa, 0xee, 0xfe, 0x79, 0x47, 0x3b, 0x44, 0x33, 0x10, 0x5e, 0x89,

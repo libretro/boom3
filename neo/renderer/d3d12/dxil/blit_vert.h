@@ -1,6 +1,6 @@
 /* blit.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: spirv2dxil (Mesa 25.2.8)
- * source-sha256: 58f7c6b561da5edad5bc725978c3ae681b35735fb9e34c5f97913f01592f8288
+ * source-sha256: e7e5d101442ca54993f5fa9a5c05d3ea8995bd889c4e8ef94d2d452ae8ea40c6
  */
 static const unsigned char dxil_blit_vert[] = {
  0x44, 0x58, 0x42, 0x43, 0xa6, 0x4c, 0x54, 0xd5, 0xe0, 0x96, 0xa8, 0xdc, 0xf3, 0x99, 0xf6, 0x64,

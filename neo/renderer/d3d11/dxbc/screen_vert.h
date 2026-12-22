@@ -1,6 +1,6 @@
 /* screen.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: vkd3d-compiler 2.1 using vkd3d-shader 2.1
- * source-sha256: 7f0fb279f77fa2768fc904292894bc9b68c5f822712cde3e1222f9014bbcf728
+ * source-sha256: db665dda1efcfceeab96b90d5c0a68a467b8d7787797dba37329a644d01b5e38
  */
 static const unsigned char dxbc_screen_vert[] = {
  0x44, 0x58, 0x42, 0x43, 0x6e, 0xf6, 0xc3, 0x85, 0x6b, 0x71, 0xee, 0x92, 0xe4, 0x45, 0xce, 0x9d,
