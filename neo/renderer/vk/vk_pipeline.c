@@ -688,9 +688,19 @@ static VkPipeline vkb_pipeline_make(const vkb_pipeline_key_t *key)
    gci.pColorBlendState    = &cb;
    gci.pDynamicState       = &dy;
    gci.layout              = vkb.pipelineLayout;
-   gci.renderPass          = inplace ? vkb.inplacePass[format]
-                           : post ? vkb.postPass[format] : vkb.renderPass[format];
+   /* Through the calls that make a pass the first time it is asked for,
+    * not out of their tables: pipelines are warmed for a scene format
+    * before the first target of that format exists - at an HDR toggle,
+    * ahead of the frame that makes the scene image - and the table's slot
+    * is still empty then.  A pipeline made against no render pass is not
+    * one the device has to honour: its blend state belongs to the pass's
+    * attachments. */
+   gci.renderPass          = inplace ? vkb_inplace_render_pass((enum vkb_format)format)
+                           : post ? vkb_post_render_pass((enum vkb_format)format)
+                           : vkb_scene_render_pass((enum vkb_format)format, 0);
    gci.subpass             = 0;
+   if (gci.renderPass == VK_NULL_HANDLE)
+      return VK_NULL_HANDLE;
    if (vk.vkCreateGraphicsPipelines(vkb.device, vkb.pipelineCache, 1, &gci, NULL, &pipeline) != VK_SUCCESS)
       return VK_NULL_HANDLE;
    return pipeline;
