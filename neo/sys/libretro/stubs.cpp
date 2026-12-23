@@ -104,8 +104,28 @@ const char *Sys_GetLocalizedScancodeName(int scancode) {
     return "";
 }
 
+/* the pad's buttons by the names the frontend has for them; with "Pad", so
+ * that its A is not taken for the keyboard's */
 const char *Sys_GetLocalizedJoyKeyName(int key) {
-    return "";
+	switch (key) {
+	case K_JOY_BTN_SOUTH:     return "Pad B";
+	case K_JOY_BTN_EAST:      return "Pad A";
+	case K_JOY_BTN_WEST:      return "Pad Y";
+	case K_JOY_BTN_NORTH:     return "Pad X";
+	case K_JOY_BTN_BACK:      return "Pad Select";
+	case K_JOY_BTN_START:     return "Pad Start";
+	case K_JOY_BTN_LSTICK:    return "Pad L3";
+	case K_JOY_BTN_RSTICK:    return "Pad R3";
+	case K_JOY_BTN_LSHOULDER: return "Pad L1";
+	case K_JOY_BTN_RSHOULDER: return "Pad R1";
+	case K_JOY_TRIGGER1:      return "Pad L2";
+	case K_JOY_TRIGGER2:      return "Pad R2";
+	case K_JOY_DPAD_UP:       return "Pad Up";
+	case K_JOY_DPAD_DOWN:     return "Pad Down";
+	case K_JOY_DPAD_LEFT:     return "Pad Left";
+	case K_JOY_DPAD_RIGHT:    return "Pad Right";
+	}
+	return NULL;
 }
 
 int Sys_GetKeynumForScancodeName(const char *scancodeName) {

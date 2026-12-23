@@ -620,6 +620,11 @@ static void input_poll(void) { }
 /* look=from,to,value: the right stick's vertical axis held between two
  * frames, as egl_host takes it */
 static int look_from = -1, look_to = -1, look_val = 0;
+/* stick=from,to,x,y: the left stick held there between two frames; given
+ * more than once to steer a menu's cursor */
+#define STICK_HOLDS 64
+static struct { int from, to, x, y; } stick_holds[STICK_HOLDS];
+static int stick_hold_count;
 /* pad=from,to,id: a joypad button (its RETRO_DEVICE_ID_JOYPAD number) held
  * between two frames; given more than once for more buttons or presses */
 static unsigned pad_device = RETRO_DEVICE_JOYPAD;
@@ -638,6 +643,10 @@ static int16_t input_state(unsigned a, unsigned b, unsigned c, unsigned d)
    if (b == RETRO_DEVICE_ANALOG && c == RETRO_DEVICE_INDEX_ANALOG_RIGHT && d == RETRO_DEVICE_ID_ANALOG_Y
          && frame_index >= look_from && frame_index < look_to)
       return (int16_t)look_val;
+   if (b == RETRO_DEVICE_ANALOG && c == RETRO_DEVICE_INDEX_ANALOG_LEFT)
+      for (i = 0; i < stick_hold_count; i++)
+         if (frame_index >= stick_holds[i].from && frame_index < stick_holds[i].to)
+            return (int16_t)(d == RETRO_DEVICE_ID_ANALOG_Y ? stick_holds[i].y : stick_holds[i].x);
    return 0;
 }
 
@@ -840,6 +849,13 @@ int main(int argc, char **argv)
          frame_times = atoi(eq + 1);
       else if (!strcmp(argv[i], "device"))
          pad_device = (unsigned)atoi(eq + 1);
+      else if (!strcmp(argv[i], "stick"))
+      {
+         if (stick_hold_count < STICK_HOLDS && sscanf(eq + 1, "%d,%d,%d,%d",
+               &stick_holds[stick_hold_count].from, &stick_holds[stick_hold_count].to,
+               &stick_holds[stick_hold_count].x, &stick_holds[stick_hold_count].y) == 4)
+            stick_hold_count++;
+      }
       else if (!strcmp(argv[i], "pad"))
       {
          if (pad_hold_count < PAD_HOLDS && sscanf(eq + 1, "%d,%d,%d", &pad_holds[pad_hold_count].from,

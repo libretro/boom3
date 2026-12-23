@@ -90,6 +90,35 @@ void idSessionLocal::StartMenu( bool playIntro ) {
 }
 
 /*
+===============
+Session_SuggestSaveName
+
+A save needs a name and a name needs a keyboard, and the menu's own Save
+button is off while the box for the name is empty.  So the box is given the
+first "Save <n>" that is free, and a pad can make a new save.
+===============
+*/
+static idStr session_suggestedSaveName;
+
+static void Session_SuggestSaveName( idUserInterface *gui ) {
+	idStr game = cvarSystem->GetCVarString( "fs_game" );
+	for ( int n = 1; n < 1000; n++ ) {
+		session_suggestedSaveName = va( "Save %d", n );
+		idStr file = session_suggestedSaveName;
+		sessLocal.ScrubSaveGameFileName( file );
+		file = "savegames/" + file;
+		file.SetFileExtension( ".save" );
+		idFile *taken = game.Length() ? fileSystem->OpenFileRead( file, true, game )
+				: fileSystem->OpenFileRead( file );
+		if ( taken == NULL ) {
+			break;
+		}
+		fileSystem->CloseFile( taken );
+	}
+	gui->SetStateString( "saveGameName", session_suggestedSaveName );
+}
+
+/*
 =================
 idSessionLocal::SetGUI
 =================
@@ -107,6 +136,7 @@ void idSessionLocal::SetGUI( idUserInterface *gui, HandleGuiCommand_t handle ) {
 
 	if ( guiActive == guiMainMenu ) {
 		SetSaveGameGuiVars();
+		Session_SuggestSaveName( guiActive );
 		SetMainMenuGuiVars();
 	} else if ( guiActive == guiRestartMenu ) {
 		SetSaveGameGuiVars();
@@ -401,28 +431,6 @@ bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
 
 	if ( !idStr::Icmp( cmd, "saveGame" ) ) {
 		const char *saveGameName = guiActive->State().GetString("saveGameName");
-		// A save needs a name and a name needs a keyboard.  With none
-		// typed and none picked from the list, the save is given the first
-		// "Save <n>" that is free, so a pad can make a new one.
-		idStr freeName;
-		if ( !saveGameName || !saveGameName[0] ) {
-			for ( int n = 1; n < 1000; n++ ) {
-				freeName = va( "Save %d", n );
-				idStr freeFile = freeName;
-				sessLocal.ScrubSaveGameFileName( freeFile );
-				freeFile = "savegames/" + freeFile;
-				freeFile.SetFileExtension( ".save" );
-				idStr freeGame = cvarSystem->GetCVarString( "fs_game" );
-				idFile *taken = freeGame.Length() ? fileSystem->OpenFileRead( freeFile, true, freeGame )
-						: fileSystem->OpenFileRead( freeFile );
-				if ( taken == NULL ) {
-					break;
-				}
-				fileSystem->CloseFile( taken );
-			}
-			guiActive->SetStateString( "saveGameName", freeName );
-			saveGameName = guiActive->State().GetString( "saveGameName" );
-		}
 		if ( saveGameName && saveGameName[0] ) {
 
 			// First see if the file already exists unless they pass '1' to authorize the overwrite
@@ -466,6 +474,9 @@ bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
 			SetSaveGameGuiVars( );
 			// DG: select item 0 => select savegame just created (should be on top as it's newest)
 			guiActive->SetStateInt( "loadgame_sel_0", 0 );
+			if ( !session_suggestedSaveName.Cmp( guiActive->State().GetString( "saveGameName" ) ) ) {
+				Session_SuggestSaveName( guiActive );
+			}
 			guiActive->StateChanged( com_frameTime );
 		}
 		return true;
@@ -931,6 +942,9 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 
 		if ( !idStr::Icmp( cmd, "resetdefaults" ) ) {
 			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "exec default.cfg" );
+			// that unbinds everything: the core's own defaults go on again
+			cvarSystem->SetCVarInteger( "lr_keyBinds", 0 );
+			cvarSystem->SetCVarInteger( "lr_padBinds", 0 );
 			guiMainMenu->SetKeyBindingNames();
 			continue;
 		}
@@ -940,8 +954,22 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 			if ( args.Argc() - icmd >= 2 ) {
 				int key = atoi( args.Argv( icmd++ ) );
 				idStr bind = args.Argv( icmd++ );
-				if ( idKeyInput::NumBinds( bind ) >= 2 && !idKeyInput::KeyIsBoundTo( key, bind ) ) {
-					idKeyInput::UnbindBinding( bind );
+				// The keyboard and the pad each have their own: a new pad
+				// button takes the place of the pad's, and leaves the
+				// keyboard and mouse as they are, which keep up to two.
+				if ( !idKeyInput::KeyIsBoundTo( key, bind ) ) {
+					const bool pad = key >= K_FIRST_JOY && key <= K_LAST_JOY;
+					int bound = 0;
+					for ( int k = 0; k < K_LAST_KEY; k++ ) {
+						if ( ( k >= K_FIRST_JOY && k <= K_LAST_JOY ) == pad && idKeyInput::KeyIsBoundTo( k, bind ) ) {
+							bound++;
+						}
+					}
+					for ( int k = 0; bound >= ( pad ? 1 : 2 ) && k < K_LAST_KEY; k++ ) {
+						if ( ( k >= K_FIRST_JOY && k <= K_LAST_JOY ) == pad && idKeyInput::KeyIsBoundTo( k, bind ) ) {
+							idKeyInput::SetBinding( k, "" );
+						}
+					}
 				}
 				idKeyInput::SetBinding( key, bind );
 				guiMainMenu->SetKeyBindingNames();
