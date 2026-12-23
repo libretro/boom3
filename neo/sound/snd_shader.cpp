@@ -212,7 +212,7 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 			// no longer supported
 		}
 		// volume
-		else if ( !token.Icmp( "volume" ) ) {
+		else if ( !token.Icmp( "volume" ) || !token.Icmp( "volumeDb" ) ) {
 			parms.volume = src.ParseFloat();
 		}
 		// leadinVolume is used to allow light breaking leadin sounds to be much louder than the broken loop
@@ -257,6 +257,13 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 				return false;
 			}
 			altSound = declManager->FindSound( token.c_str() );
+		}
+		// Quake 4's: how the pad shakes, letter by letter, and more or less how high it is played
+		else if ( !token.Icmp( "shakeData" ) || !token.Icmp( "frequencyShift" ) ) {
+			src.SkipRestOfLine();
+		}
+		else if ( !token.Icmp( "frequentlyUsed" ) || !token.Icmp( "voForPlayer" ) || !token.Icmp( "no_shakes" )
+				|| !token.Icmp( "noRandomStart" ) ) {
 		}
 		// ordered
 		else if ( !token.Icmp( "ordered" ) ) {
@@ -323,7 +330,8 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 				leadins[ numLeadins ] = soundSystemLocal.soundCache->FindSound( token.c_str(), onDemand );
 				numLeadins++;
 			}
-		} else if ( token.Find( ".wav", false ) != -1 || token.Find( ".ogg", false ) != -1 ) {
+		} else if ( token.Find( ".wav", false ) != -1 || token.Find( ".ogg", false ) != -1
+				|| ( com_quake4 && !token.Icmpn( "sound/", 6 ) ) ) {
 			// add to the wav list
 			if ( soundSystemLocal.soundCache && numEntries < maxSamples ) {
 				token.BackSlashesToSlashes();

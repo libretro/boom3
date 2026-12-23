@@ -80,6 +80,7 @@ protected:
 	float			textAlignx;
 	float			textAligny;
 	int				textShadow;
+	int				textSpacing;
 
 	idWinStr		text;
 	idWinBool		visible;

@@ -43,3 +43,5 @@ tools/d3d_shaders/hlsl/
 
 # hosts built for Windows
 *.exe
+/tools/decl_guide/decl_guide_test
+/tools/vk_cache/vk_cache_test

@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Material.h"
 #include "sound/sound.h"
 
+#include "framework/decl_guide.h"
 #include "framework/DeclManager.h"
 
 /*
@@ -176,6 +177,8 @@ public:
 
 	void						Reload( bool force );
 	int							LoadAndParse();
+	void						AddDecl( idLexer &src, declType_t type, const idStr &name, const char *text, int textLength,
+									int sourceOffset, int sourceLength, int sourceLine );
 
 public:
 	idStr						fileName;
@@ -608,6 +611,56 @@ void idDeclFile::Reload( bool force ) {
 
 /*
 ================
+idDeclFile::AddDecl
+
+A declaration of this file. The text is what is to be parsed for it, which
+need not be what stands in the file at that offset.
+================
+*/
+void idDeclFile::AddDecl( idLexer &src, declType_t type, const idStr &name, const char *text, int textLength,
+		int sourceOffset, int sourceLength, int sourceLine ) {
+	// look it up, possibly getting a newly created default decl
+	bool reparse = false;
+	idDeclLocal *newDecl = declManagerLocal.FindTypeWithoutParsing( type, name, false );
+	if ( newDecl ) {
+		// update the existing copy
+		if ( newDecl->sourceFile != this || newDecl->redefinedInReload ) {
+			src.Warning( "%s '%s' previously defined at %s:%i", declManagerLocal.GetDeclNameFromType( type ),
+							name.c_str(), newDecl->sourceFile->fileName.c_str(), newDecl->sourceLine );
+			return;
+		}
+		if ( newDecl->declState != DS_UNPARSED ) {
+			reparse = true;
+		}
+	} else {
+		// allow it to be created as a default, then add it to the per-file list
+		newDecl = declManagerLocal.FindTypeWithoutParsing( type, name, true );
+		newDecl->nextInFile = this->decls;
+		this->decls = newDecl;
+	}
+
+	newDecl->redefinedInReload = true;
+
+	if ( newDecl->textSource ) {
+		Mem_Free( newDecl->textSource );
+		newDecl->textSource = NULL;
+	}
+
+	newDecl->SetTextLocal( text, textLength );
+	newDecl->sourceFile = this;
+	newDecl->sourceTextOffset = sourceOffset;
+	newDecl->sourceTextLength = sourceLength;
+	newDecl->sourceLine = sourceLine;
+	newDecl->declState = DS_UNPARSED;
+
+	// if it is currently in use, reparse it immedaitely
+	if ( reparse ) {
+		newDecl->ParseLocal();
+	}
+}
+
+/*
+================
 idDeclFile::LoadAndParse
 
 This is used during both the initial load, and any reloads
@@ -625,8 +678,6 @@ int idDeclFile::LoadAndParse() {
 	int			length, size;
 	int			sourceLine;
 	idStr		name;
-	idDeclLocal *newDecl;
-	bool		reparse;
 
 	// load the text
 	common->DPrintf( "...loading '%s'\n", fileName.c_str() );
@@ -681,6 +732,38 @@ int idDeclFile::LoadAndParse() {
 		}
 
 		declType_t identifiedType = DECL_MAX_TYPES;
+
+		// a material made of a template: its text is the template's, filled in
+		if ( defaultType == DECL_MATERIAL && !token.Icmp( "guide" ) ) {
+			char *text = NULL;
+			size_t used, textLength = 0;
+			int depth = 0;
+
+			if ( !src.ReadToken( &token ) ) {
+				break;
+			}
+			name = token;
+			const int callOffset = src.GetFileOffset();
+			text = decl_guide_call( buffer + callOffset, length - callOffset, &used, &textLength );
+			while ( src.ReadToken( &token ) ) {
+				if ( token == "(" ) {
+					depth++;
+				} else if ( token == ")" && --depth <= 0 ) {
+					break;
+				}
+			}
+			if ( !text ) {
+				src.Warning( "material '%s' is of a guide not known, or with other arguments", name.c_str() );
+				continue;
+			}
+			idStr whole = name;
+			whole += "\n";
+			whole.Append( text, (int)textLength );
+			free( text );
+			AddDecl( src, DECL_MATERIAL, name, whole.c_str(), whole.Length(), startMarker,
+				src.GetFileOffset() - startMarker, sourceLine );
+			continue;
+		}
 
 		// get the decl type from the type name
 		numTypes = declManagerLocal.GetNumDeclTypes();
@@ -749,44 +832,17 @@ int idDeclFile::LoadAndParse() {
 		src.SkipBracedSection();
 		size = src.GetFileOffset() - startMarker;
 
-		// look it up, possibly getting a newly created default decl
-		reparse = false;
-		newDecl = declManagerLocal.FindTypeWithoutParsing( identifiedType, name, false );
-		if ( newDecl ) {
-			// update the existing copy
-			if ( newDecl->sourceFile != this || newDecl->redefinedInReload ) {
-				src.Warning( "%s '%s' previously defined at %s:%i", declManagerLocal.GetDeclNameFromType( identifiedType ),
-								name.c_str(), newDecl->sourceFile->fileName.c_str(), newDecl->sourceLine );
+		// a material can have templates filled in among its own text
+		if ( identifiedType == DECL_MATERIAL ) {
+			size_t textLength;
+			char *text = decl_guide_fill( buffer + startMarker, size, &textLength );
+			if ( text ) {
+				AddDecl( src, identifiedType, name, text, (int)textLength, startMarker, size, sourceLine );
+				free( text );
 				continue;
 			}
-			if ( newDecl->declState != DS_UNPARSED ) {
-				reparse = true;
-			}
-		} else {
-			// allow it to be created as a default, then add it to the per-file list
-			newDecl = declManagerLocal.FindTypeWithoutParsing( identifiedType, name, true );
-			newDecl->nextInFile = this->decls;
-			this->decls = newDecl;
 		}
-
-		newDecl->redefinedInReload = true;
-
-		if ( newDecl->textSource ) {
-			Mem_Free( newDecl->textSource );
-			newDecl->textSource = NULL;
-		}
-
-		newDecl->SetTextLocal( buffer + startMarker, size );
-		newDecl->sourceFile = this;
-		newDecl->sourceTextOffset = startMarker;
-		newDecl->sourceTextLength = size;
-		newDecl->sourceLine = sourceLine;
-		newDecl->declState = DS_UNPARSED;
-
-		// if it is currently in use, reparse it immedaitely
-		if ( reparse ) {
-			newDecl->ParseLocal();
-		}
+		AddDecl( src, identifiedType, name, buffer + startMarker, size, startMarker, size, sourceLine );
 	}
 
 	numLines = src.GetLineNum();
@@ -855,6 +911,20 @@ void idDeclManagerLocal::Init( void ) {
 	RegisterDeclType( "video",				DECL_VIDEO,			idDeclAllocator<idDeclVideo> );
 	RegisterDeclType( "audio",				DECL_AUDIO,			idDeclAllocator<idDeclAudio> );
 
+	// Quake 4's templates for materials, before the materials
+	idFileList *guides = fileSystem->ListFiles( "guides", ".guide", true );
+	for ( int i = 0; i < guides->GetNumFiles(); i++ ) {
+		char *text;
+		const int length = fileSystem->ReadFile( va( "guides/%s", guides->GetFile( i ) ), (void **)&text );
+		if ( length > 0 ) {
+			common->Printf( "%i guides in guides/%s\n", decl_guide_add_file( text, length ), guides->GetFile( i ) );
+		}
+		if ( length >= 0 ) {
+			fileSystem->FreeFile( text );
+		}
+	}
+	fileSystem->FreeFileList( guides );
+
 	RegisterDeclFolder( "materials",		".mtr",				DECL_MATERIAL );
 	RegisterDeclFolder( "skins",			".skin",			DECL_SKIN );
 	RegisterDeclFolder( "sound",			".sndshd",			DECL_SOUND );
@@ -904,6 +974,8 @@ idDeclManagerLocal::Shutdown
 ===================
 */
 void idDeclManagerLocal::Shutdown( void ) {
+	decl_guide_free_all();
+
 	int			i, j;
 	idDeclLocal *decl;
 
@@ -1032,11 +1104,13 @@ void idDeclManagerLocal::RegisterDeclFolder( const char *folder, const char *ext
 	}
 
 	// scan for decl files
-	fileList = fileSystem->ListFiles( declFolder->folder, declFolder->extension, true );
+	// Quake 4 has folders in them
+	fileList = com_quake4 ? fileSystem->ListFilesTree( declFolder->folder, declFolder->extension, true )
+			: fileSystem->ListFiles( declFolder->folder, declFolder->extension, true );
 
 	// load and parse decl files
 	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
-		fileName = declFolder->folder + "/" + fileList->GetFile( i );
+		fileName = com_quake4 ? idStr( fileList->GetFile( i ) ) : declFolder->folder + "/" + fileList->GetFile( i );
 
 		// check whether this file has already been loaded
 		for ( j = 0; j < loadedFiles.Num(); j++ ) {

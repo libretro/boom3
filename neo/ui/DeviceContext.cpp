@@ -97,7 +97,7 @@ void idDeviceContext::SetFont( int num ) {
 void idDeviceContext::Init() {
 	xScale = 0.0;
 	SetSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-	whiteImage = declManager->FindMaterial("guis/assets/white.tga");
+	whiteImage = declManager->FindMaterial( com_quake4 ? "_white" : "guis/assets/white.tga" );
 	whiteImage->SetSort( SS_GUI );
 	mbcs = false;
 	SetupFonts();
@@ -111,15 +111,16 @@ void idDeviceContext::Init() {
 	colorWhite = idVec4(1, 1, 1, 1);
 	colorBlack = idVec4(0, 0, 0, 1);
 	colorNone = idVec4(0, 0, 0, 0);
-	cursorImages[CURSOR_ARROW] = declManager->FindMaterial("ui/assets/guicursor_arrow.tga");
-	cursorImages[CURSOR_HAND] = declManager->FindMaterial("ui/assets/guicursor_hand.tga");
-	scrollBarImages[SCROLLBAR_HBACK] = declManager->FindMaterial("ui/assets/scrollbarh.tga");
-	scrollBarImages[SCROLLBAR_VBACK] = declManager->FindMaterial("ui/assets/scrollbarv.tga");
-	scrollBarImages[SCROLLBAR_THUMB] = declManager->FindMaterial("ui/assets/scrollbar_thumb.tga");
-	scrollBarImages[SCROLLBAR_RIGHT] = declManager->FindMaterial("ui/assets/scrollbar_right.tga");
-	scrollBarImages[SCROLLBAR_LEFT] = declManager->FindMaterial("ui/assets/scrollbar_left.tga");
-	scrollBarImages[SCROLLBAR_UP] = declManager->FindMaterial("ui/assets/scrollbar_up.tga");
-	scrollBarImages[SCROLLBAR_DOWN] = declManager->FindMaterial("ui/assets/scrollbar_down.tga");
+	const char *assets = com_quake4 ? "gfx/guis/" : "ui/assets/";
+	cursorImages[CURSOR_ARROW] = declManager->FindMaterial( va( "%sguicursor_arrow.tga", assets ) );
+	cursorImages[CURSOR_HAND] = declManager->FindMaterial( va( "%sguicursor_hand.tga", assets ) );
+	scrollBarImages[SCROLLBAR_HBACK] = declManager->FindMaterial( va( "%sscrollbarh.tga", assets ) );
+	scrollBarImages[SCROLLBAR_VBACK] = declManager->FindMaterial( va( "%sscrollbarv.tga", assets ) );
+	scrollBarImages[SCROLLBAR_THUMB] = declManager->FindMaterial( va( "%sscrollbar_thumb.tga", assets ) );
+	scrollBarImages[SCROLLBAR_RIGHT] = declManager->FindMaterial( va( "%sscrollbar_right.tga", assets ) );
+	scrollBarImages[SCROLLBAR_LEFT] = declManager->FindMaterial( va( "%sscrollbar_left.tga", assets ) );
+	scrollBarImages[SCROLLBAR_UP] = declManager->FindMaterial( va( "%sscrollbar_up.tga", assets ) );
+	scrollBarImages[SCROLLBAR_DOWN] = declManager->FindMaterial( va( "%sscrollbar_down.tga", assets ) );
 	cursorImages[CURSOR_ARROW]->SetSort( SS_GUI );
 	cursorImages[CURSOR_HAND]->SetSort( SS_GUI );
 	scrollBarImages[SCROLLBAR_HBACK]->SetSort( SS_GUI );
@@ -152,6 +153,7 @@ void idDeviceContext::Clear() {
 	initialized = false;
 	useFont = NULL;
 	activeFont = NULL;
+	textSpacing = 0;
 	mbcs = false;
 }
 
@@ -840,7 +842,7 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 					newColor[3] = color[3];
 				}
 				if (cursor == count || cursor == count+1) {
-					float partialSkip = ((glyph->xSkip * useScale) + adjust) / 5.0f;
+					float partialSkip = ((( glyph->xSkip + textSpacing ) * useScale) + adjust) / 5.0f;
 					if ( cursor == count ) {
 						partialSkip *= 2.0f;
 					} else {
@@ -859,7 +861,7 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 				if (cursor == count) {
 					DrawEditCursor(x, y, scale);
 				}
-				x += (glyph->xSkip * useScale) + adjust;
+				x += (( glyph->xSkip + textSpacing ) * useScale) + adjust;
 				s++;
 				count++;
 			}
@@ -1069,7 +1071,7 @@ int idDeviceContext::CharWidth( const char c, float scale ) {
 	fontInfo_t	*font = useFont;
 	useScale = scale * font->glyphScale;
 	glyph = &font->glyphs[(const unsigned char)c];
-	return idMath::FtoiFast( glyph->xSkip * useScale );
+	return idMath::FtoiFast( ( glyph->xSkip + textSpacing ) * useScale );
 }
 
 int idDeviceContext::TextWidth( const char *text, float scale, int limit ) {
@@ -1088,7 +1090,7 @@ int idDeviceContext::TextWidth( const char *text, float scale, int limit ) {
 			if ( idStr::IsColor( text + i ) ) {
 				i++;
 			} else {
-				width += glyphs[((const unsigned char *)text)[i]].xSkip;
+				width += glyphs[((const unsigned char *)text)[i]].xSkip + textSpacing;
 			}
 		}
 	} else {
@@ -1096,7 +1098,7 @@ int idDeviceContext::TextWidth( const char *text, float scale, int limit ) {
 			if ( idStr::IsColor( text + i ) ) {
 				i++;
 			} else {
-				width += glyphs[((const unsigned char *)text)[i]].xSkip;
+				width += glyphs[((const unsigned char *)text)[i]].xSkip + textSpacing;
 			}
 		}
 	}
@@ -1307,7 +1309,7 @@ int idDeviceContext::DrawText( const char *text, float textScale, int textAlign,
 		buff[len] = '\0';
 		// update the width
 		if ( *( buff + len - 1 ) != C_COLOR_ESCAPE && (len <= 1 || *( buff + len - 2 ) != C_COLOR_ESCAPE)) {
-			textWidth += textScale * useFont->glyphScale * useFont->glyphs[ (const unsigned char)*( buff + len - 1 ) ].xSkip;
+			textWidth += textScale * useFont->glyphScale * ( useFont->glyphs[ (const unsigned char)*( buff + len - 1 ) ].xSkip + textSpacing );
 		}
 	}
 

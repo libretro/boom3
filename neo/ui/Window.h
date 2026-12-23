@@ -301,6 +301,7 @@ public:
 	bool HasOps() {	return (ops.Num() > 0); };
 	float EvalRegs(int test = -1, bool force = false);
 	void StartTransition();
+	void ClearTransitions() { transitions.SetNum( 0, false ); flags &= ~WIN_INTRANSITION; }
 	void AddTransition(idWinVar *dest, idVec4 from, idVec4 to, int time, float accelTime, float decelTime);
 	void ResetTime(int time);
 	void ResetCinematics();
@@ -400,6 +401,7 @@ protected:
 	idVec2	shear;
 
 	signed char	textShadow;
+	signed char	textSpacing;
 	unsigned char fontNum;
 	unsigned char cursor;					//
 	signed char	textAlign;

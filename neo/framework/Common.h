@@ -266,6 +266,10 @@ public:
 
 extern idCommon *		common;
 
+// The game data is Quake 4's. There is no game for it here: what there is of
+// it is the engine's side, its materials, menus and levels (see viewMap).
+extern bool				com_quake4;
+
 // render-side sub-tic fraction from the deterministic clock (see Common.cpp)
 float Com_GetTicFraction( void );
 void Com_SetFrameSchedule( int framerateHz );

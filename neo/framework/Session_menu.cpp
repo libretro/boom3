@@ -373,7 +373,7 @@ void idSessionLocal::SetMainMenuGuiVars( void ) {
 	guiMainMenu->SetKeyBindingNames();
 
 	// flag for in-game menu
-	if ( mapSpawned ) {
+	if ( mapSpawned || viewMapActive ) {
 		guiMainMenu->SetStateString( "inGame", IsMultiplayer() ? "2" : "1" );
 	} else {
 		guiMainMenu->SetStateString( "inGame", "0" );

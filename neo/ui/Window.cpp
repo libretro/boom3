@@ -159,6 +159,7 @@ void idWindow::CommonInit() {
 	saveRegs = NULL;
 	timeLine = -1;
 	textShadow = 0;
+	textSpacing = 0;
 	hover = false;
 
 	for (int i = 0; i < SCRIPT_COUNT; i++) {
@@ -348,6 +349,7 @@ void idWindow::Draw( int time, float x, float y ) {
 	if ( text.Length() == 0 ) {
 		return;
 	}
+	dc->SetTextSpacing( textSpacing );
 	if ( textShadow ) {
 		idStr shadowText = text;
 		idRectangle shadowRect = textRect;
@@ -359,6 +361,7 @@ void idWindow::Draw( int time, float x, float y ) {
 		dc->DrawText( shadowText, textScale, textAlign, colorBlack, shadowRect, !( flags & WIN_NOWRAP ), -1 );
 	}
 	dc->DrawText( text, textScale, textAlign, foreColor, textRect, !( flags & WIN_NOWRAP ), -1 );
+	dc->SetTextSpacing( 0 );
 
 	if ( gui_edit.GetBool() ) {
 		dc->EnableClipping( false );
@@ -1063,6 +1066,9 @@ void idWindow::Transition() {
 				*v4 = data->interp.GetEndValue();
 			} else if ( val ) {
 				*val = data->interp.GetEndValue()[0];
+				if ( idWinPart *part = dynamic_cast<idWinPart *>( val ) ) {
+					part->Put( *part );
+				}
 			} else {
 				*r = data->interp.GetEndValue();
 			}
@@ -1073,6 +1079,9 @@ void idWindow::Transition() {
 					*v4 = data->interp.GetCurrentValue( gui->GetTime() );
 				} else if ( val ) {
 					*val = data->interp.GetCurrentValue( gui->GetTime() )[0];
+					if ( idWinPart *part = dynamic_cast<idWinPart *>( val ) ) {
+						part->Put( *part );
+					}
 				} else {
 					*r = data->interp.GetCurrentValue( gui->GetTime() );
 				}
@@ -2020,9 +2029,25 @@ idWinVar *idWindow::GetWinVarByName(const char *_name, bool fixup, drawWin_t** o
 					if ( owner ) {
 						*owner = win;
 					}
-					return win->simp->GetWinVarByName(var);
+					retVar = win->simp->GetWinVarByName(var);
+					if ( retVar ) {
+						return retVar;
+					}
 				}
 			}
+		}
+	}
+
+	// one number of a color or a rectangle
+	int length;
+	const int part = idWinPart::PartOf( _name, length );
+	if ( part >= 0 ) {
+		idWinVar *whole = GetWinVarByName( key.Left( length ), fixup, owner );
+		if ( dynamic_cast<idWinVec4 *>( whole ) || dynamic_cast<idWinRectangle *>( whole ) ) {
+			retVar = new idWinPart( whole, part );
+			retVar->SetName( _name );
+			definedVars.Append( retVar );
+			return retVar;
 		}
 	}
 	return NULL;
@@ -2120,6 +2145,25 @@ bool idWindow::ParseInternalVar(const char *_name, idParser *src) {
 	if (idStr::Icmp(_name, "shadow") == 0) {
 		textShadow = src->ParseInt();
 		return true;
+	}
+	// Quake 4's
+	if (idStr::Icmp(_name, "textspacing") == 0) {
+		textSpacing = src->ParseInt();
+		return true;
+	}
+	if (idStr::Icmp(_name, "textstyle") == 0) {
+		src->ParseInt();
+		return true;
+	}
+	if (!idStr::Icmpn(_name, "lightOrigin", 11) || !idStr::Icmpn(_name, "lightColor", 10)) {
+		do {
+			src->ParseFloat();
+		} while ( src->CheckTokenString( "," ) );
+		return true;
+	}
+	if (idStr::Icmp(_name, "onBackAction") == 0) {
+		idGuiScriptList none;
+		return ParseScript( src, none );
 	}
 	if (idStr::Icmp(_name, "textalign") == 0) {
 		textAlign = src->ParseInt();
@@ -2512,7 +2556,15 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 				src->Error( "Unexpected end of file" );
 				return false;
 			}
-			ev->time = atoi(token.c_str());
+			// "+100" is so long after the one before
+			ev->time = 0;
+			if ( token == "+" ) {
+				src->ReadToken( &token );
+				if ( timeLineEvents.Num() ) {
+					ev->time = timeLineEvents[timeLineEvents.Num() - 1]->time;
+				}
+			}
+			ev->time += atoi(token.c_str());
 
 			// reset the mark since we dont want it to include the time
 			src->SetMarker ( );

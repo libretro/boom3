@@ -43,6 +43,9 @@ jobs:
     - name: Vulkan pipeline cache file test
       run: |
         make -C tools/vk_cache check
+    - name: Material template test
+      run: |
+        make -C tools/decl_guide check
     - name: Bump allocator alignment tests
       run: |
         make -C tools/alignment check

@@ -400,7 +400,11 @@ void idCollisionModelManagerLocal::ParsePolygons( idLexer *src, cm_model_t *mode
 	idToken token;
 
 	if ( src->CheckTokenType( TT_NUMBER, 0, &token ) ) {
-		const int bytes = CM_BlockBytes( token.GetIntValue() );
+		int bytes = CM_BlockBytes( token.GetIntValue() );
+		// Quake 4: how many polygons, and edges of them
+		if ( src->CheckTokenType( TT_NUMBER, 0, &token ) ) {
+			bytes = CM_BlockBytes( bytes * (int)sizeof( cm_polygon_t ) + token.GetIntValue() * (int)sizeof( int ) );
+		}
 		model->polygonBlock = (cm_polygonBlock_t *) Mem_Alloc( sizeof( cm_polygonBlock_t ) + bytes );
 		model->polygonBlock->bytesRemaining = bytes;
 		model->polygonBlock->next = ( (byte *) model->polygonBlock ) + sizeof( cm_polygonBlock_t );
@@ -427,6 +431,9 @@ void idCollisionModelManagerLocal::ParsePolygons( idLexer *src, cm_model_t *mode
 		p->material = declManager->FindMaterial( token );
 		p->contents = p->material->GetContentFlags();
 		p->checkcount = 0;
+		// Quake 4: three texture coordinates and the primitive's number
+		while ( src->ReadTokenOnLine( &token ) ) {
+		}
 		// filter polygon into tree
 		R_FilterPolygonIntoTree( model, model->node, NULL, p );
 	}
@@ -444,7 +451,11 @@ void idCollisionModelManagerLocal::ParseBrushes( idLexer *src, cm_model_t *model
 	idToken token;
 
 	if ( src->CheckTokenType( TT_NUMBER, 0, &token ) ) {
-		const int bytes = CM_BlockBytes( token.GetIntValue() );
+		int bytes = CM_BlockBytes( token.GetIntValue() );
+		// Quake 4: how many brushes, and planes of them
+		if ( src->CheckTokenType( TT_NUMBER, 0, &token ) ) {
+			bytes = CM_BlockBytes( bytes * (int)sizeof( cm_brush_t ) + token.GetIntValue() * (int)sizeof( idPlane ) );
+		}
 		model->brushBlock = (cm_brushBlock_t *) Mem_Alloc( sizeof( cm_brushBlock_t ) + bytes );
 		model->brushBlock->bytesRemaining = bytes;
 		model->brushBlock->next = ( (byte *) model->brushBlock ) + sizeof( cm_brushBlock_t );
@@ -473,6 +484,9 @@ void idCollisionModelManagerLocal::ParseBrushes( idLexer *src, cm_model_t *model
 		}
 		b->checkcount = 0;
 		b->primitiveNum = 0;
+		if ( src->ReadTokenOnLine( &token ) ) {
+			b->primitiveNum = token.GetIntValue();	// Quake 4
+		}
 		// filter brush into tree
 		R_FilterBrushIntoTree( model, model->node, NULL, b );
 	}
@@ -497,6 +511,7 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src ) {
 	// parse the file
 	src->ExpectTokenType( TT_STRING, 0, &token );
 	model->name = token;
+	src->CheckTokenType( TT_NUMBER, 0, &token );	// Quake 4: how many primitives
 	src->ExpectTokenString( "{" );
 	while ( !src->CheckTokenString( "}" ) ) {
 
@@ -577,7 +592,8 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 		return false;
 	}
 
-	if ( !src->ReadToken( &token ) || token != CM_FILEVERSION ) {
+	// "3" is Quake 4's: some more numbers, that are skipped here
+	if ( !src->ReadToken( &token ) || ( token != CM_FILEVERSION && token != "3" ) ) {
 		common->Warning( "%s has version %s instead of %s", fileName.c_str(), token.c_str(), CM_FILEVERSION );
 		delete src;
 		return false;

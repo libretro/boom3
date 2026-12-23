@@ -250,6 +250,55 @@ void Script_Transition(idWindow *window, idList<idGSWinVar> *src) {
 	}
 }
 
+/*
+=========================
+Script_NamedEvent
+
+"name" is run in every window that has it, "window::name" in one. An event
+may set off others; one that comes round to itself is cut off.
+=========================
+*/
+void Script_NamedEvent( idWindow *window, idList<idGSWinVar> *src ) {
+	static int depth = 0;
+	idWinStr *parm = dynamic_cast<idWinStr *>( (*src)[0].var );
+
+	if ( !parm || depth >= 16 ) {
+		return;
+	}
+	const idStr name = parm->c_str();
+	const int colons = name.Find( "::" );
+	depth++;
+	if ( colons <= 0 ) {
+		window->GetGui()->GetDesktop()->RunNamedEvent( name );
+	} else {
+		drawWin_t *dest = window->GetGui()->GetDesktop()->FindChildByName( name.Left( colons ) );
+		if ( dest && dest->win ) {
+			dest->win->RunNamedEvent( name.c_str() + colons + 2 );
+		}
+	}
+	depth--;
+}
+
+void Script_StopTransitions( idWindow *window, idList<idGSWinVar> *src ) {
+	idWinStr *parm = dynamic_cast<idWinStr *>( (*src)[0].var );
+	drawWin_t *dest = parm ? window->GetGui()->GetDesktop()->FindChildByName( *parm ) : NULL;
+
+	if ( dest && dest->win ) {
+		dest->win->ClearTransitions();
+	}
+}
+
+void Script_ConsoleCmd( idWindow *window, idList<idGSWinVar> *src ) {
+	idWinStr *parm = dynamic_cast<idWinStr *>( (*src)[0].var );
+
+	if ( parm ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "%s\n", parm->c_str() ) );
+	}
+}
+
+void Script_Nothing( idWindow *window, idList<idGSWinVar> *src ) {
+}
+
 typedef struct {
 	const char *name;
 	void (*handler) (idWindow *window, idList<idGSWinVar> *src);
@@ -267,7 +316,15 @@ guiCommandDef_t commandList[] = {
 	{ "transition", Script_Transition, 4, 6 },
 	{ "localSound", Script_LocalSound, 1, 1 },
 	{ "runScript", Script_RunScript, 1, 1 },
-	{ "evalRegs", Script_EvalRegs, 0, 0 }
+	{ "evalRegs", Script_EvalRegs, 0, 0 },
+	// Quake 4's
+	{ "namedEvent", Script_NamedEvent, 1, 1 },
+	{ "stopTransitions", Script_StopTransitions, 1, 1 },
+	{ "consoleCmd", Script_ConsoleCmd, 1, 1 },
+	{ "setLightColor", Script_Nothing, 0, 999 },
+	{ "resetVideo", Script_Nothing, 0, 999 },
+	{ "videoCompleteEvent", Script_Nothing, 0, 999 },
+	{ "nonInteractive", Script_Nothing, 0, 999 }
 };
 
 int	scriptCommandCount = sizeof(commandList) / sizeof(guiCommandDef_t);

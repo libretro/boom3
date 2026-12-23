@@ -260,6 +260,69 @@ float readFloat( void ) {
 
 /*
 ============
+R_RegisterFontQ4
+
+Quake 4's fonts are one .fontdat and one image for each size: for every glyph
+its width and height, how far it goes on, where it starts from the pen and
+from the line, and where it is in the image, all of them floats
+============
+*/
+static bool R_RegisterFontQ4( const char *fontName, fontInfoEx_t &font ) {
+	static const int pointSizes[3] = { 12, 24, 48 };
+	const int fileSize = ( GLYPHS_PER_FONT * 9 + 5 ) * 4;
+	idStr base = fontName;
+
+	if ( idStr::FindText( fontName + strlen( "fonts/" ), "/" ) < 0 ) {
+		base += "/chain";	// the font of what doesn't name one
+	}
+	for ( int size = 0; size < 3; size++ ) {
+		fontInfo_t &out = size == 0 ? font.fontInfoSmall : size == 1 ? font.fontInfoMedium : font.fontInfoLarge;
+		const idStr name = va( "%s_%i", base.c_str(), pointSizes[size] );
+		byte *buffer;
+		int maxWidth = 0, maxHeight = 0;
+
+		const int length = fileSystem->ReadFile( name + ".fontdat", (void **)&buffer );
+		if ( length != fileSize ) {
+			if ( length >= 0 ) {
+				fileSystem->FreeFile( buffer );
+			}
+			return false;
+		}
+		idStr::Copynz( out.name, name, sizeof( out.name ) );
+		const idMaterial *material = declManager->FindMaterial( name );
+		material->SetSort( SS_GUI );
+		fdOffset = 0;
+		fdFile = buffer;
+		for ( int i = 0; i < GLYPHS_PER_FONT; i++ ) {
+			glyphInfo_t &glyph = out.glyphs[i];
+			glyph.imageWidth = idMath::Ftoi( readFloat() + 0.5f );
+			glyph.imageHeight = idMath::Ftoi( readFloat() + 0.5f );
+			glyph.xSkip = idMath::Ftoi( readFloat() + 0.5f );
+			readFloat();
+			glyph.top = idMath::Ftoi( readFloat() + 0.5f );
+			glyph.height = glyph.imageHeight;
+			glyph.bottom = glyph.top - glyph.height;
+			glyph.pitch = glyph.imageWidth;
+			glyph.s = readFloat();
+			glyph.t = readFloat();
+			glyph.s2 = readFloat();
+			glyph.t2 = readFloat();
+			glyph.glyph = material;
+			if ( i >= GLYPH_START && i < GLYPH_END ) {
+				maxWidth = Max( maxWidth, glyph.xSkip );
+				maxHeight = Max( maxHeight, glyph.height );
+			}
+		}
+		out.glyphScale = 48.0f / pointSizes[size];
+		fileSystem->FreeFile( buffer );
+		( size == 0 ? font.maxWidthSmall : size == 1 ? font.maxWidthMedium : font.maxWidthLarge ) = maxWidth;
+		( size == 0 ? font.maxHeightSmall : size == 1 ? font.maxHeightMedium : font.maxHeightLarge ) = maxHeight;
+	}
+	return true;
+}
+
+/*
+============
 RegisterFont
 
 Loads 3 point sizes, 12, 24, and 48
@@ -301,6 +364,10 @@ bool idRenderSystemLocal::RegisterFont( const char *fontName, fontInfoEx_t &font
 	assert(sizeof(float) == 4 && "if this is false, readFloat() won't work");
 
 	memset( &font, 0, sizeof( font ) );
+
+	if ( com_quake4 && R_RegisterFontQ4( fontName, font ) ) {
+		return true;
+	}
 
 	for ( fontCount = 0; fontCount < 3; fontCount++ ) {
 

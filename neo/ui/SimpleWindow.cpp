@@ -52,6 +52,7 @@ idSimpleWindow::idSimpleWindow(idWindow *win) {
 	background = win->background;
 	flags = win->flags;
 	textShadow = win->textShadow;
+	textSpacing = win->textSpacing;
 
 	visible = win->visible;
 	text = win->text;
@@ -281,6 +282,7 @@ void idSimpleWindow::Redraw(float x, float y) {
 	//#modified-fva; END
 
 	DrawBorderAndCaption(drawRect);
+	dc->SetTextSpacing( textSpacing );
 	if ( textShadow ) {
 		idStr shadowText = text;
 		idRectangle shadowRect = textRect;
@@ -292,6 +294,7 @@ void idSimpleWindow::Redraw(float x, float y) {
 		dc->DrawText( shadowText, textScale, textAlign, colorBlack, shadowRect, !( flags & WIN_NOWRAP ), -1 );
 	}
 	dc->DrawText(text, textScale, textAlign, foreColor, textRect, !( flags & WIN_NOWRAP ), -1);
+	dc->SetTextSpacing( 0 );
 	dc->SetTransformInfo(vec3_origin, mat3_identity);
 	if ( flags & WIN_NOCLIP ) {
 		dc->EnableClipping( true );

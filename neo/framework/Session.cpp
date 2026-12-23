@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EventLoop.h"
 #include "renderer/ModelManager.h"
 
+#include "idlib/MapFile.h"
 #include "framework/Session_local.h"
 #if defined(BOOM3_VR)
 #include "renderer/vr.h"
@@ -202,6 +203,19 @@ static void Session_TestMap_f( const idCmdArgs &args ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, string );
 }
 #endif
+
+/*
+==================
+Session_ViewMap_f
+==================
+*/
+static void Session_ViewMap_f( const idCmdArgs &args ) {
+	if ( args.Argc() == 2 ) {
+		sessLocal.ViewMap( args.Argv( 1 ) );
+	} else {
+		common->Printf( "usage: viewMap <map>\n" );
+	}
+}
 
 /*
 ==================
@@ -1095,6 +1109,10 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap ) {
 	common->Printf( "Dedicated servers cannot start singleplayer games.\n" );
 	return;
 #else
+	if ( com_quake4 ) {
+		ViewMap( mapName );
+		return;
+	}
 #if ID_ENFORCE_KEY
 	// strict check. don't let a game start without a definitive answer
 	if ( !CDKeysAreValid( true ) ) {
@@ -1358,9 +1376,10 @@ void idSessionLocal::UnloadMap() {
 	StopPlayingRenderDemo();
 
 	// end the current map in the game
-	if ( game ) {
+	if ( game && !com_quake4 ) {
 		game->MapShutdown();
 	}
+	viewMapActive = false;
 
 	if ( cmdDemoFile ) {
 		fileSystem->CloseFile( cmdDemoFile );
@@ -2483,6 +2502,11 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 	int i;
 	idStr in, loadFile, saveMap, gamename;
 
+	if ( com_quake4 ) {
+		common->Printf( "There is no game to load for this data.\n" );
+		return false;
+	}
+
 	if ( IsMultiplayer() || ( linkGame != LINK_NONE && !overrideFile ) ) {
 		common->Printf( "Can't load during net play.\n" );
 		return false;
@@ -2750,7 +2774,7 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	if ( !guiActive && event->evType == SE_KEY && event->evValue2 == 1
 			&& event->evValue == K_ESCAPE && !idKeyInput::IsDown( K_SHIFT ) ) {
 		console->Close();
-		if ( game ) {
+		if ( game && !com_quake4 ) {
 			idUserInterface	*gui = NULL;
 			escReply_t		op;
 			op = game->HandleESC( &gui );
@@ -2798,7 +2822,7 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	}
 
 	// if we aren't in a game, force the console to take it
-	if ( !mapSpawned ) {
+	if ( !mapSpawned && !viewMapActive ) {
 		console->ProcessEvent( event, true );
 		return true;
 	}
@@ -2975,6 +2999,140 @@ void idSessionLocal::PacifierUpdate() {
 
 /*
 ===============
+idSessionLocal::ViewMap
+
+Shows a level: what is built into it, its lights and the models the .map
+names itself. There is no game, so nothing moves and nothing is alive, and
+the commands only fly the view about.
+===============
+*/
+void idSessionLocal::ViewMap( const char *mapName ) {
+	idStr name = "maps/";
+	name += mapName;
+	name.StripFileExtension();
+
+	Stop();
+
+	idMapFile map;
+	if ( !map.Parse( name ) ) {
+		common->Warning( "viewMap: there is no %s.map", name.c_str() );
+		return;
+	}
+
+	declManager->BeginLevelLoad();
+	renderSystem->BeginLevelLoad();
+	if ( !rw->InitFromMap( name ) ) {
+		common->Error( "couldn't load %s", name.c_str() );
+	}
+
+	int numLights = 0, numModels = 0;
+	idAngles angles = ang_zero;
+	viewMapOrigin.Zero();
+	viewMapHasSky = false;
+	for ( int i = 1; i < map.GetNumEntities(); i++ ) {
+		const idDict &args = map.GetEntity( i )->epairs;
+		const char *classname = args.GetString( "classname" );
+		const char *model = args.GetString( "model" );
+
+		if ( !idStr::Icmp( classname, "info_player_start" ) ) {
+			viewMapOrigin = args.GetVector( "origin" ) + idVec3( 0, 0, 68 );
+			angles.yaw = args.GetFloat( "angle" );
+		}
+		if ( !idStr::Icmp( classname, "func_camera_portalsky" ) ) {
+			viewMapSky = args.GetVector( "origin" );
+			viewMapHasSky = true;
+		}
+		if ( !idStr::Icmp( classname, "light" ) && !args.GetBool( "start_off" ) ) {
+			renderLight_t light;
+			gameEdit->ParseSpawnArgsToRenderLight( &args, &light );
+			if ( light.shader ) {
+				rw->AddLightDef( &light );
+				numLights++;
+			}
+		}
+		// an inline one is part of the world's own
+		if ( model[0] && !args.GetBool( "hide" ) && !args.GetBool( "inline" ) ) {
+			renderEntity_t entity;
+			memset( &entity, 0, sizeof( entity ) );
+			entity.hModel = renderModelManager->CheckModel( model );
+			if ( !entity.hModel || entity.hModel->IsDefaultModel() || entity.hModel->IsDynamicModel() != DM_STATIC ) {
+				continue;
+			}
+			entity.bounds = entity.hModel->Bounds();
+			entity.origin = args.GetVector( "origin" );
+			if ( !args.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", entity.axis ) ) {
+				entity.axis = idAngles( 0.0f, args.GetFloat( "angle" ), 0.0f ).ToMat3();
+			}
+			const idVec3 color = args.GetVector( "_color", "1 1 1" );
+			entity.shaderParms[0] = color[0];
+			entity.shaderParms[1] = color[1];
+			entity.shaderParms[2] = color[2];
+			for ( int k = 3; k < MAX_ENTITY_SHADER_PARMS; k++ ) {
+				entity.shaderParms[k] = args.GetFloat( va( "shaderParm%i", k ), k == 3 ? "1" : "0" );
+			}
+			entity.noShadow = args.GetBool( "noshadows" );
+			entity.noSelfShadow = args.GetBool( "noselfshadows" );
+			rw->AddEntityDef( &entity );
+			numModels++;
+		}
+	}
+
+	renderSystem->EndLevelLoad();
+	declManager->EndLevelLoad();
+	rw->GenerateAllInteractions();
+	common->Printf( "%s: %i lights, %i models\n", name.c_str(), numLights, numModels );
+
+	const usercmd_t cmd = usercmdGen->GetDirectUsercmd();
+	for ( int i = 0; i < 3; i++ ) {
+		viewMapDelta[i] = ANGLE2SHORT( angles[i] ) - cmd.angles[i];
+	}
+	viewMapTic = latchedTicNumber;
+	viewMapActive = true;
+}
+
+/*
+===============
+idSessionLocal::DrawViewMap
+===============
+*/
+void idSessionLocal::DrawViewMap() {
+	renderView_t view;
+	idAngles angles;
+	int i;
+
+	const usercmd_t cmd = usercmdGen->GetDirectUsercmd();
+	for ( i = 0; i < 3; i++ ) {
+		angles[i] = SHORT2ANGLE( (short)( cmd.angles[i] + viewMapDelta[i] ) );
+	}
+	const idMat3 axis = angles.ToMat3();
+	const float step = ( ( cmd.buttons & BUTTON_RUN ) ? 640.0f : 320.0f ) / USERCMD_HZ / 127.0f
+		* idMath::ClampInt( 0, 10, latchedTicNumber - viewMapTic );
+	viewMapTic = latchedTicNumber;
+	viewMapOrigin += step * ( cmd.forwardmove * axis[0] - cmd.rightmove * axis[1] );
+	viewMapOrigin.z += step * cmd.upmove;
+
+	memset( &view, 0, sizeof( view ) );
+	view.vieworg = viewMapOrigin;
+	view.viewaxis = angles.ToMat3();
+	view.width = SCREEN_WIDTH;
+	view.height = SCREEN_HEIGHT;
+	view.fov_y = 2.0f * RAD2DEG( atan( 0.75f ) );
+	view.fov_x = 2.0f * RAD2DEG( atan( 0.75f * renderSystem->GetScreenWidth() / renderSystem->GetScreenHeight() ) );
+	view.time = Core_Milliseconds();
+	for ( i = 0; i < MAX_GLOBAL_SHADER_PARMS; i++ ) {
+		view.shaderParms[i] = 1.0f;
+	}
+	if ( viewMapHasSky ) {
+		// a model of it elsewhere in the level: what is not drawn over shows it
+		renderView_t sky = view;
+		sky.vieworg = viewMapSky;
+		rw->RenderScene( &sky );
+	}
+	rw->RenderScene( &view );
+}
+
+/*
+===============
 idSessionLocal::Draw
 ===============
 */
@@ -3011,6 +3169,8 @@ void idSessionLocal::Draw() {
 	} else if ( readDemo ) {
 		rw->RenderScene( &currentDemoRenderView );
 		renderSystem->DrawDemoPics();
+	} else if ( viewMapActive ) {
+		DrawViewMap();
 	} else if ( mapSpawned ) {
 		bool gameDraw = false;
 		// normal drawing for both single and multi player
@@ -3219,7 +3379,7 @@ void idSessionLocal::Frame() {
 
 	//------------ single player game tics --------------
 
-	if ( !mapSpawned || guiActive ) {
+	if ( ( !mapSpawned && !viewMapActive ) || guiActive ) {
 		// early exit, won't do RunGameTic .. but still need to update mouse position for GUIs
 		usercmdGen->GetDirectUsercmd();
 	}
@@ -3431,6 +3591,7 @@ void idSessionLocal::Init() {
 #ifndef	ID_DEDICATED
 	cmdSystem->AddCommand( "map", Session_Map_f, CMD_FL_SYSTEM, "loads a map", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "devmap", Session_DevMap_f, CMD_FL_SYSTEM, "loads a map in developer mode", idCmdSystem::ArgCompletion_MapName );
+	cmdSystem->AddCommand( "viewMap", Session_ViewMap_f, CMD_FL_SYSTEM, "shows a map without a game in it", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "testmap", Session_TestMap_f, CMD_FL_SYSTEM, "tests a map", idCmdSystem::ArgCompletion_MapName );
 
 	cmdSystem->AddCommand( "writeCmdDemo", Session_WriteCmdDemo_f, CMD_FL_SYSTEM, "writes a command demo" );

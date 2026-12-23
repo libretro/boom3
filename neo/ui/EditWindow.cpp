@@ -458,12 +458,12 @@ This is the same as in idListWindow
 */
 void idEditWindow::InitScroller( bool horizontal )
 {
-	const char *thumbImage = "guis/assets/scrollbar_thumb.tga";
-	const char *barImage = "guis/assets/scrollbarv.tga";
+	const char *thumbImage = com_quake4 ? "gfx/guis/scrollbar_thumb.tga" : "guis/assets/scrollbar_thumb.tga";
+	const char *barImage = com_quake4 ? "gfx/guis/scrollbarv.tga" : "guis/assets/scrollbarv.tga";
 	const char *scrollerName = "_scrollerWinV";
 
 	if (horizontal) {
-		barImage = "guis/assets/scrollbarh.tga";
+		barImage = com_quake4 ? "gfx/guis/scrollbarh.tga" : "guis/assets/scrollbarh.tga";
 		scrollerName = "_scrollerWinH";
 	}
 

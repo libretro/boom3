@@ -135,6 +135,9 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 	if ( numSurfaces < 0 ) {
 		src->Error( "R_ParseModel: bad numSurfaces" );
 	}
+	if ( mapProcQ4 ) {
+		src->CheckTokenType( TT_NUMBER, 0, &token );	// whether there is sky in it
+	}
 
 	for ( i = 0 ; i < numSurfaces ; i++ ) {
 		src->ExpectTokenString( "{" );
@@ -155,7 +158,23 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		for ( j = 0 ; j < tri->numVerts ; j++ ) {
 			float	vec[8];
 
-			src->Parse1DMatrix( 8, vec );
+			if ( mapProcQ4 ) {
+				// some have a color after the normal
+				src->ExpectTokenString( "(" );
+				for ( int k = 0 ; k < 8 ; k++ ) {
+					vec[k] = src->ParseFloat();
+				}
+				tri->verts[j].color[0] = tri->verts[j].color[1] = tri->verts[j].color[2] = 0;
+				tri->verts[j].color[3] = 255;
+				if ( !src->CheckTokenString( ")" ) ) {
+					for ( int k = 0 ; k < 4 ; k++ ) {
+						tri->verts[j].color[k] = idMath::FtoiFast( idMath::ClampFloat( 0.0f, 255.0f, src->ParseFloat() ) );
+					}
+					src->ExpectTokenString( ")" );
+				}
+			} else {
+				src->Parse1DMatrix( 8, vec );
+			}
 
 			tri->verts[j].xyz[0] = vec[0];
 			tri->verts[j].xyz[1] = vec[1];
@@ -311,6 +330,10 @@ void idRenderWorldLocal::ParseInterAreaPortals( idLexer *src ) {
 			// no texture coordinates
 			(*w)[j][3] = 0;
 			(*w)[j][4] = 0;
+		}
+		if ( mapProcQ4 && src->CheckTokenString( "(" ) ) {
+			// ( image near far ): it fades to the image with distance
+			src->SkipUntilString( ")" );
 		}
 
 		// add the portal to a1
@@ -534,10 +557,16 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 		WriteLoadMap();
 	}
 
-	if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILE_ID ) ) {
+	// Quake 4's are PROC "4", with what is different marked where it is read
+	src->ReadToken( &token );
+	mapProcQ4 = token == "PROC" && src->ReadToken( &token ) && token == "4";
+	if ( !mapProcQ4 && token.Icmp( PROC_FILE_ID ) ) {
 		common->Printf( "idRenderWorldLocal::InitFromMap: bad id '%s' instead of '%s'\n", token.c_str(), PROC_FILE_ID );
 		delete src;
 		return false;
+	}
+	if ( mapProcQ4 ) {
+		src->ReadToken( &token );		// the crc of the .map
 	}
 
 	// parse the file

@@ -3184,6 +3184,11 @@ void idFileSystemLocal::Init( void ) {
 			common->FatalError( "Couldn't load default.cfg" );
 		}
 	}
+
+	com_quake4 = ReadFile( "script/doom_main.script", NULL, NULL ) <= 0 && ReadFile( "scripts/main.script", NULL, NULL ) > 0;
+	if ( com_quake4 ) {
+		common->Printf( "The game data is Quake 4's\n" );
+	}
 }
 
 /*

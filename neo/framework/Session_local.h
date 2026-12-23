@@ -324,6 +324,16 @@ public:
 	void				Clear();
 
 	void				DrawCmdGraph();
+
+	// a level with nobody in it, for data there is no game for
+	void				ViewMap( const char *mapName );
+	void				DrawViewMap();
+	bool				viewMapActive;
+	idVec3				viewMapOrigin;
+	idVec3				viewMapSky;				// where the sky is seen from
+	bool				viewMapHasSky;
+	int					viewMapTic;
+	short				viewMapDelta[3];		// from the command's angles to the view's
 	void				Draw();
 
 	void				WriteCmdDemo( const char *name, bool save = false);

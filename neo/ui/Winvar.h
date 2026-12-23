@@ -632,6 +632,62 @@ protected:
 	idVec4 data;
 };
 
+/* One number of a color or a rectangle, which Quake 4's guis set and move by
+ * themselves: matcolor_w, rect_x. */
+class idWinPart : public idWinFloat {
+public:
+	idWinPart( idWinVar *_whole, int _part ) : idWinFloat(), whole( _whole ), part( _part ) {}
+	~idWinPart() {}
+
+	// which of the four a name ends in, and how long it is without; -1 for none
+	static int PartOf( const char *name, int &length ) {
+		static const char *letters[] = { "xyzw", "rgba", "xywh" };
+		length = (int)strlen( name ) - 2;
+		if ( length <= 0 || name[length] != '_' ) {
+			return -1;
+		}
+		const char c = (char)tolower( (unsigned char)name[length + 1] );
+		// a rectangle's w is its third, and a color's its fourth
+		const bool isRect = length >= 4 && !idStr::Icmpn( name + length - 4, "rect", 4 );
+		for ( int i = isRect ? 2 : 0; i < ( isRect ? 3 : 2 ); i++ ) {
+			const char *at = strchr( letters[i], c );
+			if ( at && c ) {
+				return (int)( at - letters[i] );
+			}
+		}
+		return -1;
+	}
+
+	void Put( float value ) {
+		idWinVec4 *vec = dynamic_cast<idWinVec4 *>( whole );
+		idWinRectangle *rect = dynamic_cast<idWinRectangle *>( whole );
+		data = value;
+		whole->SetEval( false );
+		if ( vec ) {
+			idVec4 v = *vec;
+			v[part] = value;
+			*vec = v;
+		} else if ( rect ) {
+			idVec4 v = rect->ToVec4();
+			v[part] = value;
+			*rect = v;
+		}
+	}
+	virtual void Set( const char *val ) {
+		Put( (float)atof( val ) );
+	}
+	virtual void Update() {}
+	virtual const char *c_str() const {
+		idWinVec4 *vec = dynamic_cast<idWinVec4 *>( whole );
+		idWinRectangle *rect = dynamic_cast<idWinRectangle *>( whole );
+		return va( "%f", vec ? ( (const idVec4 &)*vec )[part] : rect ? rect->ToVec4()[part] : data );
+	}
+
+protected:
+	idWinVar *	whole;
+	int			part;
+};
+
 class idWinVec3 : public idWinVar {
 public:
 	idWinVec3() : idWinVar() {};

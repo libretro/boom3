@@ -619,6 +619,18 @@ int idMaterial::ParseTerm( idLexer &src ) {
 		return GetExpressionConstant( (float) glConfig.ARBFragmentProgramAvailable );
 	}
 
+	// Quake 4: 0 has a material take what it has for hardware without them
+	if ( !token.Icmp( "glslPrograms" ) ) {
+		return GetExpressionConstant( 0.0f );
+	}
+	// and these are for the game's decals, particles and players
+	if ( !token.Icmp( "DecalLife" ) || !token.Icmp( "VertexRandomizer" ) || !token.Icmp( "isMultiplayer" ) ) {
+		return GetExpressionConstant( 0.0f );
+	}
+	if ( !token.Icmp( "POTCorrectionX" ) || !token.Icmp( "POTCorrectionY" ) ) {
+		return GetExpressionConstant( 1.0f );
+	}
+
 	if ( !token.Icmp( "sound" ) ) {
 		pd->registersAreConstant = false;
 		return EmitOp( 0, 0, OP_TYPE_SOUND );
@@ -1118,6 +1130,8 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 
 	imageName[0] = 0;
 
+	bool skipped = false;
+
 	memset( &newStage, 0, sizeof( newStage ) );
 
 	ss = &pd->parseStages[numStages];
@@ -1541,6 +1555,25 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 		}
 
 
+		// Quake 4's own programs: there is nothing to draw such a stage with yet
+		if ( !token.Icmp( "glslProgram" ) || !token.Icmp( "fp20Program" ) ) {
+			src.SkipRestOfLine();
+			ss->conditionRegister = GetExpressionConstant( 0.0f );
+			skipped = true;
+			continue;
+		}
+		if ( !token.Icmp( "shaderParm" ) || !token.Icmp( "shaderTexture" ) || !token.Icmp( "customLighting" )
+				|| !token.Icmp( "nomips" ) ) {
+			src.SkipRestOfLine();
+			continue;
+		}
+		if ( !token.Icmp( "reflectionRenderMap" ) || !token.Icmp( "refractionRenderMap" ) ) {
+			src.SkipRestOfLine();
+			ss->conditionRegister = GetExpressionConstant( 0.0f );
+			skipped = true;
+			continue;
+		}
+
 		if ( !token.Icmp( "vertexParm" ) ) {
 			ParseVertexParm( src, &newStage );
 			continue;
@@ -1590,6 +1623,8 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 		if ( !ts->image ) {
 			ts->image = globalImages->defaultImage;
 		}
+	} else if ( skipped ) {
+		ts->image = globalImages->blackImage;
 	} else if ( !ts->cinematic && !ts->dynamic && !ss->newStage ) {
 		common->Warning( "material '%s' had stage with no image", GetName() );
 		ts->image = globalImages->defaultImage;
@@ -1847,6 +1882,20 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 
+
+		// Quake 4, the game's: what the surface is made of, a map of that, and
+		// what a portal fades to
+		else if ( !token.Icmp( "materialType" ) || !token.Icmp( "materialImage" ) || !token.Icmp( "portalImage" )
+				|| !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) {
+			src.SkipRestOfLine();
+			continue;
+		}
+		else if ( !token.Icmp( "needCurrentRender" ) || !token.Icmp( "notfix" ) || !token.Icmp( "sky" )
+				|| !token.Icmp( "sightClip" ) || !token.Icmp( "projectileClip" ) || !token.Icmp( "shotClip" )
+				|| !token.Icmp( "largeShotClip" ) || !token.Icmp( "noTacticalFeatures" ) || !token.Icmp( "vehicleClip" )
+				|| !token.Icmp( "flyClip" ) || !token.Icmp( "itemClip" ) || !token.Icmp( "bounce" ) ) {
+			continue;
+		}
 
 		// polygonOffset
 		else if ( !token.Icmp( "polygonOffset" ) ) {

@@ -204,6 +204,7 @@ private:
 
 idCommonLocal	commonLocal;
 idCommon *		common = &commonLocal;
+bool			com_quake4 = false;
 
 // Exact integer tic scheduling: USERCMD_HZ game tics per com_frameHz
 // render frames, in 10-bit fixed point (so com_timescale keeps working).
@@ -2005,7 +2006,9 @@ Com_FinishBuild_f
 */
 void Com_FinishBuild_f( const idCmdArgs &args ) {
 	if ( game ) {
-		game->CacheDictionaryMedia( NULL );
+		if ( !com_quake4 ) {
+			game->CacheDictionaryMedia( NULL );
+		}
 	}
 	globalImages->FinishBuild( ( args.Argc() > 1 ) );
 }
@@ -2710,7 +2713,7 @@ bool idCommonLocal::InitGameStep( int step ) {
 	case 11:
 	{
 		LoadStepBegin();
-	if ( game != NULL )
+	if ( game != NULL && !com_quake4 )
 		game->Init();
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04351" ) );
@@ -2790,7 +2793,7 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	declManager->Shutdown();
 
 	// shut down the game object
-	if ( game != NULL )
+	if ( game != NULL && !com_quake4 )
 		game->Shutdown();
 
 	gameCallbacks.Reset(); // DG: these callbacks are invalid now because DLL has been unloaded

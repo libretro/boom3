@@ -126,7 +126,10 @@ void idCollisionModelManagerLocal::LoadProcBSP( const char *name ) {
 		return;
 	}
 
-	if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILE_ID ) ) {
+	src->ReadToken( &token );
+	if ( token == "PROC" && src->ReadToken( &token ) && token == "4" ) {
+		src->ReadToken( &token );	// Quake 4's: the crc of the .map
+	} else if ( token.Icmp( PROC_FILE_ID ) ) {
 		common->Warning( "idCollisionModelManagerLocal::LoadProcBSP: bad id '%s' instead of '%s'", token.c_str(), PROC_FILE_ID );
 		delete src;
 		return;
