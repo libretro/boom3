@@ -638,9 +638,55 @@ static const char *sys_dir = "/tmp/vk_host_sys";
 /* one console of link_host: its answer to GET_LINK_INTERFACE */
 static bool (*link_env)(void *data);
 #endif
+/* wander=from,seed: a player who from that frame on walks, looks about and
+ * presses this and that, the same way every time for a seed.  He keeps off
+ * the menu and the quick save. */
+static int wander_from = -1;
+static unsigned wander_seed;
+
+static unsigned wander_draw(unsigned what, unsigned slot)
+{
+   unsigned h = (wander_seed * 0x9e3779b1u) ^ (what * 0x85ebca77u) ^ (slot * 0xc2b2ae3du);
+   h ^= h >> 15;
+   h  = (h * 0x2c1b3c6du) & 0xffffffffu;
+   h ^= h >> 12;
+   h  = (h * 0x297a2d39u) & 0xffffffffu;
+   return h ^ (h >> 15);
+}
+
+static int wander_button(unsigned id)
+{
+   /* percent of the slots it is down in, by RetroPad button */
+   static const unsigned char often[16] = {
+      12, 4, 1, 0, 0, 1, 2, 2,   /* B Y Select Start Up Down Left Right */
+      8, 4, 3, 5, 25, 45, 3, 1   /* A X L R L2 R2 L3 R3 */
+   };
+   return id < 16 && wander_draw(id, (unsigned)(frame_index - wander_from) / 14) % 100 < often[id];
+}
+
+static int16_t wander_stick(unsigned index, unsigned axis)
+{
+   const unsigned f    = (unsigned)(frame_index - wander_from);
+   const unsigned draw = wander_draw(32 + index * 2 + axis, f / (index ? 24 : 50));
+   const int at        = (int)(draw >> 8) % 65535 - 32767;
+
+   if (index)                                      /* looking: mostly not, and little up or down */
+      return (int16_t)(draw % 5 < 2 ? (axis ? at / 4 : at) : 0);
+   if (axis)                                       /* walking: forwards more than back */
+      return (int16_t)(draw % 4 ? -32767 : at);
+   return (int16_t)(draw % 3 ? 0 : at);
+}
+
 static int16_t input_state(unsigned a, unsigned b, unsigned c, unsigned d)
 {
    int i;
+   if (a == 0 && wander_from >= 0 && frame_index >= wander_from)
+   {
+      if (b == RETRO_DEVICE_JOYPAD)
+         return (int16_t)wander_button(d);
+      if (b == RETRO_DEVICE_ANALOG && c <= RETRO_DEVICE_INDEX_ANALOG_RIGHT)
+         return wander_stick(c == RETRO_DEVICE_INDEX_ANALOG_RIGHT, d == RETRO_DEVICE_ID_ANALOG_Y);
+   }
    if (a == 0 && b == RETRO_DEVICE_JOYPAD)
       for (i = 0; i < pad_hold_count; i++)
          if ((int)d == pad_holds[i].id && frame_index >= pad_holds[i].from
@@ -869,6 +915,8 @@ int main(int argc, char **argv)
          frame_times = atoi(eq + 1);
       else if (!strcmp(argv[i], "device"))
          pad_device = (unsigned)atoi(eq + 1);
+      else if (!strcmp(argv[i], "wander"))
+         sscanf(eq + 1, "%d,%u", &wander_from, &wander_seed);
       else if (!strcmp(argv[i], "stick"))
       {
          if (stick_hold_count < STICK_HOLDS && sscanf(eq + 1, "%d,%d,%d,%d",
