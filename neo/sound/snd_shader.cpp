@@ -361,6 +361,20 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 
 /*
 ===============
+idSoundShader::PrepareAmplitude
+
+A loop alone: anything else is followed from its beginning
+===============
+*/
+void idSoundShader::PrepareAmplitude( int soundShaderFlags ) const {
+	soundShaderFlags |= parms.soundShaderFlags;
+	if ( ( soundShaderFlags & SSF_LOOPING ) && !( soundShaderFlags & SSF_NO_FLICKER ) && numEntries > 0 && entries[ 0 ] ) {
+		entries[ 0 ]->amplitudeWanted = true;
+	}
+}
+
+/*
+===============
 idSoundShader::CheckShakesAndOgg
 ===============
 */

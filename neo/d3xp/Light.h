@@ -118,6 +118,7 @@ private:
 
 private:
 	void			PresentLightDefChange( void );
+	void			PrepareSound( void ) const;
 	void			PresentModelDefChange( void );
 
 	void			Event_SetShader( const char *shadername );

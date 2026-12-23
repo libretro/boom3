@@ -507,6 +507,9 @@ public:
 	void				ClearMaterialFlag( const int flag ) const { materialFlags &= ~flag; }
 
 						// test for existance of specific material flag(s)
+						// a register of it is how loud the entity's sound is
+	bool				FollowsSound( void ) const;
+
 	bool				TestMaterialFlag( const int flag ) const { return ( materialFlags & flag ) != 0; }
 
 						// get content flags

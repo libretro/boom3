@@ -846,7 +846,11 @@ public:
 	bool					nonCacheDataBorrowed;	// nonCacheData is a filesystem view, not soundCacheAllocator memory
 	byte *				amplitudeData;				// precomputed min,max amplitude pairs
 	bool				amplitudeBuildFailed;		// don't retry a failed build every query
-	void				EnsureAmplitudeData( void );// lazy build, own decoder - never the channel's
+	idSampleDecoder *	amplitudeDecoder;			// while the table is being built; never the channel's
+	int					amplitudeLength;			// output samples the table is of
+	int					amplitudeDone;				// and how many of them it has so far
+	bool				amplitudeWanted;			// a light follows it: build the table with the level
+	void				EnsureAmplitudeData( int upTo );	// have the table up to this output sample
 	bool				defaultSound;
 	bool				onDemand;
 	bool				purged;
@@ -941,6 +945,7 @@ private:
 	idList<idSoundSample*>	listCache;
 	idList<idSoundSample*>	levelLoadPending;	// samples to Load() during the pump
 	int			levelLoadCursor;	// drain position in levelLoadPending
+	int					amplitudeCursor;		// next of listCache to look at for amplitudeWanted
 };
 
 #endif /* !__SND_LOCAL_H__ */

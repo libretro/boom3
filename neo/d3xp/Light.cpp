@@ -27,6 +27,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/DeclSkin.h"
 #include "renderer/ModelManager.h"
 
 #include "gamesys/SysCvar.h"
@@ -300,7 +301,39 @@ void idLight::Restore( idRestoreGame *savefile ) {
 
 	lightDefHandle = -1;
 
+	PrepareSound();
+
 	SetLightLevel();
+}
+
+/*
+================
+idLight::PrepareSound
+
+A light that flickers with its sound, or its model does, or the lights it
+targets (idLight::Event_SetSoundHandles)
+================
+*/
+void idLight::PrepareSound( void ) const {
+	bool follows;
+
+	if ( !refSound.shader ) {
+		return;
+	}
+	follows = ( renderLight.shader && renderLight.shader->FollowsSound() )
+		|| ( renderEntity.customShader && renderEntity.customShader->FollowsSound() )
+		|| spawnArgs.MatchPrefix( "target" ) != NULL;
+	for ( int i = 0; !follows && renderEntity.hModel && i < renderEntity.hModel->NumSurfaces(); i++ ) {
+		const idMaterial *shader = renderEntity.hModel->Surface( i )->shader;
+
+		if ( shader && renderEntity.customSkin ) {
+			shader = renderEntity.customSkin->RemapShaderBySkin( shader );
+		}
+		follows = shader && shader->FollowsSound();
+	}
+	if ( follows ) {
+		refSound.shader->PrepareAmplitude( refSound.parms.soundShaderFlags );
+	}
 }
 
 /*
@@ -421,6 +454,8 @@ void idLight::Spawn( void ) {
 		// make sure the collision model gets cached
 		idClipModel::CheckModel( brokenModel );
 	}
+
+	PrepareSound();
 
 	PostEventMS( &EV_PostSpawn, 0 );
 

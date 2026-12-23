@@ -2437,6 +2437,20 @@ void idMaterial::AddReference() {
 
 /*
 ===============
+idMaterial::FollowsSound
+===============
+*/
+bool idMaterial::FollowsSound( void ) const {
+	for ( int i = 0; ops && i < numOps; i++ ) {
+		if ( ops[ i ].opType == OP_TYPE_SOUND ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===============
 idMaterial::EvaluateRegisters
 
 Parameters are taken from the localSpace and the renderView,

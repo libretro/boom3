@@ -111,6 +111,11 @@ public:
 
 	virtual bool			CheckShakesAndOgg( void ) const;
 
+	// something the level starts with follows how loud this is: have it at
+	// hand once the level is loaded.  The flags are what the entity sets by
+	// itself, on top of the shader's
+	virtual void			PrepareAmplitude( int soundShaderFlags ) const;
+
 private:
 	friend class idSoundWorldLocal;
 	friend class idSoundEmitterLocal;

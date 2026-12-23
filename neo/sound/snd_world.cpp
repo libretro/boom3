@@ -2090,12 +2090,13 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 			if ( sample == NULL ) // DG: this happens if sound is disabled (s_noSound 1)
 				continue;
 
-			// build the min/max table on first query so this path never
-			// touches the channel's decoder (see EnsureAmplitudeData)
-			sample->EnsureAmplitudeData();
-
 			int offset = (localTime - localTriggerTimes);	// offset in samples
 			int size = sample->LengthInOutputSamples();
+
+			// have the min/max table up to here so this path never
+			// touches the channel's decoder (see EnsureAmplitudeData)
+			sample->EnsureAmplitudeData( looping && size > 0 ? offset % size : offset );
+
 			short *amplitudeData = (short *)( sample->amplitudeData );
 			if ( amplitudeData ) {
 				// when the amplitudeData is present use that fill a dummy sourceBuffer

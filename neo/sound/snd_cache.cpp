@@ -176,6 +176,7 @@ void idSoundCache::BeginLevelLoad() {
 		}
 
 		sample->levelLoadReferenced = false;
+		sample->amplitudeWanted = false;
 	}
 
 	soundCacheAllocator.FreeEmptyBaseBlocks();
@@ -194,6 +195,7 @@ void idSoundCache::EndLevelLoadStart() {
 	insideLevelLoad = false;
 	levelLoadPending.SetNum( 0, false );
 	levelLoadCursor = 0;
+	amplitudeCursor = 0;
 
 	// purge the ones we don't need; collect the referenced-but-purged ones
 	// so EndLevelLoadStep() can Load() them a bounded number at a time.
@@ -254,6 +256,20 @@ bool idSoundCache::EndLevelLoadStep( int maxSamples ) {
 
 	if ( levelLoadCursor < levelLoadPending.Num() ) {
 		return true;	// more remain
+	}
+
+	// the amplitudes of what the level's lights follow; each is a decode of
+	// the whole sample
+	for ( loaded = 0; amplitudeCursor < listCache.Num(); amplitudeCursor++ ) {
+		idSoundSample *sample = listCache[ amplitudeCursor ];
+		if ( !sample || !sample->amplitudeWanted || sample->purged ) {
+			continue;
+		}
+		sample->amplitudeWanted = false;
+		sample->EnsureAmplitudeData( 0x7fffffff );
+		if ( ++loaded >= 8 && maxSamples != 0x7fffffff ) {
+			return true;
+		}
 	}
 
 	levelLoadPending.SetNum( 0, false );
@@ -386,6 +402,10 @@ idSoundSample::idSoundSample() {
 	nonCacheDataBorrowed = false;
 	amplitudeData = NULL;
 	amplitudeBuildFailed = false;
+	amplitudeDecoder = NULL;
+	amplitudeLength = 0;
+	amplitudeDone = 0;
+	amplitudeWanted = false;
 	defaultSound = false;
 	onDemand = false;
 	purged = false;
@@ -441,74 +461,79 @@ int idSoundSample::LengthInOutputSamples( void ) const {
 idSoundSample::EnsureAmplitudeData
 
 Build the per-512-output-samples min/max table that FindAmplitude's fast
-path reads. Built lazily on the first amplitude query of a sample and
-kept until purge, so material sound registers and screen shakes stop
-decoding through the CHANNEL's decoder: that fought the mixer for the
+path reads. Kept until purge, so material sound registers and screen shakes
+do not decode through the CHANNEL's decoder: that fought the mixer for the
 stream position, and on Ogg every position change is a vorbis seek plus
 a resampler-history reset - two of them per frame while an actor talks,
 which is a frame-rate collapse on weak hosts.
 
-The build decodes the whole sample once, sequentially, through its own
-decoder, so the mixer's decoder state is never touched. A failed build
-marks the sample and FindAmplitude falls back to the old path rather
-than retrying every query.
+The table is built sequentially through a decoder of its own, and only as
+far as it is asked for: a whole sample at once is some 10 ms for a light's
+buzz, in the middle of a frame, where following a sound as it plays is a
+small piece now and then. The sounds the level's lights follow are done
+whole while it loads (idSoundShader::PrepareAmplitude), as those are
+playing long before they are seen.
+
+A failed build marks the sample and FindAmplitude falls back to the old
+path rather than retrying every query.
 ===================
 */
-void idSoundSample::EnsureAmplitudeData( void ) {
-	if ( amplitudeData != NULL || amplitudeBuildFailed || defaultSound || purged ) {
-		return;
-	}
-	int len = LengthInOutputSamples();
-	if ( len <= 0 ) {
-		amplitudeBuildFailed = true;
-		return;
-	}
-	const int blocks = ( len + 511 ) / 512;
-	short *table = (short *)soundCacheAllocator.Alloc( blocks * 2 * sizeof( short ) );
-	if ( table == NULL ) {
-		amplitudeBuildFailed = true;
-		return;
-	}
-	idSampleDecoder *dec = idSampleDecoder::Alloc();
-	if ( dec == NULL ) {
-		soundCacheAllocator.Free( (byte *)table );
-		amplitudeBuildFailed = true;
-		return;
-	}
-	const int CHUNK = 4096;
+void idSoundSample::EnsureAmplitudeData( int upTo ) {
+	static const int CHUNK = 4096;		// a multiple of the table's 512
 	float buf[CHUNK];
-	int block = 0;
-	for ( int off = 0; off < len && block < blocks; off += CHUNK ) {
-		int want = len - off < CHUNK ? len - off : CHUNK;
-		dec->Decode( this, off, want, buf );
-		int i = 0;
-		while ( i < want && block < blocks ) {
-			int span = 512 - ( ( off + i ) & 511 );
-			if ( span > want - i ) {
-				span = want - i;
-			}
+
+	if ( amplitudeBuildFailed || defaultSound || purged ) {
+		return;
+	}
+	if ( amplitudeData == NULL ) {
+		amplitudeLength = LengthInOutputSamples();
+		if ( amplitudeLength <= 0 ) {
+			amplitudeBuildFailed = true;
+			return;
+		}
+		amplitudeData = (byte *)soundCacheAllocator.Alloc( ( amplitudeLength + 511 ) / 512 * 2 * sizeof( short ) );
+		if ( amplitudeData == NULL ) {
+			amplitudeBuildFailed = true;
+			return;
+		}
+		amplitudeDone = 0;
+	}
+	upTo = Max( upTo, 0 );
+	if ( amplitudeDone >= amplitudeLength || amplitudeDone > upTo ) {
+		return;
+	}
+	if ( amplitudeDecoder == NULL ) {
+		amplitudeDecoder = idSampleDecoder::Alloc();
+		if ( amplitudeDecoder == NULL ) {
+			soundCacheAllocator.Free( amplitudeData );
+			amplitudeData = NULL;
+			amplitudeBuildFailed = true;
+			return;
+		}
+	}
+	short *table = (short *)amplitudeData;
+	while ( amplitudeDone < amplitudeLength && amplitudeDone <= upTo ) {
+		const int want = Min( amplitudeLength - amplitudeDone, CHUNK );
+
+		amplitudeDecoder->Decode( this, amplitudeDone, want, buf );
+		for ( int i = 0; i < want; i += 512 ) {
+			const int block = ( amplitudeDone + i ) / 512;
+			const int span = Min( want - i, 512 );
 			float mx = -32768.0f, mn = 32767.0f;
 			for ( int k = 0; k < span; k++ ) {
 				float v = buf[i + k];
 				if ( v > mx ) mx = v;
 				if ( v < mn ) mn = v;
 			}
-			if ( ( ( off + i ) & 511 ) == 0 && span > 0 ) {
-				table[block * 2 + 0] = (short)idMath::ClampFloat( -32768.0f, 32767.0f, mx );
-				table[block * 2 + 1] = (short)idMath::ClampFloat( -32768.0f, 32767.0f, mn );
-			} else if ( span > 0 ) {
-				// continuing a block begun in the previous chunk
-				if ( (short)mx > table[block * 2 + 0] ) table[block * 2 + 0] = (short)idMath::ClampFloat( -32768.0f, 32767.0f, mx );
-				if ( (short)mn < table[block * 2 + 1] ) table[block * 2 + 1] = (short)idMath::ClampFloat( -32768.0f, 32767.0f, mn );
-			}
-			i += span;
-			if ( ( ( off + i ) & 511 ) == 0 ) {
-				block++;
-			}
+			table[block * 2 + 0] = (short)idMath::ClampFloat( -32768.0f, 32767.0f, mx );
+			table[block * 2 + 1] = (short)idMath::ClampFloat( -32768.0f, 32767.0f, mn );
 		}
+		amplitudeDone += want;
 	}
-	idSampleDecoder::Free( dec );
-	amplitudeData = (byte *)table;
+	if ( amplitudeDone >= amplitudeLength ) {
+		idSampleDecoder::Free( amplitudeDecoder );
+		amplitudeDecoder = NULL;
+	}
 }
 
 /*
@@ -970,8 +995,10 @@ idSoundSample::PurgeSoundSample
 void idSoundSample::PurgeSoundSample() {
 	purged = true;
 
-
-
+	if ( amplitudeDecoder ) {
+		idSampleDecoder::Free( amplitudeDecoder );
+		amplitudeDecoder = NULL;
+	}
 	if ( amplitudeData ) {
 		soundCacheAllocator.Free( amplitudeData );
 		amplitudeData = NULL;
