@@ -4704,6 +4704,7 @@ struct retro_memory_status
  * The protocol ids in use, named as \c retro_link_attach_t says. The first
  * core to ship an id defines its payloads, and every later core matches them.
  */
+#define RETRO_LINK_PROTOCOL_DOOM_NET       "doom-net"
 #define RETRO_LINK_PROTOCOL_ETHERNET       "ethernet"
 #define RETRO_LINK_PROTOCOL_GB_SIO         "gb-sio"
 #define RETRO_LINK_PROTOCOL_GBA_JOY        "gba-joy"
@@ -4715,6 +4716,8 @@ struct retro_memory_status
 #define RETRO_LINK_PROTOCOL_NGP_SIO        "ngp-sio"
 #define RETRO_LINK_PROTOCOL_PS2_ILINK_1394 "ps2-ilink-1394"
 #define RETRO_LINK_PROTOCOL_PSX_SIO        "psx-sio"
+#define RETRO_LINK_PROTOCOL_QUAKE_DGRAM    "quake-dgram"
+#define RETRO_LINK_PROTOCOL_QUAKE3_NET     "quake3-net"
 #define RETRO_LINK_PROTOCOL_SATURN_SCI     "saturn-sci"
 #define RETRO_LINK_PROTOCOL_VB_COMM        "vb-comm"
 #define RETRO_LINK_PROTOCOL_VMU_SIO        "vmu-sio"
