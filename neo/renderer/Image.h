@@ -437,6 +437,8 @@ public:
 	void				PumpDecodes();
 	// gives up all that are out or not uploaded
 	void				DropDecodes();
+	// for a level load that is not to be finished
+	void				DropLevelLoad();
 
 	// used to clear and then write the dds conversion batch file
 	void				StartBuild();

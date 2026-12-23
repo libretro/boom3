@@ -425,6 +425,8 @@ called on errors and game exits
 ===============
 */
 void idSessionLocal::Stop() {
+	DropMapLoad();
+
 	ClearWipe();
 
 	// clear mapSpawned and demo playing flags
@@ -1626,6 +1628,11 @@ bool idSessionLocal::DriveAsyncMapLoad() {
 	mapLoadBudget = MAPLOAD_FRAME_BUDGET;
 	do {
 		stillLoading = AdvanceMapLoad();
+		if ( !mapLoadInsidePhase ) {
+			// Stop() was called from in there
+			mapLoadPhase = LOAD_IDLE;
+			return false;
+		}
 		renderSystem->PumpLevelLoad();
 	} while ( stillLoading && mapLoadBudget > 0 );
 	mapLoadInsidePhase = false;
@@ -1636,6 +1643,34 @@ bool idSessionLocal::DriveAsyncMapLoad() {
 		return false;
 	}
 	return true;
+}
+
+/*
+===============
+idSessionLocal::DropMapLoad
+
+Ends a phased load that is not to be finished, before the world it was
+loading is shut down: the next frame would go on spawning into it.
+===============
+*/
+void idSessionLocal::DropMapLoad() {
+	if ( !MapLoadInProgress() ) {
+		return;
+	}
+	mapLoadPhase = LOAD_IDLE;
+	mapLoadInsidePhase = false;
+	mapLoadPendingAutosave = false;
+	if ( mapLoadPendingSaveGameClose ) {
+		mapLoadPendingSaveGameClose = false;
+		if ( loadingSaveGame && savegameFile ) {
+			fileSystem->CloseFile( savegameFile );
+			loadingSaveGame = false;
+			savegameFile = NULL;
+		}
+	}
+	// this level is only half there: have all of it loaded if it is next
+	currentMapName.Clear();
+	renderSystem->DropLevelLoad();
 }
 
 /*

@@ -357,6 +357,7 @@ public:
 	// true while a load is still in progress.
 	void				BeginMapChangeAsync( bool noFadeWipe = false );
 	bool				AdvanceMapLoad();
+	void				DropMapLoad();
 	bool				MapLoadInProgress() const { return mapLoadPhase != LOAD_IDLE; }
 	// drive the incremental load from Frame(); returns true if a load was in
 	// progress this frame (caller should skip normal game tics and just draw

@@ -2764,6 +2764,10 @@ void idRenderSystemLocal::PumpLevelLoad( void ) {
 	globalImages->PumpDecodes();
 }
 
+void idRenderSystemLocal::DropLevelLoad( void ) {
+	globalImages->DropLevelLoad();
+}
+
 /*
 ========================
 idRenderSystemLocal::EndLevelLoadFinish

@@ -2338,6 +2338,20 @@ void idImageManager::DropDecodes() {
 
 /*
 ===============
+idImageManager::DropLevelLoad
+
+What was not loaded is loaded when it is drawn.
+===============
+*/
+void idImageManager::DropLevelLoad() {
+	insideLevelLoad = false;
+	levelLoadPending.Clear();
+	levelLoadCursor = 0;
+	DropDecodes();
+}
+
+/*
+===============
 idImageManager::FinishDecode
 
 Makes the texture of a decode that is over. The image is loaded the usual

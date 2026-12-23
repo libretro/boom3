@@ -333,6 +333,8 @@ public:
 	// call between the steps of a level load, from BeginLevelLoad() on: has
 	// images decoded ahead by other threads
 	virtual void			PumpLevelLoad( void ) = 0;
+	// ends a level load that is not to be finished
+	virtual void			DropLevelLoad( void ) = 0;
 	virtual void			EndLevelLoadFinish( void ) = 0;
 
 	// font support
