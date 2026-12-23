@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 #include "ui/UserInterface.h"
 
+#include "idlib/hashing/MD4.h"
 #include "renderer/tr_local.h"
 
 #ifndef GL_FRAMEBUFFER_BINDING
@@ -1603,6 +1604,8 @@ void R_ReportImageDuplication_f( const idCmdArgs &args ) {
 	common->Printf( "Images with duplicated contents:\n" );
 
 	int	count = 0;
+	idList<unsigned int> hashes;
+	hashes.AssureSize( globalImages->images.Num(), 0 );
 
 	for ( i = 0 ; i < globalImages->images.Num() ; i++ ) {
 		idImage	*image1 = globalImages->images[i];
@@ -1626,6 +1629,10 @@ void R_ReportImageDuplication_f( const idCmdArgs &args ) {
 		int		w1, h1;
 
 		R_LoadImageProgram( image1->imgName, &data1, &w1, &h1, NULL );
+		if ( !data1 ) {
+			continue;
+		}
+		hashes[i] = MD4_BlockChecksum( data1, w1 * h1 * 4 );
 
 		for ( j = 0 ; j < i ; j++ ) {
 			idImage	*image2 = globalImages->images[j];
@@ -1642,7 +1649,7 @@ void R_ReportImageDuplication_f( const idCmdArgs &args ) {
 			if ( image2->defaulted ) {
 				continue;
 			}
-			if ( image1->imageHash != image2->imageHash ) {
+			if ( hashes[i] != hashes[j] ) {
 				continue;
 			}
 			if ( image2->uploadWidth != image1->uploadWidth

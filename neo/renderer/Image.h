@@ -298,7 +298,6 @@ public:
 	bool				immutable;				// its levels were allocated with glTexStorage2D
 	ID_TIME_T				timestamp;				// the most recent of all images used in creation, for reloadImages command
 
-	int					imageHash;				// for identical-image checking
 
 	int					classification;			// just for resource profiling
 

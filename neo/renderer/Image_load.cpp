@@ -27,7 +27,6 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
-#include "idlib/hashing/MD4.h"
 #include "renderer/tr_local.h"
 
 #include "renderer/Image.h"
@@ -2457,9 +2456,6 @@ bool idImage::DecodeImageDataWorker( decodedImageData_t &out ) {
 	if ( out.pic == NULL ) {
 		return false;
 	}
-
-	// build a hash for checking duplicate image files
-	imageHash = MD4_BlockChecksum( out.pic, out.width * out.height * 4 );
 
 	return true;
 }

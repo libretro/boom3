@@ -935,6 +935,7 @@ void idDeclManagerLocal::Shutdown( void ) {
 #ifdef USE_COMPRESSED_DECLS
 	ShutdownHuffman();
 #endif
+	idDeclParticle::ForgetBounds();
 }
 
 /*

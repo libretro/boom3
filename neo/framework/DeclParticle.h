@@ -223,6 +223,9 @@ public:
 	virtual bool			Parse( const char *text, const int textLength );
 	virtual void			FreeData( void );
 
+							// at shutdown: what is remembered of parsed particles
+	static void				ForgetBounds( void );
+
 	bool					Save( const char *fileName = NULL );
 
 	idList<idParticleStage *>stages;

@@ -27,6 +27,8 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+
+#include <encodings/crc32.h>
 #include "idlib/geometry/DrawVert.h"
 #include "framework/File.h"
 #include "renderer/RenderWorld.h"
@@ -75,6 +77,47 @@ idDeclParticle::Size
 */
 size_t idDeclParticle::Size( void ) const {
 	return sizeof( idDeclParticle );
+}
+
+/*
+   The bounds of a stage come from tracing a thousand particles of it through
+   their lives, and every level's load parses its particles anew, and the
+   default one for each that is let go. What the same text gave before is kept.
+*/
+typedef struct {
+	unsigned int	crc;
+	int				length;
+	int				stage;
+	idBounds		bounds;
+} knownStage_t;
+
+static idList<knownStage_t>	knownStages;
+static idHashIndex			knownStageHash;
+
+static bool KnownStageBounds( unsigned int crc, int length, int stage, idBounds &bounds ) {
+	for ( int i = knownStageHash.First( crc + stage ); i != -1; i = knownStageHash.Next( i ) ) {
+		const knownStage_t &known = knownStages[i];
+		if ( known.crc == crc && known.length == length && known.stage == stage ) {
+			bounds = known.bounds;
+			return true;
+		}
+	}
+	return false;
+}
+
+void idDeclParticle::ForgetBounds( void ) {
+	knownStages.Clear();
+	knownStageHash.Free();
+}
+
+static void KeepStageBounds( unsigned int crc, int length, int stage, const idBounds &bounds ) {
+	knownStage_t known;
+
+	known.crc = crc;
+	known.length = length;
+	known.stage = stage;
+	known.bounds = bounds;
+	knownStageHash.Add( crc + stage, knownStages.Append( known ) );
 }
 
 /*
@@ -474,9 +517,13 @@ bool idDeclParticle::Parse( const char *text, const int textLength ) {
 	//
 	// calculate the bounds
 	//
+	const unsigned int crc = encoding_crc32( 0, (const uint8_t *)text, textLength );
 	bounds.Clear();
 	for( int i = 0; i < stages.Num(); i++ ) {
-		GetStageBounds( stages[i] );
+		if ( !KnownStageBounds( crc, textLength, i, stages[i]->bounds ) ) {
+			GetStageBounds( stages[i] );
+			KeepStageBounds( crc, textLength, i, stages[i]->bounds );
+		}
 		bounds.AddBounds( stages[i]->bounds );
 	}
 
