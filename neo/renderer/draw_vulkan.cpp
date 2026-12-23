@@ -2701,6 +2701,20 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 	}
 	for ( i = 0; i < shader->GetNumStages(); i++ ) {
 		const shaderStage_t *pStage = shader->GetStage( i );
+		if ( shader->IsBlendLight() ) {
+			// as RB_VK_T_BlendLight draws it: every stage, over surfaces of
+			// either vertex layout, in a plain view and a mirror's
+			int k;
+			for ( k = 0; k < 4; k++ ) {
+				memset( &draw, 0, sizeof( draw ) );
+				draw.program = VKB_PROGRAM_BLEND_LIGHT;
+				draw.layout = ( k & 1 ) ? VKB_VERTEX_SHADOW : VKB_VERTEX_DRAWVERT;
+				draw.mirror = (unsigned char)( k >> 1 );
+				draw.cull = RB_VK_CullFor( CT_FRONT_SIDED, ( k >> 1 ) != 0 );
+				draw.stateBits = GLS_DEPTHMASK | (unsigned)pStage->drawStateBits | GLS_DEPTHFUNC_EQUAL;
+				vkb_warm( &draw, format, VKB_PASS_SCENE );
+			}
+		}
 		if ( pStage->lighting != SL_AMBIENT ) {
 			continue;	// interactions warm at init, their state is the light's
 		}
@@ -2781,8 +2795,9 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 RB_VK_WarmPipelines
 
 The pipelines of the passes whose state does not come from content, for
-the scene format in use: depth fill, shadows, interactions, fog and blend
-lights, the low resolution particle pass and the composite. Run when the
+the scene format in use: depth fill, shadows, interactions, fog lights,
+the low resolution particle pass and the composite (a blend light's state
+is its material's: RB_VK_WarmMaterial). Run when the
 backend comes up and when the scene format changes; then every loaded
 material is warmed for the new format.
 ====================
