@@ -254,6 +254,11 @@ void idTarget_WaitForButton::Think( void ) {
 
 	if ( thinkFlags & TH_THINK ) {
 		player = gameLocal.GetLocalPlayer();
+		// either player's, in a co-operative game
+		idPlayer *partner = gameLocal.CoopPartner( player, false );
+		if ( partner && !( partner->oldButtons & BUTTON_ATTACK ) && ( partner->usercmd.buttons & BUTTON_ATTACK ) ) {
+			player = partner;
+		}
 		if ( player && !( player->oldButtons & BUTTON_ATTACK ) && ( player->usercmd.buttons & BUTTON_ATTACK ) ) {
 			player->usercmd.buttons &= ~BUTTON_ATTACK;
 			BecomeInactive( TH_THINK );
@@ -888,14 +893,21 @@ idTarget_SetInfluence::Event_Flash
 */
 void idTarget_SetInfluence::Event_Flash( float flash, int out ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
+	idPlayer *partner = gameLocal.CoopPartner( player, false );
 	player->playerView.Fade( idVec4( 1, 1, 1, 1 ), flash );
 	const idSoundShader *shader = NULL;
 	if ( !out && flashInSound.Length() ){
 		shader = declManager->FindSound( flashInSound );
 		player->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
+		if ( partner ) {
+			partner->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
+		}
 	} else if ( out && ( flashOutSound.Length() || flashInSound.Length() ) ) {
 		shader = declManager->FindSound( flashOutSound.Length() ? flashOutSound : flashInSound );
 		player->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
+		if ( partner ) {
+			partner->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
+		}
 	}
 	PostEventSec( &EV_ClearFlash, flash, flash );
 }
@@ -1391,8 +1403,13 @@ idTarget_SetPrimaryObjective::Event_Activate
 */
 void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
+	idPlayer *partner = gameLocal.CoopPartner( player, false );
+	const char *text = spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) );
 	if ( player && player->objectiveSystem ) {
-		player->objectiveSystem->SetStateString( "missionobjective", spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) ) );
+		player->objectiveSystem->SetStateString( "missionobjective", text );
+	}
+	if ( partner && partner->objectiveSystem ) {
+		partner->objectiveSystem->SetStateString( "missionobjective", text );
 	}
 }
 
