@@ -110,6 +110,15 @@ static bool vkb_create_device2(struct retro_vulkan_context *context, VkInstance 
    getInstanceProcAddr = gipa;
    if (!vkb_load_instance_procs(instance))
       return false;
+   /* the choice left to the core: the first there is */
+   if (!gpu)
+   {
+      PFN_vkEnumeratePhysicalDevices enumerate =
+         (PFN_vkEnumeratePhysicalDevices)gipa(instance, "vkEnumeratePhysicalDevices");
+      uint32_t one = 1;
+      if (!enumerate || enumerate(instance, &one, &gpu) < VK_SUCCESS || !one || !gpu)
+         return false;
+   }
 
    vk.vkGetPhysicalDeviceQueueFamilyProperties(gpu, &numFamilies, families);
    for (i = 0; i < numFamilies; i++)
@@ -211,6 +220,72 @@ static bool vkb_create_device2(struct retro_vulkan_context *context, VkInstance 
    return true;
 }
 
+/* What a frontend asks of a device that create_device is to make */
+typedef struct vkb_v1_device
+{
+   const char **extensions;
+   const char **layers;
+   const VkPhysicalDeviceFeatures *features;
+   unsigned numExtensions;
+   unsigned numLayers;
+} vkb_v1_device_t;
+
+#define VKB_V1_EXTENSIONS 64
+
+static VkDevice vkb_v1_wrapper(VkPhysicalDevice gpu, void *opaque, const VkDeviceCreateInfo *info)
+{
+   const vkb_v1_device_t *v1 = (const vkb_v1_device_t *)opaque;
+   const char *extensions[VKB_V1_EXTENSIONS];
+   VkPhysicalDeviceFeatures features = *info->pEnabledFeatures;
+   VkDeviceCreateInfo dci = *info;
+   VkDevice device;
+   uint32_t n = 0, i, k;
+
+   for (i = 0; i < v1->numExtensions && n < VKB_V1_EXTENSIONS; i++)
+      extensions[n++] = v1->extensions[i];
+   for (i = 0; i < info->enabledExtensionCount && n < VKB_V1_EXTENSIONS; i++)
+   {
+      for (k = 0; k < v1->numExtensions; k++)
+         if (!strcmp(v1->extensions[k], info->ppEnabledExtensionNames[i]))
+            break;
+      if (k == v1->numExtensions)
+         extensions[n++] = info->ppEnabledExtensionNames[i];
+   }
+   if (v1->features)
+   {
+      const VkBool32 *want = (const VkBool32 *)v1->features;
+      VkBool32 *to         = (VkBool32 *)&features;
+      for (i = 0; i < sizeof(features) / sizeof(VkBool32); i++)
+         if (want[i])
+            to[i] = VK_TRUE;
+   }
+   dci.enabledExtensionCount   = n;
+   dci.ppEnabledExtensionNames = n ? extensions : NULL;
+   dci.enabledLayerCount       = v1->numLayers;
+   dci.ppEnabledLayerNames     = v1->numLayers ? v1->layers : NULL;
+   dci.pEnabledFeatures        = &features;
+   if (vk.vkCreateDevice(gpu, &dci, NULL, &device) != VK_SUCCESS)
+      return VK_NULL_HANDLE;
+   return device;
+}
+
+/* Version 1's.  RetroArch asked for create_device2 only of a core that
+ * has this as well, and made a device with none of the renderer's
+ * features for one that had not. */
+static bool vkb_create_device(struct retro_vulkan_context *context, VkInstance instance,
+      VkPhysicalDevice gpu, VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr gipa,
+      const char **extensions, unsigned numExtensions, const char **layers, unsigned numLayers,
+      const VkPhysicalDeviceFeatures *features)
+{
+   vkb_v1_device_t v1;
+   v1.extensions    = extensions;
+   v1.layers        = layers;
+   v1.features      = features;
+   v1.numExtensions = numExtensions;
+   v1.numLayers     = numLayers;
+   return vkb_create_device2(context, instance, gpu, surface, gipa, vkb_v1_wrapper, &v1);
+}
+
 /* How the shadow build's facing arithmetic treats denormals, made the
  * CPU's where the device can: SSE's are flushed (FTZ and DAZ are set),
  * the others' kept.  0 leaves the driver's choice. */
@@ -247,6 +322,7 @@ const struct retro_hw_render_context_negotiation_interface_vulkan *vkb_negotiati
    negotiation.interface_version    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION;
    negotiation.get_application_info = vkb_application_info;
    negotiation.create_instance      = vkb_create_instance;
+   negotiation.create_device        = vkb_create_device;
    negotiation.create_device2       = vkb_create_device2;
    return &negotiation;
 }
