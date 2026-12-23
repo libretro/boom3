@@ -29,6 +29,8 @@ boom3_libretro_android.so
 /tools/egl_host/egl_host
 /tools/egl_host/ppmdiff
 /tools/vk_host/vk_host
+/tools/link_host/link_host
+/tools/link_host/vk_console.so
 /tools/arb2_nvrec_check/arb2_nvrec_check
 /tools/arb2_nvrec_check/arb2_nvrec_check.exe
 tools/dir_cache/dentry_test

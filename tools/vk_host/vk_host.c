@@ -21,8 +21,8 @@
  * n bytes from files over them; sync=<frame>,<n> does at that frame what a
  * driver restarted under a kept context does: n sync indices from there
  * on, and the render interface at a new address, the old one wiped, with
- * no context_reset.  Alpha is the frontend's to ignore and is
- * left out of the hash.
+ * no context_reset; dir=<path> is the system and save directory.  Alpha
+ * is the frontend's to ignore and is left out of the hash.
  *
  * Nothing compiles on the draw path: the core reports at unload how many
  * pipelines it made at a draw rather than ahead of it, and the host exits
@@ -629,9 +629,15 @@ static int stick_hold_count;
  * between two frames; given more than once for more buttons or presses */
 static unsigned pad_device = RETRO_DEVICE_JOYPAD;
 static int frame_times;
-#define PAD_HOLDS 64
+#define PAD_HOLDS 512
 static struct { int from, to, id; } pad_holds[PAD_HOLDS];
 static int pad_hold_count;
+/* dir=<path>: the system and save directory */
+static const char *sys_dir = "/tmp/vk_host_sys";
+#ifdef VK_HOST_CONSOLE
+/* one console of link_host: its answer to GET_LINK_INTERFACE */
+static bool (*link_env)(void *data);
+#endif
 static int16_t input_state(unsigned a, unsigned b, unsigned c, unsigned d)
 {
    int i;
@@ -723,12 +729,16 @@ static bool env_cb(unsigned cmd_id, void *data)
       scrgb = f == RETRO_PIXEL_FORMAT_SCRGB_RGBA16F;
       return true;
    }
+#ifdef VK_HOST_CONSOLE
+   case RETRO_ENVIRONMENT_GET_LINK_INTERFACE:
+      return link_env && link_env(data);
+#endif
    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
       ((struct retro_log_callback *)data)->log = log_cb;
       return true;
    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
-      *(const char **)data = "/tmp/vk_host_sys";
+      *(const char **)data = sys_dir;
       return true;
    case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
       *(unsigned *)data = 2;
@@ -800,7 +810,12 @@ static bool env_cb(unsigned cmd_id, void *data)
    return false;
 }
 
+#ifdef VK_HOST_CONSOLE
+int vk_host_console(bool (*env)(void *), int argc, char **argv);
+int vk_host_console(bool (*env)(void *), int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
    void *so;
    int frames, i;
@@ -824,6 +839,9 @@ int main(int argc, char **argv)
       fprintf(stderr, "usage: %s <core.so> <content> <frames> [key=value ...]\n", argv[0]);
       return 2;
    }
+#ifdef VK_HOST_CONSOLE
+   link_env = env;
+#endif
    frames = atoi(argv[3]);
    for (i = 4; i < argc && num_opts < MAX_OPTIONS; i++)
    {
@@ -843,6 +861,8 @@ int main(int argc, char **argv)
          print_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "look"))
          sscanf(eq + 1, "%d,%d,%d", &look_from, &look_to, &look_val);
+      else if (!strcmp(argv[i], "dir"))
+         sys_dir = eq + 1;
       else if (!strcmp(argv[i], "sync"))
          sscanf(eq + 1, "%d,%d", &sync_grow_from, &sync_grow_to);
       else if (!strcmp(argv[i], "times"))
