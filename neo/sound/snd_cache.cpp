@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 // 44.1kHz once at load time (instead of the per-block duplicating upsampler
 // in the mixer). Include before snd_local.h / idlib string macros.
 #include <audio/sinc_resampler_int16.h>
+#include <features/features_cpu.h>
 #include <formats/audio.h>
 
 #include "sound/snd_local.h"
@@ -56,6 +57,13 @@ idSoundCache::idSoundCache() {
 }
 
 /*
+   The filter tables are most of what a resampler costs to make, more than the
+   resampling of many a sample does, and are the same for all: this one is kept
+   for its tables, and the one for each sample is a sibling of it.
+*/
+static void *rsLoadTables;
+
+/*
 ===================
 idSoundCache::~idSoundCache()
 ===================
@@ -63,6 +71,8 @@ idSoundCache::~idSoundCache()
 idSoundCache::~idSoundCache() {
 	listCache.DeleteContents( true );
 	soundCacheAllocator.Shutdown();
+	sinc_resampler_int16_free( rsLoadTables );
+	rsLoadTables = NULL;
 }
 
 /*
@@ -652,7 +662,11 @@ static short *ResampleStreamToOutput( rsPull_t pull, void *ud, int srcFramesTota
 	int outCap = (int)( srcFramesTotal * ratio ) + 64;
 	short *result = (short *)soundCacheAllocator.Alloc( outCap * channels * sizeof( short ) );
 
-	void *re = sinc_resampler_int16_init( 1.0, SINC_INT16_QUALITY_HIGHER );
+	if ( !rsLoadTables ) {
+		/* the vector kernels give the bits of the scalar one */
+		rsLoadTables = sinc_resampler_int16_init_simd( 1.0, SINC_INT16_QUALITY_HIGHER, 0, (unsigned)cpu_features_get() );
+	}
+	void *re = rsLoadTables ? sinc_resampler_int16_sibling( rsLoadTables ) : NULL;
 	if ( !re ) {
 		soundCacheAllocator.Free( (byte *)result );
 		return NULL;

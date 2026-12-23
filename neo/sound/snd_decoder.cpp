@@ -63,6 +63,39 @@ const int MIN_OGGVORBIS_MEMORY				= 768 * 1024;
 */
 
 /*
+   Ogg decoders that are done with their sample. Setting one up is most of
+   what opening a sample costs, 0.3 ms and more, and nearly all of the
+   game's were encoded with the same settings: audio_transfer_start() on a
+   decoder that was used before keeps what it can. The buffer one had may be
+   gone by now, so it gets the next before anything else is done with it.
+*/
+#define OGG_POOL_SIZE 16
+static void *oggPool[OGG_POOL_SIZE];
+static int oggPoolCount;
+
+static void *OggPool_Open( const void *data, int size ) {
+	void *handle = oggPoolCount > 0 ? oggPool[--oggPoolCount] : audio_transfer_new( AUDIO_TYPE_VORBIS );
+
+	if ( handle == NULL ) {
+		return NULL;
+	}
+	audio_transfer_set_buffer_ptr( handle, AUDIO_TYPE_VORBIS, (void *)data, size );
+	if ( !audio_transfer_start( handle, AUDIO_TYPE_VORBIS ) || !audio_transfer_is_valid( handle, AUDIO_TYPE_VORBIS ) ) {
+		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
+		return NULL;
+	}
+	return handle;
+}
+
+static void OggPool_Retire( void *handle ) {
+	if ( oggPoolCount < OGG_POOL_SIZE ) {
+		oggPool[oggPoolCount++] = handle;
+	} else {
+		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
+	}
+}
+
+/*
 ====================
 idWaveFile::OpenOGG
 ====================
@@ -81,18 +114,8 @@ int idWaveFile::OpenOGG( const char* strFileName, waveformatex_t *pwfx ) {
 	mhmmio->Read( oggFileData, fileSize );
 
 	// Probe format and length via libretro-common audio_transfer (rvorbis).
-	void *at = audio_transfer_new( AUDIO_TYPE_VORBIS );
+	void *at = OggPool_Open( oggFileData, fileSize );
 	if ( at == NULL ) {
-		Mem_Free( oggFileData );
-		common->Warning( "Opening OGG file '%s' with audio_transfer failed\n", strFileName );
-		fileSystem->CloseFile( mhmmio );
-		mhmmio = NULL;
-		return -1;
-	}
-	audio_transfer_set_buffer_ptr( at, AUDIO_TYPE_VORBIS, oggFileData, fileSize );
-	if ( !audio_transfer_start( at, AUDIO_TYPE_VORBIS )
-			|| !audio_transfer_is_valid( at, AUDIO_TYPE_VORBIS ) ) {
-		audio_transfer_free( at, AUDIO_TYPE_VORBIS );
 		Mem_Free( oggFileData );
 		common->Warning( "Opening OGG file '%s' with audio_transfer failed\n", strFileName );
 		fileSystem->CloseFile( mhmmio );
@@ -118,7 +141,7 @@ int idWaveFile::OpenOGG( const char* strFileName, waveformatex_t *pwfx ) {
 	mbIsReadingFromMemory = false;
 
 	{
-		audio_transfer_free( at, AUDIO_TYPE_VORBIS );
+		OggPool_Retire( at );
 		fileSystem->CloseFile( mhmmio );
 		mhmmio = NULL;
 
@@ -300,40 +323,6 @@ static void RsPool_Shutdown( void ) {
 			sinc_resampler.free( rsTables[i].handle );
 			rsTables[i].handle = NULL;
 		}
-	}
-}
-
-/*
-   Ogg decoders that are done with their sample. Setting one up is most of
-   what opening a sample costs, 0.3 ms and more, and nearly all of the
-   game's were encoded with the same settings: audio_transfer_start() on a
-   decoder that was used before keeps what it can. The buffer one had may be
-   gone by now, so it gets the next before anything else is done with it.
-*/
-#define OGG_POOL_SIZE 16
-static void *oggPool[OGG_POOL_SIZE];
-static int oggPoolCount;
-
-static void *OggPool_Open( const idSoundSample *sample ) {
-	void *handle = oggPoolCount > 0 ? oggPool[--oggPoolCount] : audio_transfer_new( AUDIO_TYPE_VORBIS );
-
-	if ( handle == NULL ) {
-		return NULL;
-	}
-	audio_transfer_set_buffer_ptr( handle, AUDIO_TYPE_VORBIS, sample->nonCacheData, sample->objectMemSize );
-	if ( !audio_transfer_start( handle, AUDIO_TYPE_VORBIS ) || !audio_transfer_is_valid( handle, AUDIO_TYPE_VORBIS ) ) {
-		common->Warning( "idSampleDecoderLocal::DecodeOGG() audio_transfer_start() for %s failed\n", sample->name.c_str() );
-		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
-		return NULL;
-	}
-	return handle;
-}
-
-static void OggPool_Retire( void *handle ) {
-	if ( oggPoolCount < OGG_POOL_SIZE ) {
-		oggPool[oggPoolCount++] = handle;
-	} else {
-		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
 	}
 }
 
@@ -721,8 +710,9 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 			return 0;
 		}
 		assert( atHandle == NULL );
-		atHandle = OggPool_Open( sample );
+		atHandle = OggPool_Open( sample->nonCacheData, sample->objectMemSize );
 		if ( atHandle == NULL ) {
+			common->Warning( "idSampleDecoderLocal::DecodeOGG() audio_transfer_start() for %s failed\n", sample->name.c_str() );
 			failed = true;
 			return 0;
 		}
