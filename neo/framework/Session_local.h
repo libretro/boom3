@@ -212,6 +212,7 @@ public:
 		LOAD_GEOMETRY,
 		LOAD_SPAWN,
 		LOAD_SPAWN_PUMP,
+		LOAD_SPAWN_PLAYERS,
 		LOAD_SOUND,
 		LOAD_SOUND_PUMP,
 		LOAD_MEDIA,
@@ -228,6 +229,7 @@ public:
 	// deferred post-load action for the async path (MoveToNewMap's autosave):
 	bool				mapLoadPendingAutosave;
 	bool				mapLoadPendingSaveGameClose;	// close savegameFile in FinishAsyncMapLoad after a deferred loadgame
+	int					mapLoadBudget;		// what is left of this frame's
 	bool				mapLoadInsidePhase;	// re-entrancy guard: true while a phase runs
 	idStr				mapLoadAutosaveMapName;
 

@@ -104,16 +104,16 @@ R_Dropsample
 
 Used to resample images in a more general than quartering fashion.
 Normal maps and such should not be bilerped.
+out is the caller's, outwidth * outheight * 4 bytes.
 ================
 */
-byte *R_Dropsample( const byte *in, int inwidth, int inheight,
+void R_Dropsample( byte *out, const byte *in, int inwidth, int inheight,
 							int outwidth, int outheight ) {
 	int		i, j, k;
 	const byte	*inrow;
 	const byte	*pix1;
-	byte		*out, *out_p;
+	byte		*out_p;
 
-	out = (byte *)R_StaticAlloc( outwidth * outheight * 4 );
 	out_p = out;
 
 	for (i=0 ; i<outheight ; i++, out_p += outwidth*4 ) {
@@ -127,8 +127,6 @@ byte *R_Dropsample( const byte *in, int inwidth, int inheight,
 			out_p[j*4+3] = pix1[3];
 		}
 	}
-
-	return out;
 }
 
 

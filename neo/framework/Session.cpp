@@ -1496,15 +1496,27 @@ void idSessionLocal::BeginMapChangeAsync( bool noFadeWipe ) {
 	mapLoadPhase = LOAD_BEGIN;
 }
 
+// The work of a load is counted in microseconds of a slow computer, one
+// that takes three times as long as an ordinary one: a frame of it is
+// about a frame of the display there.
+static const int MAPLOAD_FRAME_BUDGET	= 45000;
+static const int MAPLOAD_PHASE_COST		= 3000;		// one of the short ones
+static const int MAPLOAD_PUMP_COST		= 500;		// a call of the spawn pump
+static const int MAPLOAD_READ_RATE		= 60;		// bytes read as it spawns things
+
 /*
 ===============
 idSessionLocal::AdvanceMapLoad
 
-Runs the current load phase and advances to the next. Returns true while a
-load is still in progress (call again next frame), false when finished.
+Runs the current load phase, or a piece of it, and advances to the next.
+Returns true while a load is still in progress, false when finished. What it
+took is off mapLoadBudget; the phases that are one long piece, and those the
+loading screen is to be seen after, take all of it.
 ===============
 */
 bool idSessionLocal::AdvanceMapLoad() {
+	const int budget = mapLoadBudget;
+	mapLoadBudget = 0;
 	switch ( mapLoadPhase ) {
 	case LOAD_IDLE:
 		return false;
@@ -1524,33 +1536,44 @@ bool idSessionLocal::AdvanceMapLoad() {
 		// spawn a bounded batch of entities this frame; stay in this phase
 		// until the game has populated the whole map, so retro_run() keeps
 		// returning during the (formerly 3.4s-blocking) spawn.
+		mapLoadBudget = budget;
 		if ( MapLoad_SpawnPump() ) {
-			return true;	// more entities remain, come back next frame
+			return true;	// more entities remain
 		}
+		// a long piece again, so not on top of what this frame has done
+		mapLoadBudget = 0;
+		mapLoadPhase = LOAD_SPAWN_PLAYERS;
+		return true;
+	case LOAD_SPAWN_PLAYERS:
 		MapLoad_SpawnPlayers();
 		mapLoadPhase = LOAD_SOUND;
 		return true;
 	case LOAD_SOUND:
 		MapLoad_SoundStart();
+		mapLoadBudget = budget - MAPLOAD_PHASE_COST;
 		mapLoadPhase = LOAD_SOUND_PUMP;
 		return true;
 	case LOAD_SOUND_PUMP:
 		// load a bounded number of sound samples this frame (decode + sinc
 		// resample); stay here until every referenced sample is resident so
 		// retro_run() keeps returning during the (formerly blocking) sound load.
+		mapLoadBudget = budget;
 		if ( MapLoad_SoundPump() ) {
 			return true;	// more samples remain, come back next frame
 		}
+		mapLoadBudget -= MAPLOAD_PHASE_COST;
 		MapLoad_SoundFinish();
 		mapLoadPhase = LOAD_MEDIA;
 		return true;
 	case LOAD_MEDIA:
 		MapLoad_MediaStart();
+		mapLoadBudget = budget - MAPLOAD_PHASE_COST;
 		mapLoadPhase = LOAD_MEDIA_PUMP;
 		return true;
 	case LOAD_MEDIA_PUMP:
 		// load a bounded number of images this frame; stay in this phase
 		// until every level image is loaded, so retro_run() keeps returning.
+		mapLoadBudget = budget;
 		if ( MapLoad_MediaPump() ) {
 			return true;	// more images remain, come back next frame
 		}
@@ -1573,8 +1596,8 @@ bool idSessionLocal::AdvanceMapLoad() {
 ===============
 idSessionLocal::DriveAsyncMapLoad
 
-Called once per Frame() while a load is in progress. Runs one load phase and
-returns true (caller should skip game tics and just draw the loading gui). On
+Called once per Frame() while a load is in progress. Runs load phases, and
+pieces of them, until a frame's worth of work is done, and returns true (caller should skip game tics and just draw the loading gui). On
 the frame the load finishes, runs the deferred post-load action and returns
 false so normal gameplay resumes next frame.
 ===============
@@ -1595,8 +1618,16 @@ bool idSessionLocal::DriveAsyncMapLoad() {
 	}
 
 	mapLoadInsidePhase = true;
-	// run exactly one phase this frame
-	bool stillLoading = AdvanceMapLoad();
+	// As much as makes a frame of it: a computer that is quick with a piece
+	// should not wait for the display between two. How much that is comes
+	// from counts, of bytes and entities, and never from a clock, so that a
+	// level takes the same frames to load wherever it is loaded.
+	bool stillLoading;
+	mapLoadBudget = MAPLOAD_FRAME_BUDGET;
+	do {
+		stillLoading = AdvanceMapLoad();
+		renderSystem->PumpLevelLoad();
+	} while ( stillLoading && mapLoadBudget > 0 );
 	mapLoadInsidePhase = false;
 
 	if ( !stillLoading ) {
@@ -1677,6 +1708,21 @@ void idSessionLocal::MapLoad_Begin() {
 
 	bool noFadeWipe = mapLoadNoFadeWipe;
 
+	// extract the map name from serverinfo
+	mapLoadMapString = mapSpawnData.serverInfo.GetString( "si_map" );
+
+	mapLoadFullMapName = "maps/";
+	mapLoadFullMapName += mapLoadMapString;
+	mapLoadFullMapName.StripFileExtension();
+
+	// the level's own files, the big ones, can be read while the old map goes
+	if ( mapLoadFullMapName != currentMapName ) {
+		static const char *mapFiles[] = { "proc", "map", "cm", "aas48", "aas96", "aas32" };
+		for ( int i = 0; i < (int)( sizeof( mapFiles ) / sizeof( mapFiles[0] ) ); i++ ) {
+			fileSystem->PrefetchFile( va( "%s.%s", mapLoadFullMapName.c_str(), mapFiles[i] ) );
+		}
+	}
+
 	// close console and remove any prints from the notify lines
 	console->Close();
 
@@ -1706,13 +1752,6 @@ void idSessionLocal::MapLoad_Begin() {
 		// run the wipe to completion
 		CompleteWipe();
 	}
-
-	// extract the map name from serverinfo
-	mapLoadMapString = mapSpawnData.serverInfo.GetString( "si_map" );
-
-	mapLoadFullMapName = "maps/";
-	mapLoadFullMapName += mapLoadMapString;
-	mapLoadFullMapName.StripFileExtension();
 
 	// shut down the existing game if it is running
 	UnloadMap();
@@ -1864,11 +1903,12 @@ bool idSessionLocal::MapLoad_SpawnPump() {
 	// but it does have the render entity/light regeneration left pending by
 	// InitFromSaveGame(); pump that in bounded batches instead so a restore
 	// doesn't submit every entity to the renderer in one blocking frame.
-	static const int RESTORE_VISUALS_PER_PUMP = 64;
-	if ( game->RestoreVisualsStep( RESTORE_VISUALS_PER_PUMP ) ) {
-		return true;	// more restored entities remain
-	}
-	return game->InitFromNewMapPump();
+	static const int RESTORE_VISUALS_PER_PUMP = 8;
+	const int read = fileSystem->GetReadCount();
+	const bool more = game->RestoreVisualsStep( RESTORE_VISUALS_PER_PUMP )	// more restored entities remain
+			|| game->InitFromNewMapPump();
+	mapLoadBudget -= MAPLOAD_PUMP_COST + ( fileSystem->GetReadCount() - read ) / MAPLOAD_READ_RATE;
+	return more;
 }
 
 /*
@@ -1900,10 +1940,7 @@ bool idSessionLocal::MapLoad_SoundPump() {
 	if ( mapLoadReloadingSameMap ) {
 		return false;	// nothing collected; sound load was skipped
 	}
-	// budget: samples per frame. Sound sets are far smaller than image sets
-	// (a few hundred vs 2101), but each Load() can decode + resample a whole
-	// clip, so keep the batch modest to bound per-frame cost.
-	return soundSystem->EndLevelLoadStep( 32 );
+	return soundSystem->EndLevelLoadStep( mapLoadBudget );
 }
 
 /*
@@ -1966,10 +2003,7 @@ bool idSessionLocal::MapLoad_MediaPump() {
 	if ( mapLoadReloadingSameMap ) {
 		return false;	// nothing collected; media was skipped
 	}
-	// budget: how many images to load per frame. Kept modest so a single
-	// retro_run() stays short; the whole set still finishes in a handful of
-	// frames. (2101 images / 128 per frame ~= 16 frames for mars_city1.)
-	return renderSystem->EndLevelLoadStep( 128 );
+	return renderSystem->EndLevelLoadStep( mapLoadBudget );
 }
 
 /*

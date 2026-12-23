@@ -577,7 +577,7 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 									 textureDepth_t minimumDepth ) const {
 	int		i, c;
 	const byte	*scan;
-	int		rgbOr, rgbAnd, aOr, aAnd;
+	int		aOr, aAnd;
 	int		rgbDiffer, rgbaDiffer;
 
 	// TODO: or always use BC7 if available? do textures take longer to load then?
@@ -588,36 +588,35 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	// determine if the rgb channels are all the same
 	// and if either all rgb or all alpha are 255
 	c = width*height;
-	rgbDiffer = 0;
-	rgbaDiffer = 0;
-	rgbOr = 0;
-	rgbAnd = -1;
-	aOr = 0;
-	aAnd = -1;
 
+	// a pixel is taken as one word: the compiler can do many of those at once.
+	// Only which bits are set in all or any, and whether there is a difference
+	// between neighbouring channels, counts, whatever way round the word is.
+	unsigned int all = 0xffffffff, any = 0, differ = 0;
 	for ( int side = 0 ; side < numDataPtrs ; side++ ) {
 		scan = dataPtrs[side];
-		for ( i = 0; i < c; i++, scan += 4 ) {
-			int		cor, cand;
-
-			aOr |= scan[3];
-			aAnd &= scan[3];
-
-			cor = scan[0] | scan[1] | scan[2];
-			cand = scan[0] & scan[1] & scan[2];
-
-			// if rgb are all the same, the or and and will match
-			rgbDiffer |= ( cor ^ cand );
-
-			rgbOr |= cor;
-			rgbAnd &= cand;
-
-			cor |= scan[3];
-			cand &= scan[3];
-
-			rgbaDiffer |= ( cor ^ cand );
+		for ( i = 0; i < c; i++ ) {
+			unsigned int p;
+			memcpy( &p, scan + i * 4, 4 );
+			all &= p;
+			any |= p;
+			differ |= p ^ ( ( p << 8 ) | ( p >> 24 ) );
 		}
 	}
+	byte allBytes[4], anyBytes[4], differBytes[4];
+	memcpy( allBytes, &all, 4 );
+	memcpy( anyBytes, &any, 4 );
+	memcpy( differBytes, &differ, 4 );
+	aOr = anyBytes[3];
+	aAnd = allBytes[3];
+#ifdef MSB_FIRST
+	// each byte of differ is its channel against the next
+	rgbDiffer = differBytes[0] | differBytes[1];
+#else
+	// against the one before
+	rgbDiffer = differBytes[1] | differBytes[2];
+#endif
+	rgbaDiffer = differ != 0;
 
 	// we assume that all 0 implies that the alpha channel isn't needed,
 	// because some tools will spit out 32 bit images with a 0 alpha instead
@@ -688,7 +687,6 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 		// prevents any of the more compact forms
 		rgbDiffer = 1;
 		rgbaDiffer = 1;
-		rgbAnd = 0;
 	}
 
 	// cases without alpha
@@ -2086,6 +2084,65 @@ bool idImage::WantsPrecompressedImage() const
 
 /*
 ================
+StartDecode
+
+Makes loading this image a job of the work pool's. False if it cannot be
+one: an image that is there, or is no image program of TGA files in paks,
+or has a precompressed file.
+================
+*/
+bool idImage::StartDecode( imageDecode_t *d )
+{
+	if ( texnum != TEXTURE_NOT_LOADED || generatorFunction || isPartialImage || partialImage || cubeFiles != CF_2D )
+		return false;
+
+	if ( globalImages->image_usePrecompressedTextures.GetBool() && WantsPrecompressedImage() ) {
+		char filename[MAX_IMAGE_NAME];
+		struct rzip_s *pak;
+		int index;
+		ImageProgramStringToCompressedFileName( imgName, filename );
+		if ( fileSystem->LocatePakFile( filename, &pak, &index ) >= 0 )
+			return false;
+	}
+
+	if ( !R_MakeImageJob( imgName, &d->job, &d->fileBytes, &d->bump ) )
+		return false;
+
+	d->image = this;
+	d->wasDepth = depth;
+	// a 24 bit file becomes a 32 bit image
+	d->bytes = d->fileBytes + d->fileBytes / 3;
+	return true;
+}
+
+/*
+================
+UploadDecode
+
+The rest of ActuallyLoadImage for a job that is done. False if the job
+failed or no longer is what the image needs.
+================
+*/
+bool idImage::UploadDecode( imageDecode_t *d )
+{
+	if ( !d->job.ok || d->wasDepth != depth || texnum != TEXTURE_NOT_LOADED )
+		return false;
+
+	decodedImageData_t data;
+	data.pic = d->job.pic;
+	data.fromPool = true;
+	data.width = d->job.width;
+	data.height = d->job.height;
+	data.timestamp = 0;		// a pak's files have none
+	data.depth = d->bump ? TD_BUMP : depth;
+	d->job.pic = NULL;
+	fileSystem->AddToReadCount( d->fileBytes );
+	UploadImageData( data );
+	return true;
+}
+
+/*
+================
 PrefetchFiles
 
 Starts the background read of the files ActuallyLoadImage will ask for:
@@ -2446,6 +2503,7 @@ caller handles the failure with MakeDefault).
 */
 bool idImage::DecodeImageDataWorker( decodedImageData_t &out ) {
 	out.pic = NULL;
+	out.fromPool = false;
 	out.width = 0;
 	out.height = 0;
 	out.timestamp = timestamp;
@@ -2474,7 +2532,11 @@ void idImage::UploadImageData( decodedImageData_t &in ) {
 	timestamp = in.timestamp;
 	precompressedFile = false;
 
-	R_StaticFree( in.pic );
+	if ( in.fromPool ) {
+		free( in.pic );
+	} else {
+		R_StaticFree( in.pic );
+	}
 	in.pic = NULL;
 
 	// write out the precompressed version of this file if needed

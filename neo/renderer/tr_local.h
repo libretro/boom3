@@ -767,7 +767,8 @@ public:
 	virtual void			BeginLevelLoad( void );
 	virtual void			EndLevelLoad( void );
 	virtual void			EndLevelLoadStart( void );
-	virtual bool			EndLevelLoadStep( int maxImages );
+	virtual bool			EndLevelLoadStep( int &budget );
+	virtual void			PumpLevelLoad( void );
 	virtual void			EndLevelLoadFinish( void );
 	virtual bool			RegisterFont( const char *fontName, fontInfoEx_t &font );
 	virtual void			SetColor( const idVec4 &rgba );

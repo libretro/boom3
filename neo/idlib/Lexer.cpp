@@ -1778,21 +1778,26 @@ int idLexer::LoadFile( const char *filename, bool OSPath ) {
 		}
 	}
 
-	if ( OSPath ) {
-		fp = idLib::fileSystem->OpenExplicitFileRead( pathname );
+	buf = OSPath ? NULL : (char *) idLib::fileSystem->TakePrefetch( pathname, &length, &( idLexer::fileTime ) );
+	if ( buf ) {
+		idLexer::filename = pathname;
 	} else {
-		fp = idLib::fileSystem->OpenFileRead( pathname );
+		if ( OSPath ) {
+			fp = idLib::fileSystem->OpenExplicitFileRead( pathname );
+		} else {
+			fp = idLib::fileSystem->OpenFileRead( pathname );
+		}
+		if ( !fp ) {
+			return false;
+		}
+		length = fp->Length();
+		buf = (char *) Mem_Alloc( length + 1 );
+		buf[length] = '\0';
+		fp->Read( buf, length );
+		idLexer::fileTime = fp->Timestamp();
+		idLexer::filename = fp->GetFullPath();
+		idLib::fileSystem->CloseFile( fp );
 	}
-	if ( !fp ) {
-		return false;
-	}
-	length = fp->Length();
-	buf = (char *) Mem_Alloc( length + 1 );
-	buf[length] = '\0';
-	fp->Read( buf, length );
-	idLexer::fileTime = fp->Timestamp();
-	idLexer::filename = fp->GetFullPath();
-	idLib::fileSystem->CloseFile( fp );
 
 	idLexer::buffer = buf;
 	idLexer::length = length;

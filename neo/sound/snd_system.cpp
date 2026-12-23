@@ -924,11 +924,11 @@ void idSoundSystemLocal::EndLevelLoadStart( const char *mapstring ) {
 	soundCache->EndLevelLoadStart();
 }
 
-bool idSoundSystemLocal::EndLevelLoadStep( int maxSamples ) {
+bool idSoundSystemLocal::EndLevelLoadStep( int &budget ) {
 	if ( !isInitialized ) {
 		return false;
 	}
-	return soundCache->EndLevelLoadStep( maxSamples );
+	return soundCache->EndLevelLoadStep( budget );
 }
 
 void idSoundSystemLocal::EndLevelLoadFinish( void ) {
@@ -962,8 +962,10 @@ per-frame load pump.
 */
 void idSoundSystemLocal::EndLevelLoad( const char *mapstring ) {
 	EndLevelLoadStart( mapstring );
-	while ( EndLevelLoadStep( 0x7fffffff ) ) {
-	}
+	int budget;
+	do {
+		budget = 0x7fffffff;
+	} while ( EndLevelLoadStep( budget ) );
 	EndLevelLoadFinish();
 }
 

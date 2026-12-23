@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h"
 #include "framework/rzip.h"
 #include "framework/bgread.h"
+#include "framework/workpool.h"
 #include "framework/EventLoop.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclManager.h"
@@ -394,7 +395,9 @@ public:
 	virtual void			OrphanBackgroundDownload( backgroundDownload_t *bgl );
 	virtual bool			WriteFileInBackground( const char *relativePath, void *buffer, int size, const char *basePath = "fs_savepath" );
 	virtual bool			PrefetchFile( const char *relativePath );
+	virtual void *			TakePrefetch( const char *relativePath, int *len, ID_TIME_T *timestamp );
 	virtual void			ClearPrefetches( void );
+	virtual int				LocatePakFile( const char *relativePath, struct rzip_s **pak, int *index );
 	virtual int				GetPrefetchHits( void ) { return prefetchHits; }
 	virtual void			ResetReadCount( void ) { readCount = 0; }
 	virtual void			AddToReadCount( int c ) { readCount += c; }
@@ -514,6 +517,12 @@ private:
 	int						prefetchAbandoned;		// given up on, not yet freed
 	int						prefetchBytes;
 	int						prefetchHits;
+	// LocatePakFile's: while on, a pak entry that is found is put down here
+	// instead of opened
+	bool					locateOnly;
+	rzip_t *				locatedPak;
+	int						locatedIndex;
+
 	prefetch_t *			FindPrefetch( const char *relativePath );
 	void					FreePrefetch( prefetch_t &p );
 	void					ReclaimPrefetches( void );
@@ -609,6 +618,9 @@ idFileSystemLocal::idFileSystemLocal
 idFileSystemLocal::idFileSystemLocal( void ) {
 	searchPaths = NULL;
 	readCount = 0;
+	locateOnly = false;
+	locatedPak = NULL;
+	locatedIndex = 0;
 	ioProbeMisses = ioPakOpens = ioViewHits = ioProbesFromCache = 0;
 	loadCount = 0;
 	loadStack = 0;
@@ -1372,31 +1384,9 @@ int idFileSystemLocal::ReadFile( const char *relativePath, void **buffer, ID_TIM
 
 	// a file the background reader has already read costs nothing here
 	if ( buffer && prefetchCount ) {
-		prefetch_t *p = FindPrefetch( relativePath );
-		if ( p ) {
-			CompleteBackgroundDownloads();
-			if ( p->bgl.completed && p->bytes == p->bgl.file.length ) {
-				len = p->bgl.file.length;
-				buf = (byte *)p->bgl.file.buffer;
-				p->bgl.file.buffer = NULL;		// the caller's now
-				if ( timestamp ) {
-					*timestamp = p->timestamp;
-				}
-				FreePrefetch( *p );
-				prefetchHits++;
-				readCount += len;	// counted as taken, not as the reader finishes
-				loadCount++;
-				loadStack++;
-				buf[len] = 0;
-				*buffer = buf;
-				return len;
-			}
-			// Not back yet, or short: read it here, the normal way, and
-			// let the reader skip it. The slot is reclaimed when it
-			// comes back.
-			retro_atomic_store_release_int( &p->cancel, 1 );
-			p->name[ 0 ] = 0;
-			prefetchAbandoned++;
+		*buffer = TakePrefetch( relativePath, &len, timestamp );
+		if ( *buffer ) {
+			return len;
 		}
 	}
 
@@ -3238,6 +3228,7 @@ void idFileSystemLocal::Shutdown( bool reloading ) {
 	viewsOutstanding = 0;
 
 	// every read still in flight completes here, before its pak is closed
+	workpool_stop();
 	ClearPrefetches();
 	StopBackgroundDownloadThread();
 	// the reader is joined: the slots still out are back now
@@ -3437,6 +3428,12 @@ idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pa
 	   with the shared handle itself; under the mapped fast path an
 	   "open" is a 30-byte local-header parse over the mapping.
 	*/
+	if ( locateOnly ) {
+		locatedPak = pak->handle;
+		locatedIndex = (int)pakFile->pos;
+		return NULL;
+	}
+
 	rzip_file_t *uf = rzip_file_open( pak->handle, (int)pakFile->pos );
 	if ( uf == NULL ) {
 		common->FatalError( "Couldn't open %s in %s, entry %llu", relativePath, pak->pakFilename.c_str(), pakFile->pos );
@@ -4452,6 +4449,63 @@ bool idFileSystemLocal::PrefetchFile( const char *relativePath ) {
 	}
 	CloseFile( f );
 	return true;
+}
+
+/*
+=================
+idFileSystemLocal::TakePrefetch
+=================
+*/
+void *idFileSystemLocal::TakePrefetch( const char *relativePath, int *len, ID_TIME_T *timestamp ) {
+	prefetch_t *p = prefetchCount ? FindPrefetch( relativePath ) : NULL;
+
+	if ( !p ) {
+		return NULL;
+	}
+	CompleteBackgroundDownloads();
+	if ( p->bgl.completed && p->bytes == p->bgl.file.length ) {
+		byte *buf = (byte *)p->bgl.file.buffer;
+		*len = p->bgl.file.length;
+		p->bgl.file.buffer = NULL;		// the caller's now
+		if ( timestamp ) {
+			*timestamp = p->timestamp;
+		}
+		FreePrefetch( *p );
+		prefetchHits++;
+		readCount += *len;	// counted as taken, not as the reader finishes
+		loadCount++;
+		loadStack++;
+		buf[ *len ] = 0;
+		return buf;
+	}
+	// Not back yet, or short: the caller reads it, the normal way, and
+	// the reader is to skip it. The slot is reclaimed when it comes back.
+	retro_atomic_store_release_int( &p->cancel, 1 );
+	p->name[ 0 ] = 0;
+	prefetchAbandoned++;
+	return NULL;
+}
+
+/*
+=================
+idFileSystemLocal::LocatePakFile
+=================
+*/
+int idFileSystemLocal::LocatePakFile( const char *relativePath, struct rzip_s **pak, int *index ) {
+	locateOnly = true;
+	locatedPak = NULL;
+	idFile *f = OpenFileRead( relativePath, true );
+	locateOnly = false;
+	if ( f ) {
+		CloseFile( f );		// a file of its own, not in a pak
+		return 0;
+	}
+	if ( !locatedPak ) {
+		return -1;
+	}
+	*pak = locatedPak;
+	*index = locatedIndex;
+	return rzip_shared_reads( locatedPak );
 }
 
 /*

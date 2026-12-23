@@ -277,8 +277,17 @@ public:
 							// read. A hint: returns at once and may do nothing. False if the
 							// file does not exist or nothing can be prefetched right now.
 	virtual bool			PrefetchFile( const char *relativePath ) = 0;
+							// What ReadFile does first: the file if it has been read
+							// in the background, Mem_Alloc'd as there. NULL if it
+							// has not, and then it is not going to be.
+	virtual void *			TakePrefetch( const char *relativePath, int *len, ID_TIME_T *timestamp ) = 0;
 							// drops the prefetches no ReadFile has asked for
 	virtual void			ClearPrefetches( void ) = 0;
+							// Finds a file for a thread that is to read it with rzip:
+							// the search ReadFile makes, but nothing is opened or read.
+							// 1, or 0 if it exists but not in a pak that can be read by
+							// several threads at once, or -1 if it does not exist.
+	virtual int				LocatePakFile( const char *relativePath, struct rzip_s **pak, int *index ) = 0;
 							// ReadFile calls served from a prefetch so far
 	virtual int				GetPrefetchHits( void ) = 0;
 							// resets the bytes read counter

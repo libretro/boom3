@@ -29,9 +29,9 @@ void rzip_set_warn( rzip_warn_fn fn ) { rzip_warn = fn; }
 /* Inflate states parked between deflated entries: a fresh one is a
    ~42 KiB calloc, a reset is a few words, and a map load opens
    thousands. Lock-free: a slot is taken or left by atomic exchange, so
-   the main thread and the background reader each find one and never
-   wait; a miss just allocates. */
-#define RZIP_INF_SLOTS 4
+   the main thread, the background reader and the threads that decode
+   images each find one and never wait; a miss just allocates. */
+#define RZIP_INF_SLOTS 8
 static retro_atomic_ptr_t rzip_infPool[RZIP_INF_SLOTS];
 
 static void *rzip_inf_acquire( void ) {
@@ -369,7 +369,7 @@ const uint8_t *rzip_file_borrow( rzip_file_t *f, uint64_t *len ) {
 	return f->pak->base + f->dataOfs;
 }
 
-rzip_file_t *rzip_file_open( rzip_t *z, int index ) {
+static rzip_file_t *rzip_file_open_mode( rzip_t *z, int index, int quiet ) {
 	const rzip_entry_t *e = rzip_entry_at( z, index );
 	rzip_file_t *f;
 	uint8_t lh[30];
@@ -380,7 +380,8 @@ rzip_file_t *rzip_file_open( rzip_t *z, int index ) {
 	/* the local header's name/extra lengths can differ from the central
 	   directory's; the data offset must come from the local header */
 	if ( rzip_pread( z, e->localHeaderOfs, lh, 30 ) != 0 || rd32( lh ) != RZIP_LOCAL_SIG ) {
-		WARN( "rzip: '%s': bad local header for '%s'", z->path, e->name );
+		if ( !quiet )
+			WARN( "rzip: '%s': bad local header for '%s'", z->path, e->name );
 		return NULL;
 	}
 
@@ -388,6 +389,7 @@ rzip_file_t *rzip_file_open( rzip_t *z, int index ) {
 	if ( !f )
 		return NULL;
 	f->pak     = z;
+	f->quiet   = quiet;
 	f->e       = e;
 	f->dataOfs = e->localHeaderOfs + 30u + rd16( lh + 26 ) + rd16( lh + 28 );
 	f->runCrc  = encoding_crc32( 0, NULL, 0 );
@@ -395,7 +397,8 @@ rzip_file_t *rzip_file_open( rzip_t *z, int index ) {
 	rzip_madvise_span( z, f->dataOfs, e->compressedSize );
 
 	if ( f->dataOfs + e->compressedSize > (uint64_t)z->len ) {
-		WARN( "rzip: '%s': entry '%s' extends past the archive", z->path, e->name );
+		if ( !quiet )
+			WARN( "rzip: '%s': entry '%s' extends past the archive", z->path, e->name );
 		free( f );
 		return NULL;
 	}
@@ -435,6 +438,18 @@ rzip_file_t *rzip_file_open( rzip_t *z, int index ) {
 		}
 	}
 	return f;
+}
+
+rzip_file_t *rzip_file_open( rzip_t *z, int index ) {
+	return rzip_file_open_mode( z, index, 0 );
+}
+
+rzip_file_t *rzip_file_open_quiet( rzip_t *z, int index ) {
+	return rzip_file_open_mode( z, index, 1 );
+}
+
+int rzip_shared_reads( const rzip_t *z ) {
+	return ( z && ( z->base || z->positional ) ) ? 1 : 0;
 }
 
 /* completed exactly: verify the directory CRC against what was read */

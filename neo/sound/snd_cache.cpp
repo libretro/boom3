@@ -35,9 +35,9 @@ If you have questions concerning this license or the applicable additional terms
 // in the mixer). Include before snd_local.h / idlib string macros.
 #include <audio/sinc_resampler_int16.h>
 #include <features/features_cpu.h>
-#include <formats/audio.h>
 
 #include "sound/snd_local.h"
+#include "sound/wav_job.h"
 
 static idDynamicBlockAlloc<byte, 1<<20, 1<<10>	soundCacheAllocator;
 
@@ -54,6 +54,7 @@ idSoundCache::idSoundCache() {
 	insideLevelLoad = false;
 	levelLoadPending.SetGranularity( 256 );
 	levelLoadCursor = 0;
+	levelLoadStarted = 0;
 }
 
 /*
@@ -63,13 +64,40 @@ idSoundCache::idSoundCache() {
 */
 static void *rsLoadTables;
 
+// jobs for the work pool that were given up while a thread was at them
+static wavjob_t *orphanLoads;
+
+/*
+===================
+ReapLoads
+
+Frees those whose thread is done.
+===================
+*/
+static void ReapLoads( void ) {
+	wavjob_t **link = &orphanLoads;
+
+	while ( *link ) {
+		wavjob_t *job = *link;
+		if ( workjob_state( &job->work ) != WORKJOB_OUT ) {
+			*link = job->next;
+			free( job->data.pcm );
+			free( job );
+		} else {
+			link = &job->next;
+		}
+	}
+}
+
 /*
 ===================
 idSoundCache::~idSoundCache()
 ===================
 */
 idSoundCache::~idSoundCache() {
+	workpool_stop();
 	listCache.DeleteContents( true );
+	ReapLoads();
 	soundCacheAllocator.Shutdown();
 	sinc_resampler_int16_free( rsLoadTables );
 	rsLoadTables = NULL;
@@ -185,6 +213,7 @@ void idSoundCache::BeginLevelLoad() {
 			sample->PurgeSoundSample();
 		}
 
+		sample->DropLoad();		// of a load that was dropped part way
 		sample->levelLoadReferenced = false;
 		sample->amplitudeWanted = false;
 	}
@@ -205,6 +234,7 @@ void idSoundCache::EndLevelLoadStart() {
 	insideLevelLoad = false;
 	levelLoadPending.SetNum( 0, false );
 	levelLoadCursor = 0;
+	levelLoadStarted = 0;
 	amplitudeCursor = 0;
 
 	// purge the ones we don't need; collect the referenced-but-purged ones
@@ -232,8 +262,66 @@ void idSoundCache::EndLevelLoadStart() {
 		}
 	}
 
+	// the work pool gets to work on them before their turn comes
+	StartLoads();
+
 	common->Printf( "%5ik referenced\n", useCount / 1024 );
 	common->Printf( "%5ik purged\n", purgeCount / 1024 );
+}
+
+// what a sample counts for of EndLevelLoadStep's budget, in microseconds of
+// some computer: so much each and one for so many bytes read, or samples
+// decoded for their amplitudes
+static const int SAMPLE_LOAD_COST = 300;
+static const int SAMPLE_LOAD_RATE = 100;
+static const int AMPLITUDE_RATE = 100;
+
+/*
+====================
+idSoundCache::StartLoads
+
+Keeps the work pool some samples ahead of the one to be loaded next.
+====================
+*/
+void idSoundCache::StartLoads() {
+	static const int LOADS_AHEAD = 48;
+
+	ReapLoads();
+	if ( !workpool_threads() ) {
+		return;
+	}
+	levelLoadStarted = Max( levelLoadStarted, levelLoadCursor );
+	while ( levelLoadStarted < levelLoadPending.Num() && levelLoadStarted < levelLoadCursor + LOADS_AHEAD ) {
+		levelLoadPending[ levelLoadStarted++ ]->StartLoad();
+	}
+}
+
+/*
+====================
+idSoundCache::LoadPending
+
+Loads a sample StartLoads() has been at. While a thread is at it this one
+does others of those to come, and it never waits: with none left to do it
+loads the sample a second time.
+====================
+*/
+void idSoundCache::LoadPending( idSoundSample *sample ) {
+	int ahead = levelLoadCursor;
+
+	while ( !sample->FinishLoad( false ) ) {
+		bool idle = true;
+		while ( idle && ahead < levelLoadStarted ) {
+			wavjob_t *job = levelLoadPending[ ahead++ ]->loadJob;
+			if ( job && workpool_take( &job->work ) ) {
+				wavjob_run( &job->work, 0 );
+				idle = false;
+			}
+		}
+		if ( idle ) {
+			sample->FinishLoad( true );
+			return;
+		}
+	}
 }
 
 /*
@@ -246,17 +334,21 @@ sub-44kHz PCM) the one-shot sinc resample. Returns true while samples remain
 (call again next frame); false when the level's sound load is complete.
 ====================
 */
-bool idSoundCache::EndLevelLoadStep( int maxSamples ) {
-	int loaded = 0;
+bool idSoundCache::EndLevelLoadStep( int &budget ) {
 
-	while ( levelLoadCursor < levelLoadPending.Num() && loaded < maxSamples ) {
+	while ( levelLoadCursor < levelLoadPending.Num() && budget > 0 ) {
+		StartLoads();
+
 		idSoundSample *sample = levelLoadPending[ levelLoadCursor ];
 		levelLoadCursor++;
 
 		// re-check: a sample can get loaded on demand (played) between frames
 		if ( sample && sample->purged ) {
-			sample->Load();
-			loaded++;
+			int read = fileSystem->GetReadCount();
+			LoadPending( sample );
+			budget -= SAMPLE_LOAD_COST + ( fileSystem->GetReadCount() - read ) / SAMPLE_LOAD_RATE;
+		} else if ( sample ) {
+			sample->DropLoad();
 		}
 
 		if ( ( levelLoadCursor & 15 ) == 0 ) {
@@ -270,20 +362,22 @@ bool idSoundCache::EndLevelLoadStep( int maxSamples ) {
 
 	// the amplitudes of what the level's lights follow; each is a decode of
 	// the whole sample
-	for ( loaded = 0; amplitudeCursor < listCache.Num(); amplitudeCursor++ ) {
+	for ( ; amplitudeCursor < listCache.Num(); amplitudeCursor++ ) {
 		idSoundSample *sample = listCache[ amplitudeCursor ];
 		if ( !sample || !sample->amplitudeWanted || sample->purged ) {
 			continue;
 		}
-		sample->amplitudeWanted = false;
-		sample->EnsureAmplitudeData( 0x7fffffff );
-		if ( ++loaded >= 8 && maxSamples != 0x7fffffff ) {
+		if ( budget <= 0 ) {
 			return true;
 		}
+		sample->amplitudeWanted = false;
+		sample->EnsureAmplitudeData( 0x7fffffff );
+		budget -= SAMPLE_LOAD_COST + sample->objectSize / AMPLITUDE_RATE;
 	}
 
 	levelLoadPending.SetNum( 0, false );
 	levelLoadCursor = 0;
+	levelLoadStarted = 0;
 	return false;
 }
 
@@ -348,8 +442,10 @@ callers that aren't driven by the per-frame load pump.
 */
 void idSoundCache::EndLevelLoad() {
 	EndLevelLoadStart();
-	while ( EndLevelLoadStep( 0x7fffffff ) ) {
-	}
+	int budget;
+	do {
+		budget = 0x7fffffff;
+	} while ( EndLevelLoadStep( budget ) );
 	EndLevelLoadFinish();
 }
 
@@ -441,6 +537,7 @@ idSoundSample::idSoundSample() {
 	defaultSound = false;
 	onDemand = false;
 	purged = false;
+	loadJob = NULL;
 	levelLoadReferenced = false;
 }
 
@@ -628,108 +725,29 @@ ID_TIME_T idSoundSample::GetNewTimeStamp( void ) const {
 
 /*
 ===================
-ResamplePCMToOutput
+LoadTables
 
-Resamples interleaved 16-bit PCM from srcRate to 44100 Hz. Returns a newly
-soundCacheAllocator'd buffer and writes the output sample-count (per channel)
-to *outFrames. Returns NULL on failure (caller keeps the native-rate data).
+The resampler whose tables all the resampling at load time shares.
 ===================
 */
-/*
-   Pull-driven core: the resample loop consumes source frames from a
-   callback instead of a flat buffer, so decode and resample can fuse -
-   the caller's pull can be a memory walk (ResamplePCMToOutput below)
-   or a live audio_transfer_read_s16 (LoadWAV_transfer), and the full
-   decoded intermediate never needs to exist in the latter case. The
-   bench's chunk-invariance oracle is what makes this safe: the sinc's
-   sequential chunked output is bit-identical regardless of how the
-   pull slices the stream, so fusing changes no output byte.
-   pull returns frames written (interleaved at 'channels'), 0 at end,
-   negative on error.
-*/
-typedef int (*rsPull_t)( void *ud, short *dst, int maxFrames );
-
-static short *ResampleStreamToOutput( rsPull_t pull, void *ud, int srcFramesTotal,
-		int channels, int srcRate, int *outFrames ) {
-	if ( srcRate >= snd_SampleRate() || srcFramesTotal <= 0 ) {
-		return NULL;	// nothing to do
-	}
-
-	double ratio = (double)snd_SampleRate() / (double)srcRate;
-
-	#define RS_CHUNK 1024	/* input frames per feed */
-
-	int outCap = (int)( srcFramesTotal * ratio ) + 64;
-	short *result = (short *)soundCacheAllocator.Alloc( outCap * channels * sizeof( short ) );
-
+static void *LoadTables( void ) {
 	if ( !rsLoadTables ) {
-		/* the vector kernels give the bits of the scalar one */
+		// the vector kernels give the bits of the scalar one
 		rsLoadTables = sinc_resampler_int16_init_simd( 1.0, SINC_INT16_QUALITY_HIGHER, 0, (unsigned)cpu_features_get() );
 	}
-	void *re = rsLoadTables ? sinc_resampler_int16_sibling( rsLoadTables ) : NULL;
-	if ( !re ) {
-		soundCacheAllocator.Free( (byte *)result );
-		return NULL;
-	}
-
-	static short pullBuf[RS_CHUNK * 2];
-	static short chunkIn[RS_CHUNK * 2];
-	static short chunkOut[RS_CHUNK * 8];	/* covers ratios up to ~4x (11025 -> 44100) */
-
-	int producedFrames = 0;
-	bool failed = false;
-	for ( ;; ) {
-		int n = pull( ud, pullBuf, RS_CHUNK );
-		if ( n < 0 ) {
-			failed = true;
-			break;
-		}
-		if ( n == 0 ) {
-			break;
-		}
-
-		struct resampler_data_int16 d;
-		memset( &d, 0, sizeof( d ) );
-		d.ratio = ratio;
-		d.input_frames = n;
-		d.data_out = chunkOut;
-		if ( channels == 2 ) {
-			d.data_in = pullBuf;
-		} else {
-			for ( int i = 0; i < n; i++ ) {
-				chunkIn[i*2+0] = chunkIn[i*2+1] = pullBuf[i];
-			}
-			d.data_in = chunkIn;
-		}
-		sinc_resampler_int16_process( re, &d );
-
-		int got = (int)d.output_frames;
-		if ( producedFrames + got > outCap ) {
-			failed = true;	/* cannot happen for sane ratios; fail closed */
-			break;
-		}
-		if ( channels == 2 ) {
-			memcpy( result + producedFrames * 2, chunkOut, got * 2 * sizeof( short ) );
-		} else {
-			for ( int i = 0; i < got; i++ ) {
-				result[producedFrames + i] = chunkOut[i*2+0];
-			}
-		}
-		producedFrames += got;
-	}
-	sinc_resampler_int16_free( re );
-
-	if ( failed || producedFrames <= 0 ) {
-		soundCacheAllocator.Free( (byte *)result );
-		return NULL;
-	}
-
-	*outFrames = producedFrames;
-	return result;
-	#undef RS_CHUNK
+	return rsLoadTables;
 }
 
-/* memory pull for the flat-buffer callers (the idWaveFile fallback path) */
+/*
+===================
+ResamplePCMToOutput
+
+Resamples interleaved 16-bit PCM from srcRate to the output's rate, for what
+idWaveFile loaded. Returns a new soundCacheAllocator'd buffer and writes the
+output sample-count (per channel) to *outFrames. Returns NULL on failure
+(caller keeps the native-rate data).
+===================
+*/
 typedef struct rsMemPull_s {
 	const short *src;
 	int pos;
@@ -751,144 +769,162 @@ static int RsMemPull( void *ud, short *dst, int maxFrames ) {
 	return n;
 }
 
+static byte *CacheCopy( const short *pcm, int samples ) {
+	byte *data = (byte *)soundCacheAllocator.Alloc( samples * sizeof( short ) );
+	memcpy( data, pcm, samples * sizeof( short ) );
+	return data;
+}
+
 static short *ResamplePCMToOutput( const short *src, int srcFrames, int channels, int srcRate, int *outFrames ) {
 	rsMemPull_t m;
 	m.src = src;
 	m.pos = 0;
 	m.total = srcFrames;
 	m.channels = channels;
-	return ResampleStreamToOutput( RsMemPull, &m, srcFrames, channels, srcRate, outFrames );
+	short *pcm = wav_resample( LoadTables(), RsMemPull, &m, srcFrames, channels, srcRate, snd_SampleRate(), outFrames );
+	if ( pcm == NULL ) {
+		return NULL;
+	}
+	short *result = (short *)CacheCopy( pcm, *outFrames * channels );
+	free( pcm );
+	return result;
 }
 
-// Load a WAV via libretro-common audio_transfer instead of idWaveFile. Reads
-// the whole file, decodes straight to int16 with audio_transfer_read_s16
-// (the cache is int16, so this is the no-round-trip target format), and
-// fills *info + *outData (soundCacheAllocator'd) + *outBytes. Returns true on
-// success; falls back to idWaveFile otherwise.
+/*
+===================
+idSoundSample::TakeWAV
 
-static bool LoadWAV_transfer( const char *name, waveformatex_t *info, byte **outData, int *outBytes, int *outSamples ) {
+Makes the sample of what wav_decode made of its file, which is freed.
+===================
+*/
+void idSoundSample::TakeWAV( wavdata_t &wav ) {
+	// fill the format info the way idWaveFile::Open would have
+	memset( &objectInfo, 0, sizeof( objectInfo ) );
+	objectInfo.wFormatTag = WAVE_FORMAT_TAG_PCM;
+	objectInfo.nChannels = (word)wav.channels;
+	objectInfo.nSamplesPerSec = wav.rate;
+	objectInfo.wBitsPerSample = 16;
+	objectInfo.nBlockAlign = (word)( wav.channels * sizeof( short ) );
+	objectInfo.nAvgBytesPerSec = wav.rate * wav.channels * sizeof( short );
+	objectSize = wav.samples;
+	objectMemSize = wav.samples * sizeof( short );
+	nonCacheData = CacheCopy( wav.pcm, wav.samples );
+	free( wav.pcm );
+	wav.pcm = NULL;
+}
+
+/*
+===================
+idSoundSample::LoadWAV
+
+Loads a WAV file, straight to int16 at the output's rate. False if it is none
+of the plain ones; idWaveFile has a go at it then.
+===================
+*/
+bool idSoundSample::LoadWAV( void ) {
 	void *fileBuf = NULL;
 	int fileLen = fileSystem->ReadFile( name, &fileBuf, NULL );
-	if ( fileLen <= 0 || fileBuf == NULL ) {
-		if ( fileBuf ) {
-			fileSystem->FreeFile( fileBuf );
-		}
-		return false;
-	}
+	wavdata_t wav;
 
-	void *at = audio_transfer_new( AUDIO_TYPE_WAV );
-	if ( !at ) {
+	bool ok = fileLen > 0 && fileBuf != NULL && wav_decode( fileBuf, fileLen, LoadTables(), snd_SampleRate(), &wav );
+	if ( fileBuf ) {
 		fileSystem->FreeFile( fileBuf );
-		return false;
 	}
-
-	audio_transfer_set_buffer_ptr( at, AUDIO_TYPE_WAV, fileBuf, (size_t)fileLen );
-
-	if ( !audio_transfer_start( at, AUDIO_TYPE_WAV ) || !audio_transfer_is_valid( at, AUDIO_TYPE_WAV ) ) {
-		audio_transfer_free( at, AUDIO_TYPE_WAV );
-		fileSystem->FreeFile( fileBuf );
-		return false;
+	if ( ok ) {
+		TakeWAV( wav );
 	}
+	return ok;
+}
 
-	unsigned channels = 0, rate = 0;
-	uint64_t totalFrames = 0;
-	if ( !audio_transfer_info( at, AUDIO_TYPE_WAV, &channels, &rate, &totalFrames )
-			|| channels < 1 || channels > 2 || totalFrames == 0 ) {
-		audio_transfer_free( at, AUDIO_TYPE_WAV );
-		fileSystem->FreeFile( fileBuf );
-		return false;
+/*
+===================
+idSoundSample::StartLoad
+
+Has the work pool do the most of loading a WAV file that is in a pak.
+===================
+*/
+void idSoundSample::StartLoad( void ) {
+	struct rzip_s *pak;
+	int index;
+	int len = name.Length();
+
+	if ( loadJob || !purged || len < 5 || idStr::Icmp( name.c_str() + len - 4, ".wav" )
+			|| fileSystem->LocatePakFile( name, &pak, &index ) != 1 ) {
+		return;
 	}
+	wavjob_t *job = (wavjob_t *)calloc( 1, sizeof( *job ) );
+	if ( !job ) {
+		return;
+	}
+	job->work.run = wavjob_run;
+	job->zip = pak;
+	job->index = index;
+	job->tables = LoadTables();
+	job->outRate = snd_SampleRate();
+	if ( !workpool_submit( &job->work ) ) {
+		free( job );
+		return;
+	}
+	loadJob = job;
+}
 
-	int totalSamples = (int)( totalFrames * channels );
-	short *pcm = NULL;
-	unsigned outRate = rate;
+/*
+===================
+idSoundSample::FinishLoad
 
-	if ( rate < (unsigned)snd_SampleRate() ) {
-		/*
-		   Sub-output-rate WAV: fuse decode and resample. The pull hands
-		   read_s16 chunks straight to the sinc, so the full decoded
-		   intermediate never exists - load peak is the compressed file
-		   plus the final output-rate buffer. Output bytes are identical
-		   to the old decode-all-then-resample pipeline by the
-		   chunk-invariance oracle.
-		*/
-		struct atPull_s { void *at; unsigned ch; bool done; } ap = { at, channels, false };
-		struct local {
-			static int Pull( void *ud, short *dst, int maxFrames ) {
-				struct atPull_s *p = (struct atPull_s *)ud;
-				if ( p->done ) {
-					return 0;
-				}
-				size_t got = 0;
-				int ret = audio_transfer_read_s16( p->at, AUDIO_TYPE_WAV, dst, (size_t)maxFrames, &got );
-				if ( ret == AUDIO_PROCESS_END || ret == AUDIO_PROCESS_ERROR_END || got == 0 ) {
-					p->done = true;
-				}
-				if ( ret == AUDIO_PROCESS_ERROR && got == 0 ) {
-					return -1;
-				}
-				return (int)got;
-			}
-		};
-		int outFrames = 0;
-		pcm = ResampleStreamToOutput( local::Pull, &ap, (int)totalFrames, (int)channels, (int)rate, &outFrames );
-		if ( pcm != NULL ) {
-			totalSamples = outFrames * (int)channels;
-			outRate = (unsigned)snd_SampleRate();
-		} else {
-			/*
-			   The fused path consumed an unknown amount of the stream;
-			   the plain-decode fallback below must start from frame 0
-			   or it reads a partially-drained transfer. If the rewind
-			   fails, fail the whole loader - the caller falls back to
-			   idWaveFile, which reopens the file itself.
-			*/
-			if ( !audio_transfer_seek( at, AUDIO_TYPE_WAV, 0 ) ) {
-				audio_transfer_free( at, AUDIO_TYPE_WAV );
-				fileSystem->FreeFile( fileBuf );
-				return false;
-			}
+Load() for a sample StartLoad() was called for. The job is done here if no
+thread has begun it. If one is at it this returns false, unless it is to be
+finished whatever it takes: then the sample is loaded here all the same, and
+the job left to run out.
+===================
+*/
+bool idSoundSample::FinishLoad( bool must ) {
+	wavjob_t *job = loadJob;
+
+	if ( job && workjob_state( &job->work ) == WORKJOB_OUT ) {
+		if ( workpool_take( &job->work ) ) {
+			wavjob_run( &job->work, 0 );
+		} else if ( !must ) {
+			return false;
 		}
 	}
-
-	if ( pcm == NULL ) {
-		/* at output rate already, or the fused path declined: plain decode */
-		pcm = (short *)soundCacheAllocator.Alloc( totalSamples * sizeof( short ) );
-
-		// pull the whole stream out in bounded chunks (read_s16 is the
-		// caller-paced analogue of image_transfer_process; here we drain it
-		// to completion at load time). frames are per-channel.
-		size_t framesLeft = (size_t)totalFrames;
-		short *dst = pcm;
-		while ( framesLeft > 0 ) {
-			size_t got = 0;
-			int ret = audio_transfer_read_s16( at, AUDIO_TYPE_WAV, dst, framesLeft, &got );
-			if ( got > 0 ) {
-				dst += got * channels;
-				framesLeft -= ( got <= framesLeft ) ? got : framesLeft;
-			}
-			if ( ret == AUDIO_PROCESS_END || ret == AUDIO_PROCESS_ERROR || ret == AUDIO_PROCESS_ERROR_END || got == 0 ) {
-				break;
-			}
-		}
+	int state = job ? workjob_state( &job->work ) : WORKJOB_DROPPED;
+	if ( purged && ( state == WORKJOB_IDLE || state == WORKJOB_DONE ) && job->ok ) {
+		defaultSound = false;
+		purged = false;
+		timestamp = 0;		// a pak's files have none
+		fileSystem->AddToReadCount( (int)rzip_entry_at( job->zip, job->index )->uncompressedSize );
+		TakeWAV( job->data );
 	}
-
-	audio_transfer_free( at, AUDIO_TYPE_WAV );
-	fileSystem->FreeFile( fileBuf );
-
-	// fill the format info the way idWaveFile::Open would have
-	memset( info, 0, sizeof( *info ) );
-	info->wFormatTag = WAVE_FORMAT_TAG_PCM;
-	info->nChannels = (word)channels;
-	info->nSamplesPerSec = outRate;
-	info->wBitsPerSample = 16;
-	info->nBlockAlign = (word)( channels * sizeof( short ) );
-	info->nAvgBytesPerSec = outRate * channels * sizeof( short );
-
-	*outData = (byte *)pcm;
-	*outBytes = totalSamples * sizeof( short );
-	*outSamples = totalSamples;
+	DropLoad();
+	if ( purged ) {
+		Load();
+	}
 	return true;
+}
+
+/*
+===================
+idSoundSample::DropLoad
+
+Lets go of the job, wherever it is.
+===================
+*/
+void idSoundSample::DropLoad( void ) {
+	wavjob_t *job = loadJob;
+
+	loadJob = NULL;
+	if ( !job ) {
+		return;
+	}
+	if ( workjob_state( &job->work ) == WORKJOB_OUT && !workpool_take( &job->work ) ) {
+		retro_atomic_store_release_int( &job->work.cancel, 1 );
+		job->next = orphanLoads;
+		orphanLoads = job;
+		return;
+	}
+	free( job->data.pcm );
+	free( job );
 }
 
 /*
@@ -899,6 +935,7 @@ Loads based on name, possibly doing a MakeDefault if necessary
 ===================
 */
 void idSoundSample::Load( void ) {
+	DropLoad();
 	defaultSound = false;
 	purged = false;
 
@@ -920,18 +957,8 @@ void idSoundSample::Load( void ) {
 	idStr ext;
 	idStr( name ).ExtractFileExtension( ext );
 	if ( ext.Icmp( "wav" ) == 0 ) {
-		byte *atData = NULL;
-		int atBytes = 0, atSamples = 0;
-		if ( LoadWAV_transfer( name, &info, &atData, &atBytes, &atSamples ) ) {
-			if ( info.nChannels == 1 || info.nChannels == 2 ) {
-				objectInfo = info;
-				objectSize = atSamples;
-				objectMemSize = atBytes;
-				nonCacheData = atData;
-				goto haveData;
-			}
-			// unusable channel count: drop it and fall back
-			soundCacheAllocator.Free( atData );
+		if ( LoadWAV() ) {
+			return;
 		}
 	}
 
@@ -996,7 +1023,6 @@ void idSoundSample::Load( void ) {
 	// note: the old OpenAL "hardware buffer" upload used to happen here; the
 	// libretro core mixes everything in software from nonCacheData
 
-haveData:
 	// Optionally resample sub-44kHz PCM up to 44.1kHz once, here, with a sinc
 	// filter - so the mixer never has to upsample per-block. OGG is left
 	// alone (it stays encoded and streams; resampling it here would force a
@@ -1029,6 +1055,7 @@ idSoundSample::PurgeSoundSample
 ===================
 */
 void idSoundSample::PurgeSoundSample() {
+	DropLoad();
 	purged = true;
 
 	if ( amplitudeDecoder ) {

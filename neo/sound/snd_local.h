@@ -752,7 +752,7 @@ public:
 	virtual	void			BeginLevelLoad( void );
 	virtual	void			EndLevelLoad( const char *mapString );
 	virtual	void			EndLevelLoadStart( const char *mapString );
-	virtual	bool			EndLevelLoadStep( int maxSamples );
+	virtual	bool			EndLevelLoadStep( int &budget );
 	virtual	void			EndLevelLoadFinish( void );
 	virtual	void			SetDeferSampleLoads( bool defer );
 	virtual	void			DrainPendingSamples( void );
@@ -857,12 +857,18 @@ public:
 	bool				defaultSound;
 	bool				onDemand;
 	bool				purged;
+	struct wavjob_s *	loadJob;					// the work pool's part of loading it, or NULL
 	bool				levelLoadReferenced;		// so we can tell which samples aren't needed any more
 
 	int				LengthInOutputSamples() const;
 	ID_TIME_T			GetNewTimeStamp( void ) const;
 	void				MakeDefault();				// turns it into a beep
 	void				Load();						// loads the current sound based on name
+	bool				LoadWAV();
+	void				TakeWAV( struct wavdata_s &wav );
+	void				StartLoad();
+	bool				FinishLoad( bool must );
+	void				DropLoad();
 	void				Reload( bool force );		// reloads if timestamp has changed, or always if force
 	void				PurgeSoundSample();			// frees all data
 	bool				FetchFromCache( int offset, const byte **output, int *position, int *size, const bool allowIO );
@@ -924,12 +930,12 @@ public:
 	// Level-load sound residency is spread across frames so retro_run()
 	// returns every frame (mirrors idImageManager). EndLevelLoadStart()
 	// purges unreferenced samples and collects the referenced-but-purged
-	// ones; EndLevelLoadStep() loads up to maxSamples and returns true while
+	// ones; EndLevelLoadStep() loads what the budget is good for and returns true while
 	// more remain; EndLevelLoadFinish() frees empty base blocks. EndLevelLoad()
 	// is kept as a blocking convenience (Start + drain-all + Finish).
 	void			EndLevelLoad();
 	void			EndLevelLoadStart();
-	bool			EndLevelLoadStep( int maxSamples );
+	bool			EndLevelLoadStep( int &budget );
 	void			EndLevelLoadFinish();
 
 	// Lightweight defer control for the post-load warmup frames: the settle
@@ -950,6 +956,9 @@ private:
 	idList<idSoundSample*>	listCache;
 	idList<idSoundSample*>	levelLoadPending;	// samples to Load() during the pump
 	int			levelLoadCursor;	// drain position in levelLoadPending
+	int			levelLoadStarted;	// how far StartLoads() is
+	void			StartLoads();
+	void			LoadPending( idSoundSample *sample );
 	int					amplitudeCursor;		// next of listCache to look at for amplitudeWanted
 };
 

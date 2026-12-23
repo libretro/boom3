@@ -2728,8 +2728,10 @@ idRenderSystemLocal::EndLevelLoad
 */
 void idRenderSystemLocal::EndLevelLoad( void ) {
 	EndLevelLoadStart();
-	while ( EndLevelLoadStep( 0x7fffffff ) ) {
-	}
+	int budget;
+	do {
+		budget = 0x7fffffff;
+	} while ( EndLevelLoadStep( budget ) );
 	EndLevelLoadFinish();
 }
 
@@ -2750,12 +2752,16 @@ void idRenderSystemLocal::EndLevelLoadStart( void ) {
 ========================
 idRenderSystemLocal::EndLevelLoadStep
 
-Load up to maxImages of the level's pending images. Returns true while more
-remain (call again next frame).
+Load as many of the level's pending images as the budget is good for. Returns
+true while more remain (call again next frame).
 ========================
 */
-bool idRenderSystemLocal::EndLevelLoadStep( int maxImages ) {
-	return globalImages->EndLevelLoadStep( maxImages );
+bool idRenderSystemLocal::EndLevelLoadStep( int &budget ) {
+	return globalImages->EndLevelLoadStep( budget );
+}
+
+void idRenderSystemLocal::PumpLevelLoad( void ) {
+	globalImages->PumpDecodes();
 }
 
 /*

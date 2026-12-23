@@ -1606,9 +1606,9 @@ finishes. Returns false when there is nothing pending.
 bool idGameLocal::InitFromNewMapPump( void ) {
 	switch ( initMapPhase ) {
 		case INITMAP_SPAWN: {
-			// spawn a bounded batch this call; SPAWN_ENTITIES_PER_PUMP keeps
-			// each frame's work small enough to stay responsive.
-			static const int SPAWN_ENTITIES_PER_PUMP = 64;
+			// spawn a bounded batch this call; the session makes as many
+			// calls in a frame as there is time for
+			static const int SPAWN_ENTITIES_PER_PUMP = 8;
 			if ( SpawnMapEntitiesStep( SPAWN_ENTITIES_PER_PUMP ) ) {
 				return true;	// more entities remain
 			}

@@ -1588,6 +1588,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			if ( image->allowDownSize == allowDownSize && image->depth == depth ) {
 				// note that it is used this level load
 				image->levelLoadReferenced = true;
+				WantDecode( image );
 				if ( image->partialImage != NULL ) {
 					image->partialImage->levelLoadReferenced = true;
 				}
@@ -1605,6 +1606,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			if ( image->allowDownSize == allowDownSize && image->depth == depth ) {
 				// the already created one is already the highest quality
 				image->levelLoadReferenced = true;
+				WantDecode( image );
 				if ( image->partialImage != NULL ) {
 					image->partialImage->levelLoadReferenced = true;
 				}
@@ -1614,6 +1616,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			image->allowDownSize = allowDownSize;
 			image->depth = depth;
 			image->levelLoadReferenced = true;
+			WantDecode( image );
 			if ( image->partialImage != NULL ) {
 				image->partialImage->levelLoadReferenced = true;
 			}
@@ -1645,6 +1648,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 	image->filter = filter;
 
 	image->levelLoadReferenced = true;
+	WantDecode( image );
 
 	// also create a shrunken version if we are going to dynamically cache the full size image
 	if ( image->ShouldImageBePartialCached() ) {
@@ -2086,6 +2090,9 @@ Shutdown
 ===============
 */
 void idImageManager::Shutdown() {
+	workpool_stop();
+	DropDecodes();
+	imagejob_shutdown();
 	images.DeleteContents( true );
 	R_ShutdownImageDecoders();
 }
@@ -2102,6 +2109,9 @@ loading the actual data.
 */
 void idImageManager::BeginLevelLoad() {
 	insideLevelLoad = true;
+
+	// a load that was dropped part way may have left some
+	DropDecodes();
 
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
 		idImage	*image = images[ i ];
@@ -2136,8 +2146,10 @@ preload low mip levels, background load remainder on demand
 void idImageManager::EndLevelLoad() {
 	// classic blocking path: purge, then load everything in one go.
 	EndLevelLoadStart();
-	while ( EndLevelLoadStep( 0x7fffffff ) ) {
-	}
+	int budget;
+	do {
+		budget = 0x7fffffff;
+	} while ( EndLevelLoadStep( budget ) );
 }
 
 /*
@@ -2155,13 +2167,19 @@ void idImageManager::EndLevelLoadStart() {
 	// left over from a load that was dropped part way
 	fileSystem->ClearPrefetches();
 
+	decodeWanted.Clear();
+	decodeWantedNext = 0;
+
 	insideLevelLoad = false;
 	levelLoadPending.Clear();
 	levelLoadCursor = 0;
 	levelLoadPrefetched = 0;
+	levelLoadQueued = 0;
 	levelLoadPrefetchHits = fileSystem->GetPrefetchHits();
 	levelLoadPurgeCount = 0;
 	levelLoadKeepCount = 0;
+	levelLoadDecodeCount = 0;
+	levelLoadTwiceCount = 0;
 
 	if ( idAsyncNetwork::serverDedicated.GetInteger() ) {
 		return;
@@ -2184,13 +2202,19 @@ void idImageManager::EndLevelLoadStart() {
 		}
 	}
 
-	// collect the ones we do need to load
+	// collect the ones we do need to load, first those that are being
+	// decoded already: they hold the room the others are to be decoded in
+	for ( int i = 0 ; i < decodes.Num() ; i++ ) {
+		levelLoadPending.Append( decodes[ i ]->image );
+	}
+	levelLoadQueued = levelLoadPending.Num();
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
 		idImage	*image = images[ i ];
 		if ( image->generatorFunction ) {
 			continue;
 		}
-		if ( image->levelLoadReferenced && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->partialImage ) {
+		if ( image->levelLoadReferenced && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->partialImage
+				&& !image->decode ) {
 			levelLoadPending.Append( image );
 		}
 	}
@@ -2198,40 +2222,259 @@ void idImageManager::EndLevelLoadStart() {
 
 /*
 ===============
-idImageManager::EndLevelLoadStep
+idImageManager::WantDecode
 
-Load up to maxImages of the pending images collected by
-EndLevelLoadStart(). Returns true while images remain to be loaded (call
-again next frame); false when the level's image load is complete.
+An image a level that is being loaded asks for.
 ===============
 */
-bool idImageManager::EndLevelLoadStep( int maxImages ) {
-	int loaded = 0;
+void idImageManager::WantDecode( idImage *image ) {
+	if ( insideLevelLoad && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->decode && workpool_threads() ) {
+		decodeWanted.Append( image );
+	}
+}
 
-	while ( levelLoadCursor < levelLoadPending.Num() && loaded < maxImages ) {
-		// Keep the background reader a few images ahead. This thread never
-		// waits for it: a file that is not back when its image comes up is
-		// read here as before.
-		if ( levelLoadPrefetched <= levelLoadCursor ) {
-			levelLoadPrefetched = levelLoadCursor + 1;
+/*
+===============
+idImageManager::QueueDecode
+
+Hands an image to the work pool. 1 if it did, 0 if the image is not one
+for it, -1 if there is no room for it now.
+===============
+*/
+int idImageManager::QueueDecode( idImage *image ) {
+	if ( image->decode ) {
+		return 1;
+	}
+	if ( decodes.Num() >= MAX_DECODES || decodeBytes >= MAX_DECODE_BYTES ) {
+		return -1;
+	}
+	imageDecode_t *d = (imageDecode_t *)calloc( 1, sizeof( *d ) );
+	if ( !d ) {
+		return 0;
+	}
+	if ( !image->StartDecode( d ) ) {
+		free( d );
+		return 0;
+	}
+	if ( !workpool_submit( &d->job.work ) ) {
+		free( d );
+		return decodes.Num() ? -1 : 0;
+	}
+	image->decode = d;
+	decodes.Append( d );
+	decodeBytes += d->bytes;
+	return 1;
+}
+
+/*
+===============
+idImageManager::PumpDecodes
+===============
+*/
+void idImageManager::PumpDecodes() {
+	if ( !workpool_threads() ) {
+		return;
+	}
+	ReapDecodes();
+	if ( insideLevelLoad ) {
+		while ( decodeWantedNext < decodeWanted.Num() && QueueDecode( decodeWanted[ decodeWantedNext ] ) >= 0 ) {
+			decodeWantedNext++;
 		}
-		while ( levelLoadPrefetched < levelLoadPending.Num()
-				&& levelLoadPrefetched <= levelLoadCursor + LEVEL_LOAD_PREFETCH ) {
-			levelLoadPending[ levelLoadPrefetched ]->PrefetchFiles();
-			levelLoadPrefetched++;
+		return;
+	}
+	if ( levelLoadQueued < levelLoadCursor ) {
+		levelLoadQueued = levelLoadCursor;
+	}
+	while ( levelLoadQueued < levelLoadPending.Num() && QueueDecode( levelLoadPending[ levelLoadQueued ] ) >= 0 ) {
+		levelLoadQueued++;
+	}
+}
+
+/*
+===============
+idImageManager::ForgetDecode
+
+Takes a decode out of the list, whatever became of it. One a thread is at
+is told to stop, and freed by ReapDecodes when it has.
+===============
+*/
+void idImageManager::ForgetDecode( imageDecode_t *d ) {
+	decodes.RemoveIndex( decodes.FindIndex( d ) );
+	decodeBytes -= d->bytes;
+	d->image->decode = NULL;
+	if ( workjob_state( &d->job.work ) == WORKJOB_OUT && !workpool_take( &d->job.work ) ) {
+		retro_atomic_store_release_int( &d->job.work.cancel, 1 );
+		orphanDecodes.Append( d );
+		return;
+	}
+	free( d->job.pic );
+	free( d );
+}
+
+void idImageManager::ReapDecodes() {
+	for ( int i = orphanDecodes.Num() - 1; i >= 0; i-- ) {
+		imageDecode_t *d = orphanDecodes[ i ];
+		if ( workjob_state( &d->job.work ) != WORKJOB_OUT ) {
+			free( d->job.pic );
+			free( d );
+			orphanDecodes.RemoveIndex( i );
+		}
+	}
+}
+
+/*
+===============
+idImageManager::DropDecodes
+===============
+*/
+void idImageManager::DropDecodes() {
+	while ( decodes.Num() ) {
+		ForgetDecode( decodes[ decodes.Num() - 1 ] );
+	}
+	ReapDecodes();
+	decodeWanted.Clear();
+	decodeWantedNext = 0;
+}
+
+/*
+===============
+idImageManager::FinishDecode
+
+Makes the texture of a decode that is over. The image is loaded the usual
+way if nothing came of it.
+===============
+*/
+void idImageManager::FinishDecode( imageDecode_t *d ) {
+	idImage *image = d->image;
+	bool loaded = workjob_state( &d->job.work ) != WORKJOB_DROPPED && image->UploadDecode( d );
+
+	ForgetDecode( d );
+	if ( loaded ) {
+		levelLoadDecodeCount++;
+	} else if ( image->texnum == idImage::TEXTURE_NOT_LOADED ) {
+		image->ActuallyLoadImage( true, false );
+	}
+}
+
+/*
+===============
+idImageManager::EndLevelLoadStep
+
+Loads the next of the pending images collected by EndLevelLoadStart(), as
+many as the budget is good for, and takes what they cost off it. Returns
+true while images remain to be loaded (call again next frame); false when
+the level's image load is complete.
+
+What an image costs is a guess from its size, so that which are loaded in
+a call depends on nothing but the level. The work pool decodes them ahead;
+this thread makes the textures, and never waits: an image of this call that
+no thread has begun is decoded here, and while threads are at the last of
+them this one decodes ahead too. If there is nothing left to be ahead with,
+it decodes the image a second time rather than wait for the first.
+===============
+*/
+bool idImageManager::EndLevelLoadStep( int &budget ) {
+	imageDecode_t *set[ 64 ];
+	int numSet = 0;
+
+	for ( ; ; ) {
+		int i;
+
+		PumpDecodes();
+
+		// the images of this call
+		while ( levelLoadCursor < levelLoadPending.Num() && budget > 0 && numSet < 64 ) {
+			idImage *image = levelLoadPending[ levelLoadCursor ];
+
+			if ( numSet && workpool_threads() && levelLoadQueued <= levelLoadCursor ) {
+				break;	// no room for it before some of these are done
+			}
+
+			// Keep the background reader a few images ahead. This thread never
+			// waits for it: a file that is not back when its image comes up is
+			// read here as before.
+			if ( levelLoadPrefetched <= levelLoadCursor ) {
+				levelLoadPrefetched = levelLoadCursor + 1;
+			}
+			while ( levelLoadPrefetched < levelLoadPending.Num()
+					&& levelLoadPrefetched <= levelLoadCursor + LEVEL_LOAD_PREFETCH
+					&& ( !workpool_threads() || levelLoadPrefetched < levelLoadQueued ) ) {
+				if ( !levelLoadPending[ levelLoadPrefetched ]->decode ) {
+					levelLoadPending[ levelLoadPrefetched ]->PrefetchFiles();
+				}
+				levelLoadPrefetched++;
+			}
+
+			levelLoadCursor++;
+
+			// re-check: an image can get loaded on demand (Bind) between frames
+			if ( image->texnum != idImage::TEXTURE_NOT_LOADED ) {
+				if ( image->decode ) {
+					ForgetDecode( image->decode );
+				}
+			} else if ( image->decode ) {
+				set[ numSet++ ] = image->decode;
+				budget -= LEVEL_LOAD_IMAGE_COST + image->decode->bytes / LEVEL_LOAD_UPLOAD_RATE;
+			} else {
+				image->ActuallyLoadImage( true, false );
+				budget -= LEVEL_LOAD_IMAGE_COST
+					+ image->uploadWidth * image->uploadHeight * 4 / ( image->precompressedFile ? LEVEL_LOAD_UPLOAD_RATE : LEVEL_LOAD_DECODE_RATE );
+			}
+
+			if ( ( ( levelLoadCursor ) & 15 ) == 0 ) {
+				session->PacifierUpdate();
+			}
+		}
+		if ( !numSet ) {
+			break;
 		}
 
-		idImage *image = levelLoadPending[ levelLoadCursor ];
-		levelLoadCursor++;
+		// those that are over
+		int left = 0;
+		for ( i = 0; i < numSet; i++ ) {
+			if ( workjob_state( &set[ i ]->job.work ) == WORKJOB_OUT ) {
+				set[ left++ ] = set[ i ];
+			} else {
+				FinishDecode( set[ i ] );
+			}
+		}
+		if ( left < numSet ) {
+			numSet = left;
+			continue;
+		}
 
-		// re-check: an image can get loaded on demand (Bind) between frames
-		if ( image->texnum == idImage::TEXTURE_NOT_LOADED ) {
+		// one that no thread has begun
+		for ( i = 0; i < numSet; i++ ) {
+			if ( workpool_take( &set[ i ]->job.work ) ) {
+				imagejob_run( &set[ i ]->job.work, 0 );
+				FinishDecode( set[ i ] );
+				set[ i ] = set[ --numSet ];
+				break;
+			}
+		}
+		if ( numSet < left ) {
+			continue;
+		}
+
+		// one of those to come
+		for ( i = 0; i < decodes.Num(); i++ ) {
+			if ( workpool_take( &decodes[ i ]->job.work ) ) {
+				imagejob_run( &decodes[ i ]->job.work, 0 );
+				break;
+			}
+		}
+		if ( i < decodes.Num() ) {
+			continue;
+		}
+
+		// threads are at all there is
+		idImage *image = set[ --numSet ]->image;
+		if ( workjob_state( &image->decode->job.work ) != WORKJOB_OUT ) {
+			FinishDecode( image->decode );
+		} else {
+			ForgetDecode( image->decode );
 			image->ActuallyLoadImage( true, false );
-			loaded++;
-		}
-
-		if ( ( ( levelLoadCursor ) & 15 ) == 0 ) {
-			session->PacifierUpdate();
+			levelLoadTwiceCount++;
 		}
 	}
 
@@ -2247,6 +2490,8 @@ bool idImageManager::EndLevelLoadStep( int maxImages ) {
 	common->Printf( "%5i new loaded\n", levelLoadPending.Num() );
 	common->Printf( "%5i image files read in the background\n", fileSystem->GetPrefetchHits() - levelLoadPrefetchHits );
 	fileSystem->ClearPrefetches();
+	common->Printf( "%5i decoded ahead, %5i twice\n", levelLoadDecodeCount, levelLoadTwiceCount );
+	DropDecodes();
 	common->Printf( "all images loaded in %5.1f seconds\n", ( end - levelLoadStartMsec ) * 0.001 );
 	levelLoadPending.Clear();
 	levelLoadCursor = 0;

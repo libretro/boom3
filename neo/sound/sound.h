@@ -339,10 +339,11 @@ public:
 	// Incremental variant of EndLevelLoad() so the sound residency load can
 	// be spread across frames (mirrors renderSystem's image pump).
 	// EndLevelLoadStart() does the map EFX load + sample purge/collect;
-	// EndLevelLoadStep() loads up to maxSamples and returns true while more
+	// EndLevelLoadStep() loads what the budget is good for, takes that off it
+	// and returns true while more
 	// remain; EndLevelLoadFinish() frees empty base blocks.
 	virtual	void			EndLevelLoadStart( const char *mapString ) = 0;
-	virtual	bool			EndLevelLoadStep( int maxSamples ) = 0;
+	virtual	bool			EndLevelLoadStep( int &budget ) = 0;
 	virtual	void			EndLevelLoadFinish( void ) = 0;
 
 	// Defer/flush control for the post-load warmup settle frames, so sounds

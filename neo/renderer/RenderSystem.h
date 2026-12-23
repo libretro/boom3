@@ -325,11 +325,14 @@ public:
 
 	// libretro incremental map load: EndLevelLoad() split so image loading can
 	// be spread across frames. EndLevelLoadStart() does model load + the image
-	// purge/collect; EndLevelLoadStep() loads up to maxImages and returns true
-	// while more remain; EndLevelLoadFinish() does the post-load worldspawn
+	// purge/collect; EndLevelLoadStep() loads what the budget is good for, takes
+	// that off it and returns true while more remain; EndLevelLoadFinish() does the post-load worldspawn
 	// checks. EndLevelLoad() itself still runs all three back-to-back.
 	virtual void			EndLevelLoadStart( void ) = 0;
-	virtual bool			EndLevelLoadStep( int maxImages ) = 0;
+	virtual bool			EndLevelLoadStep( int &budget ) = 0;
+	// call between the steps of a level load, from BeginLevelLoad() on: has
+	// images decoded ahead by other threads
+	virtual void			PumpLevelLoad( void ) = 0;
 	virtual void			EndLevelLoadFinish( void ) = 0;
 
 	// font support

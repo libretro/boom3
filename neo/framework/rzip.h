@@ -64,6 +64,12 @@ const rzip_entry_t *rzip_entry_at( const rzip_t *z, int index );
 /* sequential reader over one entry; independent instances are safe
    concurrently on the same rzip_t */
 rzip_file_t *       rzip_file_open( rzip_t *z, int index );
+/* for a thread that must not reach the warning sink: the handle is a quiet
+   one (see below) from the start, and a failed open says nothing */
+rzip_file_t *       rzip_file_open_quiet( rzip_t *z, int index );
+/* true when any number of threads can read entries at once without opening
+   the pak's file anew */
+int                 rzip_shared_reads( const rzip_t *z );
 int                 rzip_file_read( rzip_file_t *f, void *buf, int len );
 int                 rzip_file_rewind( rzip_file_t *f );   /* back to entry start; 0 on success */
 int64_t             rzip_file_tell( const rzip_file_t *f );  /* uncompressed bytes handed out */

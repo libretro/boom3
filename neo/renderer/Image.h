@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/List.h"
 #include "framework/FileSystem.h"
 #include "renderer/Material.h"
+#include "renderer/image_job.h"
 #include "renderer/qgl.h"
 
 /*
@@ -168,6 +169,16 @@ typedef enum {
 
 #define	MAX_IMAGE_NAME	256
 
+// an image program that is being decoded, or is, by the work pool
+typedef struct imageDecode_s {
+	imagejob_t			job;			// first
+	idImage *			image;
+	int					bytes;			// about what it takes up
+	int					fileBytes;
+	textureDepth_t		wasDepth;		// the image's when it was handed out
+	bool				bump;
+} imageDecode_t;
+
 class idImage {
 public:
 				idImage();
@@ -241,6 +252,8 @@ public:
 	bool		CheckPrecompressedImage( bool fullLoad );
 	bool		WantsPrecompressedImage() const;
 	void		PrefetchFiles();
+	bool		StartDecode( imageDecode_t *d );
+	bool		UploadDecode( imageDecode_t *d );
 	void		UploadPrecompressedImage( byte *data, int len );
 	void		ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd );
 	void		Touch();			// loads it if it isn't, as Bind does
@@ -251,6 +264,7 @@ public:
 	// decodedImageData_t. Both run on the main thread.
 	struct decodedImageData_t {
 		byte *			pic;		// R_StaticAlloc'd decoded pixels (or NULL)
+		bool			fromPool;	// malloc'd instead, by the work pool
 		int				width;
 		int				height;
 		ID_TIME_T		timestamp;
@@ -291,6 +305,7 @@ public:
 	cubeFiles_t			cubeFiles;				// determines the naming and flipping conventions for the six images
 
 	bool				referencedOutsideLevelLoad;
+	imageDecode_t *		decode;					// being decoded for the level load, or NULL
 	bool				levelLoadReferenced;	// for determining if it needs to be purged
 	bool				precompressedFile;		// true when it was loaded from a .d3t file
 	bool				defaulted;				// true if the default image was generated because a file couldn't be loaded
@@ -331,6 +346,7 @@ ID_INLINE idImage::idImage() {
 	depth = TD_DEFAULT;
 	cubeFiles = CF_2D;
 	referencedOutsideLevelLoad = false;
+	decode = NULL;
 	levelLoadReferenced = false;
 	precompressedFile = false;
 	defaulted = false;
@@ -414,7 +430,13 @@ public:
 	// loads up to maxImages of them and returns true while more remain.
 	// Callers that want the classic blocking behavior use EndLevelLoad().
 	void				EndLevelLoadStart();
-	bool				EndLevelLoadStep( int maxImages );
+	bool				EndLevelLoadStep( int &budget );
+
+	// hands images the level being loaded has asked for to the work pool, as
+	// many as there is room for; called now and then while it loads
+	void				PumpDecodes();
+	// gives up all that are out or not uploaded
+	void				DropDecodes();
 
 	// used to clear and then write the dds conversion batch file
 	void				StartBuild();
@@ -482,6 +504,11 @@ public:
 	//--------------------------------------------------------
 
 	idImage *			AllocImage( const char *name );
+	void				WantDecode( idImage *image );
+	int					QueueDecode( idImage *image );
+	void				FinishDecode( imageDecode_t *d );
+	void				ForgetDecode( imageDecode_t *d );
+	void				ReapDecodes();
 	void				SetNormalPalette();
 	void				ChangeTextureFilter();
 
@@ -498,11 +525,26 @@ public:
 	// the filesystem's background reader is kept this many images ahead
 	// of the one being loaded, reading the files they will ask for
 	enum { LEVEL_LOAD_PREFETCH = 4 };
+	// Images that are plain image programs are decoded by the work pool,
+	// from the moment a level that is being loaded asks for them. That many
+	// at a time are out or done and not uploaded, holding about that much.
+	enum { MAX_DECODES = 128, MAX_DECODE_BYTES = 64 << 20 };
+	idList<imageDecode_t *>	decodes;			// in the order they were asked for
+	idList<imageDecode_t *>	orphanDecodes;		// given up while a thread was at them
+	idList<idImage *>	decodeWanted;			// asked for since BeginLevelLoad
+	int					decodeWantedNext;
+	int					decodeBytes;
 	int					levelLoadPrefetched;		// next image to prefetch for
+	int					levelLoadQueued;			// next image to decode ahead
 	int					levelLoadPrefetchHits;		// filesystem count at the start
 	int					levelLoadStartMsec;
 	int					levelLoadPurgeCount;
 	int					levelLoadKeepCount;
+	int					levelLoadDecodeCount;
+	int					levelLoadTwiceCount;
+	// what loading an image counts for of EndLevelLoadStep's budget, in
+	// microseconds of some computer: so much each and one for so many bytes
+	enum { LEVEL_LOAD_IMAGE_COST = 200, LEVEL_LOAD_UPLOAD_RATE = 1500, LEVEL_LOAD_DECODE_RATE = 250 };
 
 	byte				originalToCompressed[256];	// maps normal maps to 8 bit textures
 	byte				compressedPalette[768];		// the palette that normal maps use
@@ -537,7 +579,7 @@ FIXME: make an "imageBlock" type to hold byte*,width,height?
 ====================================================================
 */
 
-byte *R_Dropsample( const byte *in, int inwidth, int inheight,
+void R_Dropsample( byte *out, const byte *in, int inwidth, int inheight,
 							int outwidth, int outheight );
 byte *R_ResampleTexture( const byte *in, int inwidth, int inheight,
 							int& outwidth, int& outheight );
@@ -577,6 +619,7 @@ IMAGEPROGRAM
 
 void R_LoadImageProgram( const char *name, byte **pic, int *width, int *height, ID_TIME_T *timestamp, textureDepth_t *depth = NULL );
 void R_PrefetchImageProgram( const char *name );
+bool R_MakeImageJob( const char *name, imagejob_t *job, int *bytes, bool *bump );
 void R_PrefetchImage( const char *name );
 
 const char *R_ParsePastImageProgram( idLexer &src );

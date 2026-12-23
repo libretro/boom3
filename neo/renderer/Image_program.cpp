@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Image.h"
+#include "renderer/image_job.h"
 
 /*
 
@@ -65,6 +66,10 @@ composition, to be automatically handled in a way that supports timestamped relo
 =================
 R_HeightmapToNormalMap
 
+The temporary memory of these operations is malloc's: the threads of the
+work pool do them too, which the heap is not for. Without memory an
+operation is left out.
+
 it is not possible to convert a heightmap into a normal map
 properly without knowing the texture coordinate stretching.
 We can assume constant and equal ST vectors for walls, but not for characters.
@@ -78,7 +83,10 @@ static void R_HeightmapToNormalMap( byte *data, int width, int height, float sca
 
 	// copy and convert to grey scale
 	j = width * height;
-	depth = (byte *)R_StaticAlloc( j );
+	depth = (byte *)malloc( j );
+	if ( !depth ) {
+		return;
+	}
 	for ( i = 0 ; i < j ; i++ ) {
 		depth[i] = ( data[i*4] + data[i*4+1] + data[i*4+2] ) / 3;
 	}
@@ -125,7 +133,7 @@ static void R_HeightmapToNormalMap( byte *data, int width, int height, float sca
 	}
 
 
-	R_StaticFree( depth );
+	free( depth );
 }
 
 
@@ -134,7 +142,7 @@ static void R_HeightmapToNormalMap( byte *data, int width, int height, float sca
 R_ImageScale
 =================
 */
-static void R_ImageScale( byte *data, int width, int height, float scale[4] ) {
+static void R_ImageScale( byte *data, int width, int height, const float scale[4] ) {
 	int		i, j;
 	int		c;
 
@@ -187,18 +195,64 @@ static void R_InvertColor( byte *data, int width, int height ) {
 
 
 /*
+=================
+R_MakeIntensity
+
+copy red to green, blue, and alpha
+=================
+*/
+static void R_MakeIntensity( byte *data, int width, int height ) {
+	int		i;
+	int		c;
+
+	c = width * height * 4;
+
+	for ( i = 0 ; i < c ; i+=4 ) {
+		data[i+1] =
+		data[i+2] =
+		data[i+3] = data[i];
+	}
+}
+
+/*
+=================
+R_MakeAlpha
+
+average RGB into alpha, then set RGB to white
+=================
+*/
+static void R_MakeAlpha( byte *data, int width, int height ) {
+	int		i;
+	int		c;
+
+	c = width * height * 4;
+
+	for ( i = 0 ; i < c ; i+=4 ) {
+		data[i+3] = ( data[i+0] + data[i+1] + data[i+2] ) / 3;
+		data[i+0] =
+		data[i+1] =
+		data[i+2] = 255;
+	}
+}
+
+
+/*
 ===================
 R_AddNormalMaps
 
 ===================
 */
-static void R_AddNormalMaps( byte *data1, int width1, int height1, byte *data2, int width2, int height2 ) {
+static void R_AddNormalMaps( byte *data1, int width1, int height1, const byte *data2, int width2, int height2 ) {
 	int		i, j;
 	byte	*newMap;
 
 	// resample pic2 to the same size as pic1
 	if ( width2 != width1 || height2 != height1 ) {
-		newMap = R_Dropsample( data2, width2, height2, width1, height1 );
+		newMap = (byte *)malloc( width1 * height1 * 4 );
+		if ( !newMap ) {
+			return;
+		}
+		R_Dropsample( newMap, data2, width2, height2, width1, height1 );
 		data2 = newMap;
 	} else {
 		newMap = NULL;
@@ -207,7 +261,8 @@ static void R_AddNormalMaps( byte *data1, int width1, int height1, byte *data2, 
 	// add the normal change from the second and renormalize
 	for ( i = 0 ; i < height1 ; i++ ) {
 		for ( j = 0 ; j < width1 ; j++ ) {
-			byte	*d1, *d2;
+			byte	*d1;
+			const byte *d2;
 			idVec3	n;
 			float   len;
 
@@ -237,7 +292,7 @@ static void R_AddNormalMaps( byte *data1, int width1, int height1, byte *data2, 
 	}
 
 	if ( newMap ) {
-		R_StaticFree( newMap );
+		free( newMap );
 	}
 }
 
@@ -257,7 +312,10 @@ static void R_SmoothNormalMap( byte *data, int width, int height ) {
 		{ 1, 1, 1 }
 	};
 
-	orig = (byte *)R_StaticAlloc( width * height * 4 );
+	orig = (byte *)malloc( width * height * 4 );
+	if ( !orig ) {
+		return;
+	}
 	memcpy( orig, data, width * height * 4 );
 
 	for ( i = 0 ; i < width ; i++ ) {
@@ -290,7 +348,7 @@ static void R_SmoothNormalMap( byte *data, int width, int height ) {
 		}
 	}
 
-	R_StaticFree( orig );
+	free( orig );
 }
 
 
@@ -300,14 +358,18 @@ R_ImageAdd
 
 ===================
 */
-static void R_ImageAdd( byte *data1, int width1, int height1, byte *data2, int width2, int height2 ) {
+static void R_ImageAdd( byte *data1, int width1, int height1, const byte *data2, int width2, int height2 ) {
 	int		i, j;
 	int		c;
 	byte	*newMap;
 
 	// resample pic2 to the same size as pic1
 	if ( width2 != width1 || height2 != height1 ) {
-		newMap = R_Dropsample( data2, width2, height2, width1, height1 );
+		newMap = (byte *)malloc( width1 * height1 * 4 );
+		if ( !newMap ) {
+			return;
+		}
+		R_Dropsample( newMap, data2, width2, height2, width1, height1 );
 		data2 = newMap;
 	} else {
 		newMap = NULL;
@@ -325,7 +387,7 @@ static void R_ImageAdd( byte *data1, int width1, int height1, byte *data2, int w
 	}
 
 	if ( newMap ) {
-		R_StaticFree( newMap );
+		free( newMap );
 	}
 }
 
@@ -362,6 +424,102 @@ static void MatchAndAppendToken( idLexer &src, char *parseBuffer, const char *ma
 
 /*
 ===================
+imageProgram_t
+
+What R_ParseImageProgram_r comes by, put down as a list of operations for
+the work pool instead of done. ok goes when it cannot be.
+===================
+*/
+typedef struct {
+	imageop_t	*ops;
+	int			num;
+	int			bytes;		// of the files
+	bool		bump;
+	bool		ok;
+} imageProgram_t;
+
+static imageop_t *R_RecordOp( imageProgram_t *program, int type, float a = 0.0f, float b = 0.0f, float c = 0.0f, float d = 0.0f ) {
+	if ( program->num == IMAGEJOB_MAX_OPS ) {
+		program->ok = false;
+		return NULL;
+	}
+	imageop_t *op = &program->ops[ program->num++ ];
+	op->op = type;
+	op->zip = NULL;
+	op->index = 0;
+	op->arg[0] = a;
+	op->arg[1] = b;
+	op->arg[2] = c;
+	op->arg[3] = d;
+	if ( type == IMAGEOP_HEIGHTMAP || type == IMAGEOP_ADDNORMALS || type == IMAGEOP_SMOOTHNORMALS ) {
+		program->bump = true;
+	}
+	return op;
+}
+
+static void R_RecordLoad( imageProgram_t *program, const char *cname ) {
+	// R_LoadImage's naming
+	idStr name = cname;
+	name.DefaultFileExtension( ".tga" );
+	name.ToLower();
+
+	int len = name.Length();
+	struct rzip_s *pak;
+	int index;
+	if ( !program->ok || len < 5 || idStr::Icmp( name.c_str() + len - 4, ".tga" )
+			|| fileSystem->LocatePakFile( name, &pak, &index ) != 1 ) {
+		program->ok = false;
+		return;
+	}
+	imageop_t *op = R_RecordOp( program, IMAGEOP_LOAD );
+	if ( op ) {
+		op->zip = pak;
+		op->index = index;
+		program->bytes += (int)rzip_entry_at( pak, index )->uncompressedSize;
+	}
+}
+
+/*
+===================
+R_RunImageOp
+
+imagejob_t's runOp, on whichever thread
+===================
+*/
+static void R_RunImageOp( const imageop_t *op, byte *pic, int width, int height, const byte *pic2, int width2, int height2 ) {
+	switch ( op->op ) {
+	case IMAGEOP_HEIGHTMAP:
+		R_HeightmapToNormalMap( pic, width, height, op->arg[0] );
+		break;
+	case IMAGEOP_ADDNORMALS:
+		R_AddNormalMaps( pic, width, height, pic2, width2, height2 );
+		break;
+	case IMAGEOP_ADD:
+		R_ImageAdd( pic, width, height, pic2, width2, height2 );
+		break;
+	case IMAGEOP_SMOOTHNORMALS:
+		R_SmoothNormalMap( pic, width, height );
+		break;
+	case IMAGEOP_SCALE:
+		R_ImageScale( pic, width, height, op->arg );
+		break;
+	case IMAGEOP_INVERTALPHA:
+		R_InvertAlpha( pic, width, height );
+		break;
+	case IMAGEOP_INVERTCOLOR:
+		R_InvertColor( pic, width, height );
+		break;
+	case IMAGEOP_MAKEINTENSITY:
+		R_MakeIntensity( pic, width, height );
+		break;
+	case IMAGEOP_MAKEALPHA:
+		R_MakeAlpha( pic, width, height );
+		break;
+	}
+}
+
+/*
+===================
 R_ParseImageProgram_r
 
 If pic is NULL, the timestamps will be filled in, but no image will be generated
@@ -374,7 +532,7 @@ used to parse an image program from a text stream.
 static bool prefetchingImageProgram = false;
 
 static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, int *width, int *height,
-								  ID_TIME_T *timestamps, textureDepth_t *depth ) {
+								  ID_TIME_T *timestamps, textureDepth_t *depth, imageProgram_t *program = NULL ) {
 	idToken		token;
 	float		scale;
 	ID_TIME_T		timestamp;
@@ -385,7 +543,7 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	if ( !token.Icmp( "heightmap" ) ) {
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth ) ) {
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program ) ) {
 			return false;
 		}
 
@@ -401,6 +559,8 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 			if ( depth ) {
 				*depth = TD_BUMP;
 			}
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_HEIGHTMAP, scale );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -413,13 +573,13 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth ) ) {
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program ) ) {
 			return false;
 		}
 
 		MatchAndAppendToken( src, parseBuffer, "," );
 
-		if ( !R_ParseImageProgram_r( src, parseBuffer, pic ? &pic2 : NULL, &width2, &height2, timestamps, depth ) ) {
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic ? &pic2 : NULL, &width2, &height2, timestamps, depth, program ) ) {
 			if ( pic ) {
 				R_StaticFree( *pic );
 				*pic = NULL;
@@ -434,6 +594,8 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 			if ( depth ) {
 				*depth = TD_BUMP;
 			}
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_ADDNORMALS );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -443,7 +605,7 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	if ( !token.Icmp( "smoothnormals" ) ) {
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth ) ) {
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program ) ) {
 			return false;
 		}
 
@@ -452,6 +614,8 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 			if ( depth ) {
 				*depth = TD_BUMP;
 			}
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_SMOOTHNORMALS );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -464,13 +628,13 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth ) ) {
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program ) ) {
 			return false;
 		}
 
 		MatchAndAppendToken( src, parseBuffer, "," );
 
-		if ( !R_ParseImageProgram_r( src, parseBuffer, pic ? &pic2 : NULL, &width2, &height2, timestamps, depth ) ) {
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic ? &pic2 : NULL, &width2, &height2, timestamps, depth, program ) ) {
 			if ( pic ) {
 				R_StaticFree( *pic );
 				*pic = NULL;
@@ -482,6 +646,8 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 		if ( pic ) {
 			R_ImageAdd( *pic, *width, *height, pic2, width2, height2 );
 			R_StaticFree( pic2 );
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_ADD );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -494,7 +660,7 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth );
+		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program );
 
 		for ( i = 0 ; i < 4 ; i++ ) {
 			MatchAndAppendToken( src, parseBuffer, "," );
@@ -506,6 +672,8 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 		// process it
 		if ( pic ) {
 			R_ImageScale( *pic, *width, *height, scale );
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_SCALE, scale[0], scale[1], scale[2], scale[3] );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -515,11 +683,13 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	if ( !token.Icmp( "invertAlpha" ) ) {
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth );
+		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program );
 
 		// process it
 		if ( pic ) {
 			R_InvertAlpha( *pic, *width, *height );
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_INVERTALPHA );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -529,11 +699,13 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	if ( !token.Icmp( "invertColor" ) ) {
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth );
+		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program );
 
 		// process it
 		if ( pic ) {
 			R_InvertColor( *pic, *width, *height );
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_INVERTCOLOR );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -541,21 +713,15 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	}
 
 	if ( !token.Icmp( "makeIntensity" ) ) {
-		int		i;
-
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth );
+		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program );
 
-		// copy red to green, blue, and alpha
+		// process it
 		if ( pic ) {
-			int		c;
-			c = *width * *height * 4;
-			for ( i = 0 ; i < c ; i+=4 ) {
-				(*pic)[i+1] =
-				(*pic)[i+2] =
-				(*pic)[i+3] = (*pic)[i];
-			}
+			R_MakeIntensity( *pic, *width, *height );
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_MAKEINTENSITY );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -563,22 +729,15 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	}
 
 	if ( !token.Icmp( "makeAlpha" ) ) {
-		int		i;
-
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
-		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth );
+		R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program );
 
-		// average RGB into alpha, then set RGB to white
+		// process it
 		if ( pic ) {
-			int		c;
-			c = *width * *height * 4;
-			for ( i = 0 ; i < c ; i+=4 ) {
-				(*pic)[i+3] = ( (*pic)[i+0] + (*pic)[i+1] + (*pic)[i+2] ) / 3;
-				(*pic)[i+0] =
-				(*pic)[i+1] =
-				(*pic)[i+2] = 255;
-			}
+			R_MakeAlpha( *pic, *width, *height );
+		} else if ( program ) {
+			R_RecordOp( program, IMAGEOP_MAKEALPHA );
 		}
 
 		MatchAndAppendToken( src, parseBuffer, ")" );
@@ -588,6 +747,9 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 	// if we are just parsing instead of loading or checking,
 	// don't do the R_LoadImage
 	if ( !timestamps && !pic ) {
+		if ( program ) {
+			R_RecordLoad( program, token.c_str() );
+		}
 		if ( prefetchingImageProgram ) {
 			R_PrefetchImage( token.c_str() );
 		}
@@ -633,6 +795,43 @@ void R_PrefetchImageProgram( const char *name ) {
 	prefetchingImageProgram = false;
 
 	src.FreeSource();
+}
+
+/*
+===================
+R_MakeImageJob
+
+Makes the program a job for the work pool. False if it is not one that
+can be; bytes gets the size of its files, bump whether what it gives is a
+normal map.
+===================
+*/
+bool R_MakeImageJob( const char *name, imagejob_t *job, int *bytes, bool *bump ) {
+	idLexer src;
+	char	parseBuffer[MAX_IMAGE_NAME];
+	imageProgram_t program;
+
+	program.ops = job->ops;
+	program.num = 0;
+	program.bytes = 0;
+	program.bump = false;
+	program.ok = true;
+
+	src.LoadMemory( name, strlen(name), name );
+	src.SetFlags( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES );
+
+	parseBuffer[0] = 0;
+	R_ParseImageProgram_r( src, parseBuffer, NULL, NULL, NULL, NULL, NULL, &program );
+	src.FreeSource();
+
+	job->work.run = imagejob_run;
+	job->runOp = R_RunImageOp;
+	job->numOps = program.num;
+	job->ok = 0;
+	job->pic = NULL;
+	*bytes = program.bytes;
+	*bump = program.bump;
+	return program.ok && program.num > 0;
 }
 
 /*
