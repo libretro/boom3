@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /*
  * vk_host: a headless libretro Vulkan frontend for the core's Vulkan
  * renderer, the counterpart of egl_host for the GL ones.
@@ -24,6 +25,14 @@
  * no context_reset; dir=<path> is the system and save directory.  Alpha
  * is the frontend's to ignore and is left out of the hash.
  *
+ * pcm=<path> writes the sound as raw 16 bit stereo.
+ *
+ * slow=<ms> tells of every frame that took the main thread more processor
+ * time than that, and where it was, sampled every quarter of a
+ * millisecond: the innermost frames of the core as offsets into it, for
+ * addr2line.  A software rasterizer draws on threads of its own, so this
+ * is what the core itself costs.
+ *
  * Nothing compiles on the draw path: the core reports at unload how many
  * pipelines it made at a draw rather than ahead of it, and the host exits
  * 3 unless that is 0.
@@ -39,6 +48,10 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <signal.h>
+#include <execinfo.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 
 #include <vulkan/vulkan.h>
 
@@ -614,7 +627,14 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
    sync_index = (sync_index + 1) % sync_count;
 }
 
-static size_t audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
+/* pcm=<path>: what the core plays, as raw 16 bit stereo */
+static FILE *pcm_file;
+static size_t audio_batch(const int16_t *d, size_t frames)
+{
+   if (pcm_file)
+      fwrite(d, 4, frames, pcm_file);
+   return frames;
+}
 static void audio_sample(int16_t l, int16_t r) { (void)l; (void)r; }
 static void input_poll(void) { }
 /* look=from,to,value: the right stick's vertical axis held between two
@@ -629,6 +649,73 @@ static int stick_hold_count;
  * between two frames; given more than once for more buttons or presses */
 static unsigned pad_device = RETRO_DEVICE_JOYPAD;
 static int frame_times;
+
+/* slow=<ms>: see the top */
+#define SLOW_SAMPLES 4096
+#define SLOW_DEPTH 40
+static double slow_ms;
+static void *slow_stack[SLOW_SAMPLES][SLOW_DEPTH];
+static int slow_len[SLOW_SAMPLES];
+static volatile int slow_count;
+
+static void slow_sample(int sig)
+{
+   (void)sig;
+   if (slow_count < SLOW_SAMPLES)
+   {
+      slow_len[slow_count] = backtrace(slow_stack[slow_count], SLOW_DEPTH);
+      slow_count++;
+   }
+}
+
+static double slow_now(void)
+{
+   struct timespec t;
+   clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+   return t.tv_sec * 1000.0 + t.tv_nsec / 1000000.0;
+}
+
+static void slow_start(void)
+{
+   struct sigaction sa;
+   struct sigevent ev;
+   struct itimerspec every;
+   timer_t timer;
+   void *warm[2];
+   backtrace(warm, 2);
+   memset(&sa, 0, sizeof(sa));
+   sa.sa_handler = slow_sample;
+   sa.sa_flags   = SA_RESTART;
+   sigaction(SIGPROF, &sa, NULL);
+   memset(&ev, 0, sizeof(ev));
+   ev.sigev_notify = SIGEV_THREAD_ID;
+   ev.sigev_signo  = SIGPROF;
+   ev._sigev_un._tid = (int)syscall(SYS_gettid);
+   memset(&every, 0, sizeof(every));
+   every.it_interval.tv_nsec = every.it_value.tv_nsec = 250000;
+   if (!timer_create(CLOCK_MONOTONIC, &ev, &timer))
+      timer_settime(timer, 0, &every, NULL);
+}
+
+static void slow_tell(int frame, double ms)
+{
+   int i, j;
+   Dl_info di;
+   printf("slow %d %.2f ms %d samples\n", frame, ms, slow_count);
+   for (i = 0; i < slow_count; i++)
+   {
+      printf("at");
+      for (j = 2; j < slow_len[i]; j++)
+         if (dladdr(slow_stack[i][j], &di) && di.dli_fname)
+         {
+            const char *name = strrchr(di.dli_fname, '/');
+            printf(" %s+%lx", name ? name + 1 : di.dli_fname,
+                  (unsigned long)((char *)slow_stack[i][j] - (char *)di.dli_fbase));
+         }
+      printf("\n");
+   }
+   fflush(stdout);
+}
 #define PAD_HOLDS 512
 static struct { int from, to, id; } pad_holds[PAD_HOLDS];
 static int pad_hold_count;
@@ -913,6 +1000,10 @@ int main(int argc, char **argv)
          sscanf(eq + 1, "%d,%d", &sync_grow_from, &sync_grow_to);
       else if (!strcmp(argv[i], "times"))
          frame_times = atoi(eq + 1);
+      else if (!strcmp(argv[i], "pcm"))
+         pcm_file = fopen(eq + 1, "wb");
+      else if (!strcmp(argv[i], "slow"))
+         slow_ms = atof(eq + 1);
       else if (!strcmp(argv[i], "device"))
          pad_device = (unsigned)atoi(eq + 1);
       else if (!strcmp(argv[i], "wander"))
@@ -1001,12 +1092,18 @@ int main(int argc, char **argv)
    if (hw.context_reset)
       hw.context_reset();
 
+   if (slow_ms > 0.0)
+      slow_start();
    for (frame_index = 0; frame_index < frames; frame_index++)
    {
       /* times=1: the processor time each frame took, all threads together -
        * on a software rasterizer, what the frame cost to draw */
       clock_t before = frame_times ? clock() : 0;
+      double began = slow_ms > 0.0 ? slow_now() : 0.0;
+      slow_count = 0;
       r_run();
+      if (slow_ms > 0.0 && slow_now() - began > slow_ms)
+         slow_tell(frame_index, slow_now() - began);
       if (frame_times)
          printf("cost %d %.1f ms\n", frame_index,
                (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
@@ -1015,6 +1112,9 @@ int main(int argc, char **argv)
    if (ppm_path && presented && !shots)
       write_ppm(ppm_path, frame_w, frame_h);
    fprintf(stderr, "vk_host: %d frames run, %d presented\n", frames, presented);
+   if (pcm_file)
+      fclose(pcm_file);
+   pcm_file = NULL;
    if (hw.context_destroy)
       hw.context_destroy();
    r_unload();
