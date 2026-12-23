@@ -283,6 +283,18 @@ idSoundCache::EndLevelLoadFinish
 ====================
 */
 void idSoundCache::EndLevelLoadFinish() {
+	// the sounds that are converted as they play: have what that takes ready
+	int lastRate = 0;
+	for ( int i = 0; i < listCache.Num(); i++ ) {
+		const idSoundSample *sample = listCache[ i ];
+		if ( sample && !sample->purged && sample->objectInfo.wFormatTag == WAVE_FORMAT_TAG_OGG
+				&& (int)sample->objectInfo.nSamplesPerSec != snd_SampleRate()
+				&& (int)sample->objectInfo.nSamplesPerSec != lastRate ) {
+			lastRate = sample->objectInfo.nSamplesPerSec;
+			idSampleDecoder::PrepareRate( lastRate );
+		}
+	}
+
 	soundCacheAllocator.FreeEmptyBaseBlocks();
 }
 

@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 // libretro-common audio_transfer: WAV/OGG decode (rwav/rvorbis).
 #include <formats/audio.h>
 #include <audio/audio_resampler.h>
+#include <features/features_cpu.h>
 
 #include "sound/snd_local.h"
 
@@ -220,18 +221,47 @@ private:
 idBlockAlloc<idSampleDecoderLocal, 64>		sampleDecoderAllocator;
 
 /*
-   Sinc resampler handle pool. Building the filter table costs ~3 ms at
-   the quality in use (multiples of that on weak FPUs) and used to happen
+   Sinc resampler handles. Building the filter table costs ~3 ms at the
+   quality in use (multiples of that on weak FPUs) and used to happen
    inside MixFrame at the first decode of every streaming sound whose
    rate differs from the output - with 22 kHz assets that is nearly every
-   stream start, a recurring mid-play frame-time spike. Retired handles
-   park here instead of being freed; adoption resets the stream state to
-   the exact post-init state (the resampler's own reset), so a
-   pooled handle is bit-identical to a fresh one and the output is
-   independent of pool history. All use is on the mixer thread.
+   stream start, and a busy moment starts several. One handle of each rate
+   pair is kept for its tables, made when the level is loaded
+   (idSampleDecoder::PrepareRate), and every stream's is a sibling of it:
+   the same tables and a state of its own. Retired handles park in the
+   pool; adoption resets the stream state to the exact post-init state
+   (the resampler's own reset), so a pooled handle or a sibling is
+   bit-identical to a fresh one and the output is independent of pool
+   history. All use is on the main thread.
 */
 #define RS_POOL_SIZE 8
 static struct { void *handle; int srcRate, dstRate; } rsPool[RS_POOL_SIZE];
+
+#define RS_TABLES 4
+static struct { void *handle; int srcRate, dstRate; } rsTables[RS_TABLES];
+
+/* the handle that has the tables for a rate pair; NULL if there can be none */
+static void *RsTables_Get( int srcRate, int dstRate ) {
+	int slot = 0;
+
+	for ( int i = 0; i < RS_TABLES; i++ ) {
+		if ( rsTables[i].handle && rsTables[i].srcRate == srcRate && rsTables[i].dstRate == dstRate ) {
+			return rsTables[i].handle;
+		}
+		// a free one, else one for an output rate gone by
+		if ( rsTables[slot].handle && ( !rsTables[i].handle || rsTables[i].dstRate != dstRate ) ) {
+			slot = i;
+		}
+	}
+	if ( rsTables[slot].handle ) {
+		sinc_resampler.free( rsTables[slot].handle );	// its siblings keep the tables
+	}
+	rsTables[slot].handle = sinc_resampler.init( NULL, (double)dstRate / (double)srcRate,
+			RESAMPLER_QUALITY_HIGHER, (resampler_simd_mask_t)cpu_features_get() );
+	rsTables[slot].srcRate = srcRate;
+	rsTables[slot].dstRate = dstRate;
+	return rsTables[slot].handle;
+}
 
 static void *RsPool_Acquire( int srcRate, int dstRate ) {
 	for ( int i = 0; i < RS_POOL_SIZE; i++ ) {
@@ -242,7 +272,8 @@ static void *RsPool_Acquire( int srcRate, int dstRate ) {
 			return h;
 		}
 	}
-	return NULL;
+	void *tables = RsTables_Get( srcRate, dstRate );
+	return tables ? sinc_resampler.sibling( tables ) : NULL;
 }
 
 static void RsPool_Retire( void *handle, int srcRate, int dstRate ) {
@@ -264,6 +295,21 @@ static void RsPool_Shutdown( void ) {
 			rsPool[i].handle = NULL;
 		}
 	}
+	for ( int i = 0; i < RS_TABLES; i++ ) {
+		if ( rsTables[i].handle ) {
+			sinc_resampler.free( rsTables[i].handle );
+			rsTables[i].handle = NULL;
+		}
+	}
+}
+
+/*
+====================
+idSampleDecoder::PrepareRate
+====================
+*/
+void idSampleDecoder::PrepareRate( int rate ) {
+	RsTables_Get( rate, snd_SampleRate() );
 }
 
 /*
@@ -775,9 +821,6 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 					rsHandle = NULL;
 				}
 				rsHandle = RsPool_Acquire( srcRate, dstRate );
-				if ( rsHandle == NULL )
-				rsHandle = sinc_resampler.init( NULL, (double)dstRate / (double)srcRate,
-						RESAMPLER_QUALITY_HIGHER, 0 );
 				if ( rsHandle == NULL ) {
 					common->Warning( "idSampleDecoderLocal: could not create resampler for %s\n",
 							sample->name.c_str() );

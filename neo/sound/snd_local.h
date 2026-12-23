@@ -880,6 +880,7 @@ public:
 	static void			Shutdown( void );
 	static idSampleDecoder *Alloc( void );
 	static void			Free( idSampleDecoder *decoder );
+	static void			PrepareRate( int rate );
 	static int			GetNumUsedBlocks( void );
 	static int			GetUsedBlockMemory( void );
 
