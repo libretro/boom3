@@ -853,6 +853,13 @@ void idRenderWorldLocal::FindViewLightsAndEntities( void ) {
 		tr.viewDef->areaNum = -1;
 	} else {
 		tr.viewDef->areaNum = PointInArea( tr.viewDef->initialViewAreaOrigin );
+		if ( tr.viewDef->areaNum < 0 && tr.viewDef->renderView.viewID > 0 && !tr.viewDef->isSubview ) {
+			// a player's own eyes just under the floor, as a dead one's can
+			// be: he sees the area above, not the whole map at once
+			for ( int up = 8; up <= 32 && tr.viewDef->areaNum < 0; up += 8 ) {
+				tr.viewDef->areaNum = PointInArea( tr.viewDef->initialViewAreaOrigin + idVec3( 0.0f, 0.0f, (float)up ) );
+			}
+		}
 	}
 
 	// determine all possible connected areas for
