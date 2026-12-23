@@ -257,6 +257,7 @@ public:
 	const char *GetName() { return name; };
 
 	virtual bool Parse(idParser *src, bool rebuild = true);
+	void ParseChild(idParser *src, bool rebuild);	// one window more on top of the ones there
 	virtual const char *HandleEvent(const sysEvent_t *event, bool *updateVisuals);
 	void	CalcRects(float x, float y);
 	virtual void Redraw(float x, float y);

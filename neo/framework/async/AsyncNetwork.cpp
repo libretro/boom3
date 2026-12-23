@@ -71,6 +71,7 @@ idCVar				idAsyncNetwork::idleServer( "si_idleServer", "0", CVAR_SYSTEM | CVAR_B
 idCVar				idAsyncNetwork::clientDownload( "net_clientDownload", "1", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE, "client pk4 downloads policy: 0 - never, 1 - ask, 2 - always (will still prompt for binary code)" );
 
 int					idAsyncNetwork::realTime;
+bool				idAsyncNetwork::linked = false;
 master_t			idAsyncNetwork::masters[ MAX_MASTER_SERVERS ];
 
 /*
@@ -178,6 +179,15 @@ void idAsyncNetwork::RunFrame( void ) {
 	}
 	client.RunFrame();
 	server.RunFrame();
+}
+
+/*
+==================
+idAsyncNetwork::Milliseconds
+==================
+*/
+int idAsyncNetwork::Milliseconds( void ) {
+	return linked ? com_ticNumber * USERCMD_MSEC : Core_Milliseconds();
 }
 
 /*

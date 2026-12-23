@@ -61,6 +61,7 @@ extern "C" {
 #include "renderer/filmic_contrast.h"
 #include "renderer/filmic_desat.h"
 #include "sys/libretro/retro_public.h"
+#include "sys/libretro/link_port.h"
 #include "sys/sys_local.h"
 #include "sound/snd_local.h"
 
@@ -2281,6 +2282,7 @@ static bool framerate_follow_target( void ) {
 		log_cb( RETRO_LOG_INFO, "[boom3] frame rate %d -> %u Hz, as the frontend targets\n", framerate, fps );
 	framerate = (int)fps;
 	Core_SetFramerate( framerate );
+	b3link_frame_rate( (unsigned)framerate );
 	Com_SetFrameSchedule( framerate );
 	return true;
 }
@@ -2642,6 +2644,7 @@ static void update_variables(bool startup)
 
 		/* feed the deterministic clock and the exact tic schedule */
 		Core_SetFramerate(framerate);
+		b3link_frame_rate((unsigned)framerate);
 		Com_SetFrameSchedule(framerate);
 
 		/* Unlocked Framerate.  Interpolation is the classic arrangement:
@@ -4750,6 +4753,8 @@ bool retro_load_game(const struct retro_game_info *info)
 	vr_blocked_logged     = false;
 #endif
 
+	b3link_load(environ_cb, (unsigned)framerate);
+
 	// negotiate float audio output (RETRO_ENVIRONMENT_GET_AUDIO_SAMPLE_BATCH_FLOAT):
 	// decided once per loaded game. On success the whole pipeline runs the
 	// all-float mixer with [-1,1] output; otherwise the all-s16 integer mixer.
@@ -5111,7 +5116,7 @@ static void game_frame_census(bool inGameBefore)
 	census_read_last = readCount;
 }
 
-void retro_run(void)
+static void retro_run_frame(void)
 {
 #ifdef BOOM3_VR
    bool vr_dupe;
@@ -5220,6 +5225,15 @@ void retro_run(void)
 	if (LR_NATIVE())
 		vk_present();
 #endif
+}
+
+/* The link cable's clock counts retro_run calls, whatever a call did, so
+ * every one of them is a frame to it. */
+void retro_run(void)
+{
+	b3link_frame_begin();
+	retro_run_frame();
+	b3link_frame_end();
 }
 
 /*
@@ -10847,6 +10861,7 @@ void retro_unload_game(void)
 	// common->Shutdown() takes down: release it now rather than from
 	// the static file's destructor at process exit
 	RetroReleaseState();
+	b3link_unload();
 
 	/* programs made on the draw path, for the host's gate: every one is
 	 * meant to have been built at init or at an option change, so 0 */

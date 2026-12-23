@@ -266,6 +266,11 @@ void idGameLocal::Clear( void ) {
 	influenceActive = false;
 
 	localClientNum = 0;
+	coop = false;
+	coopClient = 0;
+	coopMirroring = false;
+	coopSafeCount = 0;
+	coopSafeTime = 0;
 	isMultiplayer = false;
 	isServer = false;
 	isClient = false;
@@ -830,6 +835,187 @@ void idGameLocal::SetLocalClient( int clientNum ) {
 }
 
 /*
+===============================================================================
+
+	Co-operative play over a link cable
+
+===============================================================================
+*/
+
+/*
+===========
+idGameLocal::SetCoop
+============
+*/
+void idGameLocal::SetCoop( int localClient ) {
+	coop = localClient >= 0;
+	coopClient = coop ? localClient : 0;
+	coopMirroring = false;
+	coopSafeCount = 0;
+	coopSafeTime = 0;
+	localClientNum = 0;
+}
+
+/*
+===========
+idCoopMirror
+============
+*/
+idCoopMirror::idCoopMirror( const idPlayer *player ) {
+	outermost = gameLocal.coop && !gameLocal.coopMirroring;
+	partner = outermost ? gameLocal.CoopPartner( player, false ) : NULL;
+	if ( outermost ) {
+		gameLocal.coopMirroring = true;
+	}
+}
+
+idCoopMirror::~idCoopMirror() {
+	if ( outermost ) {
+		gameLocal.coopMirroring = false;
+	}
+}
+
+/*
+===========
+idGameLocal::CoopPartner
+============
+*/
+idPlayer *idGameLocal::CoopPartner( const idPlayer *player, bool alive ) const {
+	if ( !coop ) {
+		return NULL;
+	}
+	for ( int i = 0; i < numClients; i++ ) {
+		if ( entities[ i ] && entities[ i ] != player && entities[ i ]->IsType( idPlayer::Type ) ) {
+			idPlayer *other = static_cast< idPlayer * >( entities[ i ] );
+			return ( alive && other->health <= 0 ) ? NULL : other;
+		}
+	}
+	return NULL;
+}
+
+/*
+===========
+idGameLocal::CoopBeside
+
+A place for a player next to the one given: to a side, behind or ahead, where
+he fits and there is ground.  The place itself if there is none.
+============
+*/
+idVec3 idGameLocal::CoopBeside( idPlayer *player, const idVec3 &origin, float yaw ) const {
+	static const float turns[ 4 ] = { -90.0f, 90.0f, 180.0f, 0.0f };
+	const float width = pm_bboxwidth.GetFloat();
+	idTraceModel box( idBounds( idVec3( -width * 0.5f, -width * 0.5f, 0.0f ), idVec3( width * 0.5f, width * 0.5f, pm_normalheight.GetFloat() ) ) );
+	idClipModel body( box );
+	const idVec3 start = origin + idVec3( 0.0f, 0.0f, 4.0f );
+
+	for ( int i = 0; i < 4; i++ ) {
+		const idVec3 end = start + idAngles( 0.0f, yaw + turns[ i ], 0.0f ).ToForward() * ( width + 12.0f );
+		trace_t trace;
+
+		if ( gameLocal.clip.Translation( trace, start, end, &body, mat3_identity, MASK_PLAYERSOLID, player ) ) {
+			continue;
+		}
+		if ( gameLocal.clip.Translation( trace, end, end - idVec3( 0.0f, 0.0f, 40.0f ), &body, mat3_identity, MASK_PLAYERSOLID, player ) ) {
+			return trace.endpos + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON );
+		}
+	}
+	return origin;
+}
+
+/*
+===========
+idGameLocal::CoopRespawn
+
+A player who died comes back where the other one is.  With both dead it is
+where one of them last stood for a while without being hurt.
+============
+*/
+void idGameLocal::CoopRespawn( idPlayer *player ) {
+	idPlayer *other = CoopPartner( player, true );
+	idAngles angles( 0.0f, 0.0f, 0.0f );
+	idVec3 origin;
+
+	if ( other ) {
+		angles.yaw = other->viewAngles.yaw;
+		origin = CoopBeside( player, other->GetPhysics()->GetOrigin(), angles.yaw );
+	} else if ( coopSafeCount ) {
+		origin = coopSafeOrigin[ 0 ];
+		angles.yaw = coopSafeYaw[ 0 ];
+	} else {
+		origin = player->GetPhysics()->GetOrigin();
+		angles.yaw = player->viewAngles.yaw;
+	}
+
+	// with all he carried
+	player->SavePersistantInfo();
+	persistentPlayerInfo[ player->entityNumber ].SetInt( "health", 100 );
+	player->SpawnToPoint( origin, angles );
+	player->GetPhysics()->SetContents( CONTENTS_BODY );
+}
+
+/*
+===========
+idGameLocal::CoopFrame
+
+Remembers where the players stood, a point every two seconds
+============
+*/
+void idGameLocal::CoopFrame( void ) {
+	if ( inCinematic || time < coopSafeTime ) {
+		return;
+	}
+	coopSafeTime = time + 2000;
+	for ( int i = 0; i < numClients; i++ ) {
+		idPlayer *player = static_cast< idPlayer * >( entities[ i ] );
+		if ( !player || player->health <= 0 || !player->AI_ONGROUND || ( player->lastDmgTime && time - player->lastDmgTime < 3000 ) ) {
+			continue;
+		}
+		if ( coopSafeCount == COOP_SAFE_POINTS ) {
+			for ( int j = 1; j < COOP_SAFE_POINTS; j++ ) {
+				coopSafeOrigin[ j - 1 ] = coopSafeOrigin[ j ];
+				coopSafeYaw[ j - 1 ] = coopSafeYaw[ j ];
+			}
+			coopSafeCount--;
+		}
+		coopSafeOrigin[ coopSafeCount ] = player->GetPhysics()->GetOrigin();
+		coopSafeYaw[ coopSafeCount ] = player->viewAngles.yaw;
+		coopSafeCount++;
+		break;
+	}
+}
+
+/*
+===========
+idGameLocal::CoopStateHash
+
+Where everything that moves is, and how the players and the monsters are
+============
+*/
+static unsigned int CoopHashWord( unsigned int hash, unsigned int word ) {
+	return ( hash ^ word ) * 16777619u;
+}
+
+unsigned int idGameLocal::CoopStateHash( void ) {
+	unsigned int hash = 2166136261u;
+	int seed = random.GetSeed();
+
+	hash = CoopHashWord( hash, (unsigned int)time );
+	hash = CoopHashWord( hash, (unsigned int)seed );
+	for ( idEntity *ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+		const idVec3 &origin = ent->GetPhysics()->GetOrigin();
+		unsigned int words[ 3 ];
+
+		memcpy( words, origin.ToFloatPtr(), sizeof( words ) );
+		hash = CoopHashWord( hash, (unsigned int)ent->entityNumber );
+		hash = CoopHashWord( hash, words[ 0 ] );
+		hash = CoopHashWord( hash, words[ 1 ] );
+		hash = CoopHashWord( hash, words[ 2 ] );
+		hash = CoopHashWord( hash, (unsigned int)ent->health );
+	}
+	return hash;
+}
+
+/*
 ===========
 idGameLocal::SetUserInfo
 ============
@@ -985,6 +1171,8 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// reset the random number generator.
 	random.SetSeed( isMultiplayer ? randseed : 0 );
+	coopSafeCount = 0;
+	coopSafeTime = 0;
 
 	camera			= NULL;
 	world			= NULL;
@@ -2165,6 +2353,10 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 #else
 	args.Set( "classname", isMultiplayer ? "player_doommarine_mp" : "player_doommarine" );
 #endif
+	const int savedLocalClient = localClientNum;
+	if ( coop ) {
+		localClientNum = clientNum;
+	}
 	if ( !SpawnEntityDef( args, &ent ) || !entities[ clientNum ] ) {
 		Error( "Failed to spawn player as '%s'", args.GetString( "classname" ) );
 	}
@@ -2179,6 +2371,7 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 	}
 
 	mpGame.SpawnPlayer( clientNum );
+	localClientNum = savedLocalClient;
 }
 
 /*
@@ -2706,6 +2899,9 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		if ( isMultiplayer ) {
 			mpGame.Run();
 		}
+		if ( coop ) {
+			CoopFrame();
+		}
 
 		// build the return value
 		ret.consistencyHash = 0;
@@ -2869,6 +3065,20 @@ escReply_t idGameLocal::HandleESC( idUserInterface **gui ) {
 		*gui = StartMenu();
 		// we may set the gui back to NULL to hide it
 		return ESC_GUI;
+	}
+	if ( coop ) {
+		// what it does is part of the game: it goes to both consoles with the
+		// player's commands
+		idPlayer *self = static_cast< idPlayer * >( entities[ coopClient ] );
+		if ( self && inCinematic ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "linkImpulse %d\n", IMPULSE_60 ) );
+			return ESC_IGNORE;
+		}
+		if ( self && self->objectiveSystemOpen ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "linkImpulse %d\n", IMPULSE_19 ) );
+			return ESC_IGNORE;
+		}
+		return ESC_MAIN;
 	}
 	idPlayer *player = GetLocalPlayer();
 	if ( player ) {
@@ -3928,6 +4138,11 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 			continue;
 		}
 
+		// the two of them can stand in one place
+		if ( coop && ent->IsType( idPlayer::Type ) && hit->IsType( idPlayer::Type ) ) {
+			continue;
+		}
+
 		if ( !phys->ClipContents( cm ) ) {
 			continue;
 		}
@@ -4325,6 +4540,14 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 
 	// this should fix going into a cinematic when dead.. rare but happens
 	idPlayer *client = GetLocalPlayer();
+	if ( coop && cam ) {
+		// neither misses it, and it is not missed for one of them
+		for ( i = 0; i < numClients; i++ ) {
+			if ( entities[ i ] && entities[ i ]->health <= 0 ) {
+				CoopRespawn( static_cast< idPlayer * >( entities[ i ] ) );
+			}
+		}
+	}
 	if ( client->health <= 0 || client->AI_DEAD ) {
 		return;
 	}

@@ -886,12 +886,19 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 		passOwner = NULL;
 	}
 
+	// two co-operative players walk and shoot through each other
+	const bool passPlayers = gameLocal.coop && ( passEntity->entityNumber < MAX_CLIENTS
+			|| ( passOwner && passOwner->entityNumber < MAX_CLIENTS ) );
+
 	for ( i = 0; i < num; i++ ) {
 
 		cm = clipModelList[i];
 
 		// check if we should ignore this entity
-		if ( cm->entity == passEntity ) {
+		if ( passPlayers && cm->entity && ( cm->entity->entityNumber < MAX_CLIENTS
+				|| ( cm->entity->GetBindMaster() && cm->entity->GetBindMaster()->entityNumber < MAX_CLIENTS ) ) ) {
+			clipModelList[i] = NULL;
+		} else if ( cm->entity == passEntity ) {
 			clipModelList[i] = NULL;			// don't clip against the pass entity
 		} else if ( cm->entity == passOwner ) {
 			clipModelList[i] = NULL;			// missiles don't clip with their owner

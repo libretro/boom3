@@ -121,6 +121,13 @@ public:
 	static bool				IsActive( void ) { return ( server.IsActive() || client.IsActive() ); }
 	static void				RunFrame( void );
 
+	// The time the server and the client run by.  Over a link cable it is
+	// counted in tics, so that both consoles run one tic for every one of the
+	// other's: by the millisecond clock a 16 ms tic comes round a little more
+	// often than a frame does.
+	static bool				linked;
+	static int				Milliseconds( void );
+
 	static void				WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, const usercmd_t *base );
 	static void				ReadUserCmdDelta( const idBitMsg &msg, usercmd_t &cmd, const usercmd_t *base );
 

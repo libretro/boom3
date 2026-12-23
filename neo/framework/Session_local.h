@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/containers/StrList.h"
 #include "idlib/Dict.h"
+#include "framework/File.h"
 #include "framework/Session.h"
 #include "framework/UsercmdGen.h"
 #include "framework/KeyInput.h"
@@ -409,6 +410,84 @@ public:
 	void				SetModsMenuGuiVars( void );
 	void				SetMainMenuSkin( void );
 	void				SetPbMenuGuiVars( void );
+
+	//------------------
+	// The link cable: two consoles, one game (Session_menu.cpp)
+
+	enum linkGame_t {
+		LINK_NONE = 0,
+		LINK_HOST,				// deathmatch, this console's server
+		LINK_JOIN,				// deathmatch, the other console's
+		LINK_COOP				// co-operative: both run the game, by both players' commands
+	};
+	linkGame_t			linkGame;
+	unsigned			linkGameCable;		// b3link_generation when it began
+	bool				linkPortsOpen;
+	int					linkSelected;		// line of the page
+	int					linkMoved;			// the last arrow pressed, on what and when
+	int					linkMovedKey;
+	int					linkMovedTime;
+	int					linkOpenedTime;		// the page
+	idStr				linkMessage;		// why the last game ended, until something is pressed
+	unsigned int		linkDataChecksum;
+	idDict				linkSavedCVars;		// what the player had them at
+	idUserInterface *	guiLink;
+
+	void				LinkFrame( void );
+	void				LinkMenuOpen( void );
+	void				LinkMenuGuiVars( void );
+	bool				LinkMenuEvent( const sysEvent_t *event );
+	void				HandleLinkMenuCommands( const char *menuCommand );
+	void				LinkMenuPress( int row );
+	void				LinkMenuChange( int row, int dir );
+	const char *		LinkCannotStart( void );
+	void				LinkStart( void );
+	void				LinkBegin( bool host );
+	void				LinkEnd( const char *why );
+	void				LinkSetCVar( const char *name, const char *value );
+	void				LinkRestoreCVars( void );
+
+	// Co-operative: a tic is run once both players' commands for it are here
+	enum {
+		COOP_AHEAD		= 10,	// tics of the player's own commands made ahead of the game
+		COOP_WINDOW		= 64,	// of either player's kept
+		COOP_HASH_TICS	= 30,	// between two comparisons
+		COOP_HASHES		= 16
+	};
+	usercmd_t			coopCmds[ 2 ][ COOP_WINDOW ];
+	int					coopTic;			// the next to run
+	int					coopMade;			// the next to make this player's command for
+	int					coopTaken;			// the next the other one's is due for
+	int					coopLatched;		// com_ticNumber when last looked at
+	int					coopStalled;		// frames without a tic
+	int					coopImpulse;		// to put in the next command, 0 for none
+	bool				coopSpoken;			// this console has said who plays on it
+	bool				coopHeard;			// and the other one
+	bool				coopStarted;
+	bool				coopParted;			// the two games are not the same any more
+	int					coopAgreed;			// comparisons that found them the same
+	int					coopEpoch;			// on every message: what is older than it is for nobody
+	int					coopPartings;		// in a row, close to one another
+	int					coopPartedTic;		// the last one
+	idFile_Memory		coopState;			// console 0's game, on its way to the other
+	int					coopStateSize;		// 0 with none on its way
+	int					coopStateDone;
+	int					coopStateTic;
+	idDict				coopUserInfo[ 2 ];
+	struct {
+		int				tic[ 2 ];			// this console's, the other's
+		unsigned int	hash[ 2 ];
+	}					coopHashes[ COOP_HASHES ];
+
+	void				CoopBegin( void );
+	void				CoopSpeak( void );
+	void				CoopListen( void );
+	void				CoopStart( void );
+	void				CoopFrame( void );
+	void				CoopCompare( int which, int tic, unsigned int hash );
+	void				CoopSendState( void );
+	void				CoopTakeState( void );
+	void				CoopDrawWaiting( void );
 
 	// DG: true if running the Demo version of Doom3 (for FT_IsDemo, see Common.h)
 	bool				IsDemoVersion()

@@ -1770,6 +1770,29 @@ bool idWindow::ParseScript(idParser *src, idGuiScriptList &list, int *timeParm, 
 
 /*
 ================
+idWindow::ParseChild
+
+What Parse does with a windowDef in it, for one that comes from elsewhere:
+the source stands at the window's name
+================
+*/
+void idWindow::ParseChild( idParser *src, bool rebuild ) {
+	drawWin_t dwt;
+	idWindow *win = new idWindow( dc, gui );
+
+	SaveExpressionParseState();
+	win->Parse( src, rebuild );
+	RestoreExpressionParseState();
+	win->SetParent( this );
+	AddChild( win );
+	dwt.simp = NULL;
+	dwt.win = win;
+	drawWindows.Append( dwt );
+	win->FixupParms();
+}
+
+/*
+================
 idWindow::SaveExpressionParseState
 ================
 */

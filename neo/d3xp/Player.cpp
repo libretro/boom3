@@ -1737,7 +1737,8 @@ void idPlayer::Spawn( void ) {
 		if ( gameLocal.isMultiplayer ) {
 			hud = uiManager->FindGui( "guis/mphud.gui", true, false, true );
 		} else if ( spawnArgs.GetString( "hud", "", temp ) ) {
-			hud = uiManager->FindGui( temp, true, false, true );
+			// each of two co-operative players has one of his own
+			hud = uiManager->FindGui( temp, true, gameLocal.coop, !gameLocal.coop );
 		}
 		if ( hud ) {
 			hud->Activate( true, gameLocal.time );
@@ -1751,7 +1752,7 @@ void idPlayer::Spawn( void ) {
 
 		// load cursor
 		if ( spawnArgs.GetString( "cursor", "", temp ) ) {
-			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer, gameLocal.isMultiplayer );
+			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer || gameLocal.coop, gameLocal.isMultiplayer );
 		}
 		if ( cursor ) {
 			// DG: make it scale to 4:3 so crosshair looks properly round
@@ -1764,7 +1765,7 @@ void idPlayer::Spawn( void ) {
 			cursor->Activate( true, gameLocal.time );
 		}
 
-		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, false, true );
+		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, gameLocal.coop, !gameLocal.coop );
 		objectiveSystemOpen = false;
 	}
 
@@ -1996,8 +1997,8 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	inventory.Save( savefile );
 	weapon.Save( savefile );
 
-	savefile->WriteUserInterface( hud, false );
-	savefile->WriteUserInterface( objectiveSystem, false );
+	savefile->WriteUserInterface( hud, gameLocal.coop );
+	savefile->WriteUserInterface( objectiveSystem, gameLocal.coop );
 	savefile->WriteBool( objectiveSystemOpen );
 
 	savefile->WriteInt( weapon_soulcube );
@@ -2149,7 +2150,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( talkCursor );
 	savefile->WriteInt( focusTime );
 	savefile->WriteObject( focusVehicle );
-	savefile->WriteUserInterface( cursor, false );
+	savefile->WriteUserInterface( cursor, gameLocal.coop );
 
 	savefile->WriteInt( oldMouseX );
 	savefile->WriteInt( oldMouseY );
@@ -2626,6 +2627,9 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	idAngles	spawn_angles;
 
 	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+	if ( gameLocal.coop && entityNumber > 0 ) {
+		spawn_origin = gameLocal.CoopBeside( this, spawn_origin, spawn_angles.yaw );
+	}
 	SpawnToPoint( spawn_origin, spawn_angles );
 }
 
@@ -3927,6 +3931,11 @@ idPlayer::GiveInventoryItem
 ===============
 */
 bool idPlayer::GiveInventoryItem( idDict *item ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->GiveInventoryItem( item );
+	}
+
 	if ( gameLocal.isMultiplayer && spectating ) {
 		return false;
 	}
@@ -4002,6 +4011,11 @@ idPlayer::GiveObjective
 ===============
 */
 void idPlayer::GiveObjective( const char *title, const char *text, const char *screenshot ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->GiveObjective( title, text, screenshot );
+	}
+
 	idObjectiveInfo info;
 	info.title = title;
 	info.text = text;
@@ -4019,6 +4033,11 @@ idPlayer::CompleteObjective
 ===============
 */
 void idPlayer::CompleteObjective( const char *title ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->CompleteObjective( title );
+	}
+
 	int c = inventory.objectiveNames.Num();
 	for ( int i = 0;  i < c; i++ ) {
 		if ( idStr::Icmp(inventory.objectiveNames[i].title, title) == 0 ) {
@@ -4039,6 +4058,11 @@ idPlayer::GiveVideo
 ===============
 */
 void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->GiveVideo( videoName, item );
+	}
+
 
 	if ( videoName == NULL || *videoName == 0 ) {
 		return;
@@ -4063,6 +4087,11 @@ idPlayer::GiveSecurity
 ===============
 */
 void idPlayer::GiveSecurity( const char *security ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->GiveSecurity( security );
+	}
+
 	GetPDA()->SetSecurity( security );
 	if ( hud ) {
 		hud->SetStateString( "pda_security", "1" );
@@ -4076,6 +4105,11 @@ idPlayer::GiveEmail
 ===============
 */
 void idPlayer::GiveEmail( const char *emailName ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->GiveEmail( emailName );
+	}
+
 
 	if ( emailName == NULL || *emailName == 0 ) {
 		return;
@@ -4096,6 +4130,11 @@ idPlayer::GivePDA
 */
 void idPlayer::GivePDA( const char *pdaName, idDict *item )
 {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->GivePDA( pdaName, item );
+	}
+
 	if ( gameLocal.isMultiplayer && spectating ) {
 		return;
 	}
@@ -4171,6 +4210,11 @@ idPlayer::RemoveInventoryItem
 ===============
 */
 void idPlayer::RemoveInventoryItem( const char *name ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->RemoveInventoryItem( name );
+	}
+
 	//Hack for localization
 	if(!idStr::Icmp(name, "Pwr Cell")) {
 		name = common->GetLanguageDict()->GetString( "#str_00101056" );
@@ -6562,6 +6606,21 @@ void idPlayer::PerformImpulse( int impulse ) {
 			UseVehicle();
 			break;
 		}
+		case IMPULSE_60: {
+			if ( gameLocal.coop && gameLocal.inCinematic ) {
+				SkipCinematic();
+			}
+			break;
+		}
+		case IMPULSE_61: {
+			idPlayer *other = gameLocal.CoopPartner( this, true );
+			if ( other && health > 0 && !gameLocal.inCinematic ) {
+				idCoopMirror alone( this );
+				Teleport( gameLocal.CoopBeside( this, other->GetPhysics()->GetOrigin(), other->viewAngles.yaw ),
+						idAngles( 0.0f, other->viewAngles.yaw, 0.0f ), NULL );
+			}
+			break;
+		}
 		case IMPULSE_41: {
 			/* Toggle the flashlight.
 			 *
@@ -6651,6 +6710,10 @@ void idPlayer::EvaluateControls( void ) {
 	}
 
 	// in MP, idMultiplayerGame decides spawns
+	if ( forceRespawn && gameLocal.coop ) {
+		gameLocal.CoopRespawn( this );
+		return;
+	}
 	if ( forceRespawn && !gameLocal.isMultiplayer && !g_testDeath.GetBool() ) {
 		// in single player, we let the session handle restarting the level or loading a game
 		gameLocal.sessionCommand = "died";
@@ -7187,6 +7250,53 @@ Called every tic for each player
 ==============
 */
 void idPlayer::Think( void ) {
+	if ( gameLocal.coop ) {
+		// he is the local player while it is his turn, on both consoles
+		const int saved = gameLocal.localClientNum;
+		gameLocal.localClientNum = entityNumber;
+		ThinkTurn();
+		gameLocal.localClientNum = saved;
+	} else {
+		ThinkTurn();
+	}
+}
+
+/*
+==============
+idPlayer::HudEvent
+==============
+*/
+void idPlayer::HudEvent( const char *event ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->HudEvent( event );
+	}
+	if ( hud ) {
+		hud->HandleNamedEvent( event );
+	}
+}
+
+/*
+==============
+idPlayer::HudState
+==============
+*/
+void idPlayer::HudState( const char *name, const char *value ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->HudState( name, value );
+	}
+	if ( hud ) {
+		hud->SetStateString( name, value );
+	}
+}
+
+/*
+==============
+idPlayer::ThinkTurn
+==============
+*/
+void idPlayer::ThinkTurn( void ) {
 	renderEntity_t *headRenderEnt;
 
 	UpdatePlayerIcons();
@@ -7673,6 +7783,7 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 	AdjustHeartRate( DEAD_HEARTRATE, 10.0f, 0.0f, true );
 
 	if ( !g_testDeath.GetBool() ) {
+		idCoopMirror alone( this );
 		playerView.Fade( colorBlack, 12000 );
 	}
 
@@ -7695,6 +7806,11 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 		maxRespawnTime = minRespawnTime + MAX_RESPAWN_TIME;
 	}
 
+	if ( gameLocal.coop ) {
+		// the other one is fighting on: back to him without being asked
+		maxRespawnTime = minRespawnTime + 1000;
+	}
+
 	physicsObj.SetMovementType( PM_DEAD );
 	StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
 	StopSound( SND_CHANNEL_BODY2, false );
@@ -7704,8 +7820,10 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 	// get rid of weapon
 	weapon.GetEntity()->OwnerDied();
 
-	// drop the weapon as an item
-	DropWeapon( true );
+	// drop the weapon as an item; a co-operative player comes back with it
+	if ( !gameLocal.coop ) {
+		DropWeapon( true );
+	}
 
 #ifdef CTF
 	// drop the flag if player was carrying it
@@ -7949,6 +8067,11 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 		return;
 	}
 
+	// two co-operative players do each other no harm
+	if ( gameLocal.coop && attacker != this && attacker->IsType( idPlayer::Type ) ) {
+		return;
+	}
+
 	CalcDamagePoints( inflictor, attacker, &damageDef->dict, damageScale, location, &damage, &armorSave );
 
 	// determine knockback
@@ -8074,6 +8197,12 @@ idPlayer::Teleport
 */
 void idPlayer::Teleport( const idVec3 &origin, const idAngles &angles, idEntity *destination ) {
 	idVec3 org;
+
+	// where the level sends one of them, the other has to go as well
+	idCoopMirror both( this );
+	if ( both.partner && both.partner->health > 0 ) {
+		both.partner->Teleport( origin, angles, destination );
+	}
 
 	if ( weapon.GetEntity() ) {
 		weapon.GetEntity()->LowerWeapon();
@@ -9018,6 +9147,11 @@ idPlayer::SetInfluenceLevel
 =============
 */
 void idPlayer::SetInfluenceLevel( int level ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->SetInfluenceLevel( level );
+	}
+
 	if ( level != influenceActive ) {
 		if ( level ) {
 			for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
@@ -9045,6 +9179,11 @@ idPlayer::SetInfluenceView
 =============
 */
 void idPlayer::SetInfluenceView( const char *mtr, const char *skinname, float radius, idEntity *ent ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->SetInfluenceView( mtr, skinname, radius, ent );
+	}
+
 	influenceMaterial = NULL;
 	influenceEntity = NULL;
 	influenceSkin = NULL;
@@ -9070,6 +9209,11 @@ idPlayer::SetInfluenceFov
 =============
 */
 void idPlayer::SetInfluenceFov( float fov ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->SetInfluenceFov( fov );
+	}
+
 	influenceFov = fov;
 }
 
@@ -9135,6 +9279,11 @@ idPlayer::Event_EnableWeapon
 ==================
 */
 void idPlayer::Event_EnableWeapon( void ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->Event_EnableWeapon();
+	}
+
 	hiddenWeapon = gameLocal.world->spawnArgs.GetBool( "no_Weapons" );
 	weaponEnabled = true;
 	if ( weapon.GetEntity() ) {
@@ -9148,6 +9297,11 @@ idPlayer::Event_DisableWeapon
 ==================
 */
 void idPlayer::Event_DisableWeapon( void ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->Event_DisableWeapon();
+	}
+
 	hiddenWeapon = gameLocal.world->spawnArgs.GetBool( "no_Weapons" );
 	weaponEnabled = false;
 	if ( weapon.GetEntity() ) {
@@ -10012,6 +10166,11 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->ShowTip( title, tip, autoHide );
+	}
+
 	if ( tipUp ) {
 		return;
 	}
@@ -10030,6 +10189,11 @@ idPlayer::HideTip
 ===============
 */
 void idPlayer::HideTip( void ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->HideTip();
+	}
+
 	hud->HandleNamedEvent( "tipWindowDown" );
 	tipUp = false;
 }
@@ -10049,6 +10213,11 @@ idPlayer::ShowObjective
 ===============
 */
 void idPlayer::ShowObjective( const char *obj ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->ShowObjective( obj );
+	}
+
 	hud->HandleNamedEvent( obj );
 	objectiveUp = true;
 }
@@ -10059,6 +10228,11 @@ idPlayer::HideObjective
 ===============
 */
 void idPlayer::HideObjective( void ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->HideObjective();
+	}
+
 	hud->HandleNamedEvent( "closeObjective" );
 	objectiveUp = false;
 }
@@ -10092,6 +10266,11 @@ idPlayer::RemoveWeapon
 ===============
 */
 void idPlayer::RemoveWeapon( const char *weap ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->RemoveWeapon( weap );
+	}
+
 	if ( weap && *weap ) {
 		inventory.Drop( spawnArgs, spawnArgs.GetString( weap ), -1 );
 	}
@@ -10112,6 +10291,11 @@ idPlayer::SetLevelTrigger
 ===============
 */
 void idPlayer::SetLevelTrigger( const char *levelName, const char *triggerName ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->SetLevelTrigger( levelName, triggerName );
+	}
+
 	if ( levelName && *levelName && triggerName && *triggerName ) {
 		idLevelTriggerInfo lti;
 		lti.levelName = levelName;

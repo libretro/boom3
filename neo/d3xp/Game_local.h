@@ -270,6 +270,8 @@ enum slowmoState_t {
 
 //============================================================================
 
+const int COOP_SAFE_POINTS = 4;
+
 class idGameLocal : public idGame {
 public:
 	idDict					serverInfo;				// all the tunable parameters, like numclients, etc
@@ -339,6 +341,14 @@ public:
 													// discriminates between the RunFrame path and the ClientPrediction path
 													// NOTE: on a listen server, isClient is false
 	int						localClientNum;			// number of the local client. MP: -1 on a dedicated
+
+	bool					coop;					// two linked consoles in the single player game
+	int						coopClient;				// the player of this one, for drawing and nothing else
+	bool					coopMirroring;			// inside an idCoopMirror
+	idVec3					coopSafeOrigin[ COOP_SAFE_POINTS ];	// where the players last stood in peace
+	float					coopSafeYaw[ COOP_SAFE_POINTS ];
+	int						coopSafeCount;
+	int						coopSafeTime;
 	idLinkList<idEntity>	snapshotEntities;		// entities from the last snapshot
 	int						realClientTime;			// real client time
 	bool					isNewFrame;				// true if this is a new game frame, not a rerun due to prediction
@@ -386,6 +396,8 @@ public:
 	virtual void			Init( void );
 	virtual void			Shutdown( void );
 	virtual void			SetLocalClient( int clientNum );
+	virtual void			SetCoop( int localClient );
+	virtual unsigned int	CoopStateHash( void );
 	virtual void			ThrottleUserInfo( void );
 	virtual const idDict *	SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify );
 	virtual const idDict *	GetUserInfo( int clientNum );
@@ -519,6 +531,12 @@ public:
 	idPlayer *				GetClientByCmdArgs( const idCmdArgs &args ) const;
 
 	idPlayer *				GetLocalPlayer() const;
+
+	// the other of the two co-operative players, or NULL; alive if asked for
+	idPlayer *				CoopPartner( const idPlayer *player, bool alive ) const;
+	void					CoopRespawn( idPlayer *player );
+	idVec3					CoopBeside( idPlayer *player, const idVec3 &origin, float yaw ) const;
+	void					CoopFrame( void );
 
 	void					SpreadLocations();
 	idLocationEntity *		LocationForPoint( const idVec3 &point );	// May return NULL
@@ -671,6 +689,32 @@ private:
 //============================================================================
 
 extern idGameLocal			gameLocal;
+
+/*
+===============================================================================
+
+	What the single player game does to its player it does to both of the
+	co-operative ones.  A method of idPlayer that is such a thing starts with
+
+		idCoopMirror both( this );
+		if ( both.partner ) {
+			both.partner->SameMethod( ... );
+		}
+
+	partner is NULL outside co-operative play, and in what that call or the
+	rest of the method goes on to call.
+
+===============================================================================
+*/
+class idCoopMirror {
+public:
+						idCoopMirror( const idPlayer *player );
+						~idCoopMirror();
+	idPlayer *			partner;
+private:
+	bool				outermost;
+};
+
 extern idAnimManager		animationLib;
 
 //============================================================================

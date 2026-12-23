@@ -412,6 +412,11 @@ void idPlayerView::CalculateShake() {
 	idVec3	origin, matrix;
 
 	float shakeVolume = gameSoundWorld->CurrentShakeAmplitudeForPosition( gameLocal.slow.time, player->firstPersonViewOrigin );
+	if ( gameLocal.coop ) {
+		// it turns the gun as well, and each of two linked consoles hears
+		// what its own player does
+		shakeVolume = 0.0f;
+	}
 	//
 	// shakeVolume should somehow be molded into an angle here
 	// it should be thought of as being in the range 0.0 -> 1.0, although
@@ -616,6 +621,11 @@ assumes: color.w is 0 or 1
 =================
 */
 void idPlayerView::Fade( idVec4 color, int time ) {
+
+	idCoopMirror both( player );
+	if ( both.partner ) {
+		both.partner->playerView.Fade( color, time );
+	}
 	SetTimeState ts( player->timeGroup );
 
 	if ( !fadeTime )

@@ -109,6 +109,8 @@ const int IMPULSE_29			= 29;			// vote no
 const int IMPULSE_40			= 40;			// use vehicle
 const int IMPULSE_41			= 41;			// toggle flashlight
 const int IMPULSE_42			= 42;			// toggle the artifact, or else the soul cube
+const int IMPULSE_60			= 60;			// co-operative: skip the cinematic
+const int IMPULSE_61			= 61;			// co-operative: to the other player
 
 // usercmd_t->flags
 const int UCF_IMPULSE_SEQUENCE	= 0x0001;		// toggled every time an impulse command is sent
@@ -200,6 +202,9 @@ public:
 	// peek; empty on frames where a tic just ran). Used for sub-tic mouse
 	// look at output rates above USERCMD_HZ. Never feeds back into usercmds.
 	virtual void		GetPendingViewDelta( float &deltaYaw, float &deltaPitch ) = 0;
+
+	// The next command has this impulse in it, as if a key had made it.
+	virtual void		MakeImpulse( int impulse ) = 0;
 };
 
 extern idUsercmdGen	*usercmdGen;

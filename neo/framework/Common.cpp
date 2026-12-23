@@ -2159,6 +2159,8 @@ void idCommonLocal::Frame( void ) {
 
 		Com_UpdateFrameTime(); // DG: put updating com_frameTime into a function
 
+		sessLocal.LinkFrame();
+
 		idAsyncNetwork::RunFrame();
 
 		if ( idAsyncNetwork::IsActive() ) {

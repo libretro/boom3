@@ -329,6 +329,7 @@ public:
 
 	usercmd_t		GetDirectUsercmd( void );
 	void			GetPendingViewDelta( float &deltaYaw, float &deltaPitch );
+	void			MakeImpulse( int num ) { impulse = num; flags ^= UCF_IMPULSE_SEQUENCE; }
 
 private:
 	void			MakeCurrent( void );

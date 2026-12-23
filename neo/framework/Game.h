@@ -89,6 +89,16 @@ public:
 	// Set the local client number. Distinguishes listen ( == 0 ) / dedicated ( == -1 )
 	virtual void				SetLocalClient( int clientNum ) = 0;
 
+	// Two consoles on a link cable play the single player game together: both
+	// run all of it, from both players' commands.  What the game does must
+	// then be the same on both, so it never asks which of the two it is on:
+	// localClientNum is the player who is thinking, and player 0 the rest of
+	// the time.  localClient is the one to draw.  -1 for no such game.
+	virtual void				SetCoop( int localClient ) = 0;
+
+	// A number for the state the game is in, for the two consoles to compare
+	virtual unsigned int		CoopStateHash( void ) = 0;
+
 	// Sets the user info for a client.
 	// if canModify is true, the game can modify the user info in the returned dictionary pointer, server will forward the change back
 	// canModify is never true on network client

@@ -297,6 +297,10 @@ private:
 				// can also do DNS resolve if you ask for it.
 				// NOTE: DNS resolve is a slow/blocking call, think before you use
 				// ( could be exploited for server DoS )
+// a link game: from now on a port opened is an end of the link cable
+void			Sys_SetLinkPorts( bool on );
+netadr_t		Sys_LinkServerAddress( void );
+
 bool			Sys_StringToNetAdr( const char *s, netadr_t *a, bool doDNSResolve );
 const char *	Sys_NetAdrToString( const netadr_t a );
 bool			Sys_IsLANAddress( const netadr_t a );

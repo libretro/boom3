@@ -58,6 +58,7 @@ idAsyncClient::Clear
 */
 void idAsyncClient::Clear( void ) {
 	active = false;
+	mapLoading = false;
 	realTime = 0;
 	clientTime = 0;
 	clientId = 0;
@@ -784,7 +785,9 @@ void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg ) {
 			} else {
 				// load map
 				session->SetGUI( NULL, NULL );
-				sessLocal.ExecuteMapChange();
+				// a phase a frame, driven from RunFrame
+				sessLocal.BeginMapChangeAsync();
+				mapLoading = true;
 			}
 
 			break;
@@ -1136,7 +1139,8 @@ void idAsyncClient::ProcessConnectResponseMessage( const netadr_t from, const id
 
 	// load map
 	session->SetGUI( NULL, NULL );
-	sessLocal.ExecuteMapChange();
+	sessLocal.BeginMapChangeAsync();
+	mapLoading = true;
 
 	clientPredictTime = clientPrediction = idMath::ClampInt( 0, idAsyncNetwork::clientMaxPrediction.GetInteger(), clientTime - lastConnectTime );
 }
@@ -1740,7 +1744,7 @@ idAsyncClient::UpdateTime
 int idAsyncClient::UpdateTime( int clamp ) {
 	int time, msec;
 
-	time = Core_Milliseconds();
+	time = idAsyncNetwork::Milliseconds();
 	msec = idMath::ClampInt( 0, clamp, time - realTime );
 	realTime = time;
 	clientTime += msec;
@@ -1765,6 +1769,16 @@ void idAsyncClient::RunFrame( void ) {
 		return;
 	}
 
+	// the map of the last game init: nothing is read from the server until it
+	// is there, and the server is told not to give up on us
+	if ( mapLoading ) {
+		if ( sessLocal.DriveAsyncMapLoad() ) {
+			PacifierUpdate();
+			return;
+		}
+		mapLoading = false;
+	}
+
 	// handle ongoing pk4 downloads and patch downloads
 	HandleDownloads();
 
@@ -1784,6 +1798,9 @@ void idAsyncClient::RunFrame( void ) {
 			msg.SetSize( size );
 			msg.BeginReading();
 			ProcessMessage( from, msg );
+			if ( mapLoading ) {
+				return;
+			}
 		}
 	} while( newPacket );
 
@@ -1883,7 +1900,7 @@ void idAsyncClient::PacifierUpdate( void ) {
 	if ( !IsActive() ) {
 		return;
 	}
-	realTime = Core_Milliseconds();
+	realTime = idAsyncNetwork::Milliseconds();
 	SendEmptyToServer( false, true );
 }
 

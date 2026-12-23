@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FileSystem.h"
 #include "framework/DemoFile.h"
 #include "framework/KeyInput.h"
+#include "ui/LinkGui.h"
 #include "ui/ListGUILocal.h"
 #include "ui/DeviceContext.h"
 #include "ui/Window.h"
@@ -297,9 +298,14 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 	idParser src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
 
 	//Load the timestamp so reload guis will work correctly
-	fileSystem->ReadFile(qpath, NULL, &timeStamp);
+	if ( idStr::Icmp( qpath, LINK_GUI_NAME ) == 0 ) {
+		// the link page is in the code, not in a pak
+		src.LoadMemory( linkPageSource, sizeof( linkPageSource ) - 1, qpath );
+	} else {
+		fileSystem->ReadFile(qpath, NULL, &timeStamp);
 
-	src.LoadFile( qpath );
+		src.LoadFile( qpath );
+	}
 
 	if ( src.IsLoaded() ) {
 		idToken token;
@@ -312,6 +318,12 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 				}
 				continue;
 			}
+		}
+
+		if ( idStr::Icmp( qpath, "guis/mainmenu.gui" ) == 0 || idStr::Icmp( qpath, "guis/demo_mainmenu.gui" ) == 0 ) {
+			idParser entry( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
+			entry.LoadMemory( linkEntrySource, sizeof( linkEntrySource ) - 1, LINK_GUI_NAME );
+			desktop->ParseChild( &entry, rebuild );
 		}
 
 		state.Set( "name", qpath );

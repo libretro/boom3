@@ -389,6 +389,11 @@ public:
 
 	void					Spawn( void );
 	void					Think( void );
+	void					ThinkTurn( void );
+
+	// on the HUD, and on the other co-operative player's too
+	void					HudEvent( const char *event );
+	void					HudState( const char *name, const char *value );
 
 	// save games
 	void					Save( idSaveGame *savefile ) const;					// archives object for save game file

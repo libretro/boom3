@@ -2751,6 +2751,9 @@ void idEarthQuake::Think( void ) {
 			return;
 		}
 		float shakeVolume = gameSoundWorld->CurrentShakeAmplitudeForPosition( gameLocal.time, gameLocal.GetLocalPlayer()->firstPersonViewOrigin );
+		if ( gameLocal.coop ) {
+			shakeVolume = 0.3f;		// not by ear, which two consoles hear differently
+		}
 		gameLocal.RadiusPush( GetPhysics()->GetOrigin(), 256, 1500 * shakeVolume, this, this, 1.0f, true );
 	}
 	BecomeInactive( TH_UPDATEVISUALS );
@@ -3015,7 +3018,7 @@ void idFuncRadioChatter::Event_Activate( idEntity *activator ) {
 		player = gameLocal.GetLocalPlayer();
 	}
 
-	player->hud->HandleNamedEvent( "radioChatterUp" );
+	player->HudEvent( "radioChatterUp" );
 
 	sound = spawnArgs.GetString( "snd_radiochatter", "" );
 	if ( sound && *sound ) {
@@ -3036,7 +3039,7 @@ idFuncRadioChatter::Event_ResetRadioHud
 */
 void idFuncRadioChatter::Event_ResetRadioHud( idEntity *activator ) {
 	idPlayer *player = ( activator->IsType( idPlayer::Type ) ) ? static_cast<idPlayer *>( activator ) : gameLocal.GetLocalPlayer();
-	player->hud->HandleNamedEvent( "radioChatterDown" );
+	player->HudEvent( "radioChatterDown" );
 	ActivateTargets( activator );
 }
 

@@ -368,7 +368,13 @@ idItem::Pickup
 */
 bool idItem::Pickup( idPlayer *player ) {
 
-	if ( !GiveToPlayer( player ) ) {
+	// what one co-operative player finds is found for both
+	idCoopMirror both( player );
+	bool given = GiveToPlayer( player );
+	if ( both.partner && both.partner->health > 0 && GiveToPlayer( both.partner ) ) {
+		given = true;
+	}
+	if ( !given ) {
 		return false;
 	}
 
@@ -1483,10 +1489,10 @@ void idObjective::Event_Trigger( idEntity *activator ) {
 				shotName += "/";
 				shotName += spawnArgs.GetString( "screenshot" );
 				shotName.SetFileExtension( ".tga" );
-				player->hud->SetStateString( "screenshot", shotName );
-				player->hud->SetStateString( "objective", "1" );
-				player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
-				player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+				player->HudState( "screenshot", shotName );
+				player->HudState( "objective", "1" );
+				player->HudState( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
+				player->HudState( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
 				player->GiveObjective( spawnArgs.GetString( "objectivetitle" ), spawnArgs.GetString( "objectivetext" ), shotName );
 
 				// a tad slow but keeps from having to update all objectives in all maps with a name ptr
@@ -2102,10 +2108,10 @@ void idObjectiveComplete::Event_Trigger( idEntity *activator ) {
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
 			if ( player->hud ) {
-				player->hud->SetStateString( "objective", "2");
+				player->HudState( "objective", "2");
 
-				player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
-				player->hud->SetStateString( "objectivecompletetitle", spawnArgs.GetString( "objectivetitle" ) );
+				player->HudState( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
+				player->HudState( "objectivecompletetitle", spawnArgs.GetString( "objectivetitle" ) );
 				player->CompleteObjective( spawnArgs.GetString( "objectivetitle" ) );
 				PostEventMS( &EV_GetPlayerPos, 2000 );
 			}
@@ -2137,7 +2143,7 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
 		idVec3 v = player->GetPhysics()->GetOrigin();
 		v -= playerPos;
 		if ( v.Length() > 64.0f ) {
-			player->hud->HandleNamedEvent( "closeObjective" );
+			player->HudEvent( "closeObjective" );
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );

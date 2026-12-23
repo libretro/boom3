@@ -137,6 +137,7 @@ public:
 	void				Spawn( void );
 	void				Kill( void );
 	void				ExecuteMapChange( void );
+	bool				IsLoadingMap( void ) const { return mapLoading; }
 
 	int					GetPort( void ) const;
 	netadr_t			GetBoundAdr( void ) const;
@@ -178,7 +179,9 @@ public:
 	void				PrintLocalServerInfo( void );
 
 private:
+	void				FinishMapChange( void );
 	bool				active;						// true if server is active
+	bool				mapLoading;					// ExecuteMapChange waits for the session's load
 	int					realTime;					// absolute time
 
 	int					serverTime;					// local server time

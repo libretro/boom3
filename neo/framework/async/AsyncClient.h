@@ -100,6 +100,7 @@ public:
 	bool				IsPortInitialized() { return clientPort.GetPort() != 0; }
 
 	bool				IsActive( void ) const { return active; }
+	bool				IsLoadingMap( void ) const { return mapLoading; }
 	int					GetLocalClientNum( void ) const { return clientNum; }
 	int					GetPrediction( void ) const;
 	int					GetTimeSinceLastPacket( void ) const;
@@ -124,6 +125,7 @@ public:
 
 private:
 	bool				active;						// true if client is active
+	bool				mapLoading;					// waits for the session's load
 	int					realTime;					// absolute time
 
 	int					clientTime;					// client local time

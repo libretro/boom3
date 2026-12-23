@@ -70,6 +70,7 @@ idAsyncServer::idAsyncServer( void ) {
 	int i;
 
 	active = false;
+	mapLoading = false;
 	realTime = 0;
 	serverTime = 0;
 	serverId = 0;
@@ -235,6 +236,7 @@ void idAsyncServer::Kill( void ) {
 	fileSystem->ClearPureChecksums();
 
 	active = false;
+	mapLoading = false;
 
 	// shutdown any current game
 	session->Stop();
@@ -255,6 +257,10 @@ void idAsyncServer::ExecuteMapChange( void ) {
 	char		bestGameType[ MAX_STRING_CHARS ];
 
 	assert( active );
+
+	if ( mapLoading ) {
+		return;		// one map at a time
+	}
 
 	// reset any pureness
 	fileSystem->ClearPureChecksums();
@@ -342,8 +348,21 @@ void idAsyncServer::ExecuteMapChange( void ) {
 		}
 	}
 
-	// load map
-	sessLocal.ExecuteMapChange();
+	// load map, a phase a frame as single player does: RunFrame drives it and
+	// goes on in FinishMapChange
+	sessLocal.BeginMapChangeAsync();
+	mapLoading = true;
+}
+
+/*
+==================
+idAsyncServer::FinishMapChange
+
+The part of ExecuteMapChange that needs the map
+==================
+*/
+void idAsyncServer::FinishMapChange( void ) {
+	int			i;
 
 	if ( localClientNum >= 0 ) {
 		BeginLocalClient();
@@ -2342,7 +2361,7 @@ idAsyncServer::UpdateTime
 int idAsyncServer::UpdateTime( int clamp ) {
 	int time, msec;
 
-	time = Core_Milliseconds();
+	time = idAsyncNetwork::Milliseconds();
 	msec = idMath::ClampInt( 0, clamp, time - realTime );
 	realTime = time;
 	serverTime += msec;
@@ -2372,6 +2391,18 @@ void idAsyncServer::RunFrame( void ) {
 	if ( !active ) {
 		ProcessConnectionLessMessages();
 		return;
+	}
+
+	if ( mapLoading ) {
+		if ( sessLocal.DriveAsyncMapLoad() ) {
+			PacifierUpdate();
+			return;
+		}
+		mapLoading = false;
+		FinishMapChange();
+		if ( !active ) {
+			return;
+		}
 	}
 
 	gameTimeResidual += msec;
@@ -2545,7 +2576,7 @@ void idAsyncServer::PacifierUpdate( void ) {
 	if ( !IsActive() ) {
 		return;
 	}
-	realTime = Core_Milliseconds();
+	realTime = idAsyncNetwork::Milliseconds();
 	ProcessConnectionLessMessages();
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		if ( clients[i].clientState >= SCS_PUREWAIT ) {

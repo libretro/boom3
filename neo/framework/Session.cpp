@@ -30,6 +30,8 @@ If you have questions concerning this license or the applicable additional terms
 #include <encodings/crc32.h>
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"
+#include "sys/libretro/link_menu.h"
+#include "sys/libretro/link_port.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
 #include "framework/EventLoop.h"
@@ -370,6 +372,24 @@ void idSessionLocal::Clear() {
 	authWaitBox = false;
 
 	authMsg.Clear();
+
+	linkGame = LINK_NONE;
+	linkGameCable = 0;
+	linkPortsOpen = false;
+	linkSelected = 0;
+	linkMoved = linkMovedKey = linkMovedTime = linkOpenedTime = 0;
+	linkMessage.Clear();
+	linkDataChecksum = 0;
+	linkSavedCVars.Clear();
+	guiLink = NULL;
+	coopStarted = false;
+	coopStalled = 0;
+	coopUserInfo[ 0 ].Clear();
+	coopUserInfo[ 1 ].Clear();
+	if ( coopState.GetDataPtr() ) {
+		coopState.Clear( true );
+	}
+	b3menu_reset();
 }
 
 /*
@@ -441,6 +461,10 @@ void idSessionLocal::Shutdown() {
 		timeDemo = TD_YES_THEN_QUIT;
 	}
 
+	if ( linkGame == LINK_COOP ) {
+		common->Printf( "co-operative: %d tics run, %d comparisons agreed%s\n", coopTic, coopAgreed, coopParted ? ", then the two games differed" : "" );
+	}
+	LinkRestoreCVars();
 	Stop();
 
 	if ( rw ) {
@@ -1148,7 +1172,7 @@ void idSessionLocal::MoveToNewMap( const char *mapName ) {
 	// The beginning-of-level autosave and SetGUI are deferred to load
 	// completion - Frame() runs them via FinishAsyncMapLoad() when
 	// AdvanceMapLoad() finishes.
-	mapLoadPendingAutosave = ( !com_disableAutoSaves.GetBool() && !mapSpawnData.serverInfo.GetBool("devmap") );
+	mapLoadPendingAutosave = ( linkGame != LINK_COOP && !com_disableAutoSaves.GetBool() && !mapSpawnData.serverInfo.GetBool("devmap") );
 	mapLoadAutosaveMapName = mapName;
 	BeginMapChangeAsync();
 }
@@ -1737,7 +1761,7 @@ void idSessionLocal::MapLoad_Begin() {
 
 	// if net play, we get the number of clients during mapSpawnInfo processing
 	if ( !idAsyncNetwork::IsActive() )
-		numClients = 1;
+		numClients = linkGame == LINK_COOP ? 2 : 1;
 
 	mapLoadStartTime = Core_Milliseconds();
 
@@ -2220,12 +2244,12 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		return false;
 	}
 
-	if ( IsMultiplayer() ) {
+	if ( IsMultiplayer() || ( linkGame != LINK_NONE && !overrideFile ) ) {
 		common->Printf( "Can't save during net play.\n" );
 		return false;
 	}
 
-	if ( game->GetPersistentPlayerInfo( 0 ).GetInt( "health" ) <= 0 ) {
+	if ( linkGame != LINK_COOP && game->GetPersistentPlayerInfo( 0 ).GetInt( "health" ) <= 0 ) {
 		MessageBox( MSG_OK, common->GetLanguageDict()->GetString ( "#str_04311" ), common->GetLanguageDict()->GetString ( "#str_04312" ), true );
 		common->Printf( "You must be alive to save the game\n" );
 		return false;
@@ -2386,7 +2410,7 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 	int i;
 	idStr in, loadFile, saveMap, gamename;
 
-	if ( IsMultiplayer() ) {
+	if ( IsMultiplayer() || ( linkGame != LINK_NONE && !overrideFile ) ) {
 		common->Printf( "Can't load during net play.\n" );
 		return false;
 	}
@@ -2664,6 +2688,11 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 				return true;
 			}
 		}
+		if ( linkGame == LINK_COOP ) {
+			// the two of them share one game: no other is started from in it
+			LinkMenuOpen();
+			return true;
+		}
 		StartMenu();
 		return true;
 	}
@@ -2914,7 +2943,15 @@ void idSessionLocal::Draw() {
 		// normal drawing for both single and multi player
 		if ( !com_skipGameDraw.GetBool() && GetLocalClientNum() >= 0 ) {
 			// draw the game view
-			gameDraw = game->Draw( GetLocalClientNum() );
+			if ( linkGame == LINK_COOP ) {
+				// drawing is this console's own affair: nothing of it stays
+				game->SetLocalClient( GetLocalClientNum() );
+				gameDraw = game->Draw( GetLocalClientNum() );
+				game->SetLocalClient( 0 );
+				CoopDrawWaiting();
+			} else {
+				gameDraw = game->Draw( GetLocalClientNum() );
+			}
 		}
 		if ( !gameDraw ) {
 			renderSystem->SetColor( colorBlack );
@@ -3068,6 +3105,12 @@ void idSessionLocal::Frame() {
 	Com_UpdateFrameTime();
 	latchedTicNumber = com_ticNumber;
 
+	if ( linkGame == LINK_COOP ) {
+		GuiFrameEvents();
+		CoopFrame();
+		return;
+	}
+
 	if ( authEmitTimeout ) {
 		// waiting for a game auth
 		if ( Core_Milliseconds() > authEmitTimeout ) {
@@ -3202,6 +3245,8 @@ idSessionLocal::RunGameTic
 void idSessionLocal::RunGameTic() {
 	logCmd_t	logCmd;
 	usercmd_t	cmd;
+	usercmd_t	coopPair[ 2 ];
+	const bool	coop = linkGame == LINK_COOP;
 
 	// if we are doing a command demo, read or write from the file
 	if ( cmdDemoFile ) {
@@ -3225,14 +3270,18 @@ void idSessionLocal::RunGameTic() {
 	}
 
 	// if we didn't get one from the file, get it locally
-	if ( !cmdDemoFile ) {
+	if ( coop ) {
+		coopPair[ 0 ] = coopCmds[ 0 ][ coopTic % COOP_WINDOW ];
+		coopPair[ 1 ] = coopCmds[ 1 ][ coopTic % COOP_WINDOW ];
+		cmd = coopPair[ b3link_index() ];
+	} else if ( !cmdDemoFile ) {
 		// get a locally created command
 		cmd = usercmdGen->GetDirectUsercmd();
 		lastGameTic++;
 	}
 
 	// run the game logic every player move
-	gameReturn_t	ret = game->RunFrame( &cmd );
+	gameReturn_t	ret = game->RunFrame( coop ? coopPair : &cmd );
 
 	// check for constency failure from a recorded command
 	if ( cmdDemoFile ) {
@@ -3297,6 +3346,9 @@ Called in an orderly fashion at system startup,
 so commands, cvars, files, etc are all available
 ===============
 */
+void LinkPlay_f( const idCmdArgs &args );
+void LinkImpulse_f( const idCmdArgs &args );
+
 void idSessionLocal::Init() {
 
 	common->Printf( "----- Initializing Session -----\n" );
@@ -3321,6 +3373,8 @@ void idSessionLocal::Init() {
 	cmdSystem->AddCommand( "compressDemo", Session_CompressDemo_f, CMD_FL_SYSTEM, "compresses a demo file", idCmdSystem::ArgCompletion_DemoName );
 #endif
 
+	cmdSystem->AddCommand( "linkPlay", LinkPlay_f, CMD_FL_SYSTEM, "opens the link page" );
+	cmdSystem->AddCommand( "linkImpulse", LinkImpulse_f, CMD_FL_SYSTEM, "internal - an impulse for the next co-operative command" );
 	cmdSystem->AddCommand( "disconnect", Session_Disconnect_f, CMD_FL_SYSTEM, "disconnects from a game" );
 
 	cmdSystem->AddCommand( "demoShot", Session_DemoShot_f, CMD_FL_SYSTEM, "writes a screenshot for a demo" );
@@ -3386,6 +3440,9 @@ idSessionLocal::GetLocalClientNum
 ===============
 */
 int idSessionLocal::GetLocalClientNum() {
+	if ( linkGame == LINK_COOP ) {
+		return (int)b3link_index();
+	}
 	if ( idAsyncNetwork::client.IsActive() ) {
 		return idAsyncNetwork::client.GetLocalClientNum();
 	} else if ( idAsyncNetwork::server.IsActive() ) {

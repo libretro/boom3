@@ -42,11 +42,38 @@ If you have questions concerning this license or the applicable additional terms
 #include "net/net_compat.h"
 #include "net/net_socket.h"
 #include "sys/libretro/retro_public.h"
+#include "sys/libretro/link_port.h"
 
 idPort clientPort, serverPort;
 
 idCVar net_ip( "net_ip", "localhost", CVAR_SYSTEM, "local IP address" );
 idCVar net_port( "net_port", "", CVAR_SYSTEM | CVAR_INTEGER, "local IP port number" );
+
+/*
+The two ends of a link cable.  While a link game is on, a port opened is one
+end of it and no socket: the server's, or the client's when any port would do.
+Its address is the loopback one, which the rest of the network code takes for
+what it is - a machine that needs no master server to vouch for it.
+*/
+#define LINK_SOCKET			-2
+#define LINK_PORT_SERVER	1
+#define LINK_PORT_CLIENT	2
+
+static bool link_ports = false;
+
+void Sys_SetLinkPorts( bool on ) {
+	link_ports = on;
+}
+
+netadr_t Sys_LinkServerAddress( void ) {
+	netadr_t adr;
+	memset( &adr, 0, sizeof( adr ) );
+	adr.type = NA_LOOPBACK;
+	adr.ip[0] = 127;
+	adr.ip[3] = 1;
+	adr.port = LINK_PORT_SERVER;
+	return adr;
+}
 
 typedef struct {
 	unsigned int ip;
@@ -366,7 +393,9 @@ idPort::Close
 */
 void idPort::Close() {
 	if ( netSocket ) {
-		close(netSocket);
+		if ( netSocket != LINK_SOCKET ) {
+			close(netSocket);
+		}
 		netSocket = 0;
 		memset( &bound_to, 0, sizeof( bound_to ) );
 	}
@@ -384,6 +413,18 @@ bool idPort::GetPacket( netadr_t &net_from, void *data, int &size, int maxSize )
 
 	if ( !netSocket ) {
 		return false;
+	}
+
+	if ( netSocket == LINK_SOCKET ) {
+		const bool server = bound_to.port == LINK_PORT_SERVER;
+		ret = b3link_recv( server ? B3LINK_CHANNEL_TO_SERVER : B3LINK_CHANNEL_TO_CLIENT, data, maxSize - 1 );
+		if ( ret < 0 ) {
+			return false;
+		}
+		net_from = Sys_LinkServerAddress();
+		net_from.port = server ? LINK_PORT_CLIENT : LINK_PORT_SERVER;
+		size = ret;
+		return true;
 	}
 
 	fromlen = sizeof( from );
@@ -423,6 +464,13 @@ void idPort::SendPacket( const netadr_t to, const void *data, int size ) {
 		return;
 	}
 
+	if ( netSocket == LINK_SOCKET ) {
+		if ( to.type == NA_LOOPBACK && ( to.port == LINK_PORT_SERVER || to.port == LINK_PORT_CLIENT ) ) {
+			b3link_send( to.port == LINK_PORT_SERVER ? B3LINK_CHANNEL_TO_SERVER : B3LINK_CHANNEL_TO_CLIENT, data, size );
+		}
+		return;
+	}
+
 	NetadrToSockadr( &to, &addr );
 
 	ret = sendto( netSocket, (const char *)data, size, 0, (struct sockaddr *) &addr, sizeof(addr) );
@@ -437,6 +485,12 @@ idPort::InitForPort
 ==================
 */
 bool idPort::InitForPort( int portNumber ) {
+	if ( link_ports ) {
+		netSocket = LINK_SOCKET;
+		bound_to = Sys_LinkServerAddress();
+		bound_to.port = portNumber == PORT_ANY ? LINK_PORT_CLIENT : LINK_PORT_SERVER;
+		return true;
+	}
 	netSocket = IPSocket( net_ip.GetString(), portNumber, &bound_to );
 	if ( netSocket <= 0 ) {
 		netSocket = 0;

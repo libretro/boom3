@@ -492,6 +492,8 @@ SOURCES_CXX	:=\
 
 SOURCES_C	:=\
 	$(CORE_DIR)/framework/bgread.c \
+	$(CORE_DIR)/sys/libretro/link_port.c \
+	$(CORE_DIR)/sys/libretro/link_menu.c \
 	$(CORE_DIR)/renderer/gl_caps.c \
 	$(CORE_DIR)/renderer/glsl_blocks.c \
 	$(CORE_DIR)/renderer/glsl_translate.c \
