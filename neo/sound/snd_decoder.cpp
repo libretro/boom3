@@ -304,6 +304,62 @@ static void RsPool_Shutdown( void ) {
 }
 
 /*
+   Ogg decoders that are done with their sample. Setting one up is most of
+   what opening a sample costs, 0.3 ms and more, and nearly all of the
+   game's were encoded with the same settings: audio_transfer_start() on a
+   decoder that was used before keeps what it can. The buffer one had may be
+   gone by now, so it gets the next before anything else is done with it.
+*/
+#define OGG_POOL_SIZE 16
+static void *oggPool[OGG_POOL_SIZE];
+static int oggPoolCount;
+
+static void *OggPool_Open( const idSoundSample *sample ) {
+	void *handle = oggPoolCount > 0 ? oggPool[--oggPoolCount] : audio_transfer_new( AUDIO_TYPE_VORBIS );
+
+	if ( handle == NULL ) {
+		return NULL;
+	}
+	audio_transfer_set_buffer_ptr( handle, AUDIO_TYPE_VORBIS, sample->nonCacheData, sample->objectMemSize );
+	if ( !audio_transfer_start( handle, AUDIO_TYPE_VORBIS ) || !audio_transfer_is_valid( handle, AUDIO_TYPE_VORBIS ) ) {
+		common->Warning( "idSampleDecoderLocal::DecodeOGG() audio_transfer_start() for %s failed\n", sample->name.c_str() );
+		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
+		return NULL;
+	}
+	return handle;
+}
+
+static void OggPool_Retire( void *handle ) {
+	if ( oggPoolCount < OGG_POOL_SIZE ) {
+		oggPool[oggPoolCount++] = handle;
+	} else {
+		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
+	}
+}
+
+/*
+====================
+idSampleDecoder::PrepareStreams
+
+Decoders for the sounds that will start at once, set up on a sample like most
+====================
+*/
+void idSampleDecoder::PrepareStreams( const idSoundSample *sample ) {
+	while ( oggPoolCount < OGG_POOL_SIZE ) {
+		void *handle = audio_transfer_new( AUDIO_TYPE_VORBIS );
+		if ( handle == NULL ) {
+			return;
+		}
+		audio_transfer_set_buffer_ptr( handle, AUDIO_TYPE_VORBIS, sample->nonCacheData, sample->objectMemSize );
+		if ( !audio_transfer_start( handle, AUDIO_TYPE_VORBIS ) ) {
+			audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
+			return;
+		}
+		oggPool[oggPoolCount++] = handle;
+	}
+}
+
+/*
 ====================
 idSampleDecoder::PrepareRate
 ====================
@@ -331,6 +387,9 @@ idSampleDecoder::Shutdown
 void idSampleDecoder::Shutdown( void ) {
 	decoderMemoryAllocator.Shutdown();
 	RsPool_Shutdown();
+	while ( oggPoolCount > 0 ) {
+		audio_transfer_free( oggPool[--oggPoolCount], AUDIO_TYPE_VORBIS );
+	}
 	sampleDecoderAllocator.Shutdown();
 }
 
@@ -418,7 +477,7 @@ void idSampleDecoderLocal::ClearDecoder( void ) {
 		}
 		case WAVE_FORMAT_TAG_OGG: {
 			if ( atHandle != NULL ) {
-				audio_transfer_free( atHandle, AUDIO_TYPE_VORBIS );
+				OggPool_Retire( atHandle );
 				atHandle = NULL;
 			}
 			if ( rsHandle != NULL ) {
@@ -662,17 +721,8 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 			return 0;
 		}
 		assert( atHandle == NULL );
-		atHandle = audio_transfer_new( AUDIO_TYPE_VORBIS );
+		atHandle = OggPool_Open( sample );
 		if ( atHandle == NULL ) {
-			failed = true;
-			return 0;
-		}
-		audio_transfer_set_buffer_ptr( atHandle, AUDIO_TYPE_VORBIS, sample->nonCacheData, sample->objectMemSize );
-		if ( !audio_transfer_start( atHandle, AUDIO_TYPE_VORBIS )
-				|| !audio_transfer_is_valid( atHandle, AUDIO_TYPE_VORBIS ) ) {
-			common->Warning( "idSampleDecoderLocal::DecodeOGG() audio_transfer_start() for %s failed\n", sample->name.c_str() );
-			audio_transfer_free( atHandle, AUDIO_TYPE_VORBIS );
-			atHandle = NULL;
 			failed = true;
 			return 0;
 		}

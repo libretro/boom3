@@ -284,6 +284,7 @@ idSoundCache::EndLevelLoadFinish
 */
 void idSoundCache::EndLevelLoadFinish() {
 	// the sounds that are converted as they play: have what that takes ready
+	const idSoundSample *stream = NULL;
 	int lastRate = 0;
 	for ( int i = 0; i < listCache.Num(); i++ ) {
 		const idSoundSample *sample = listCache[ i ];
@@ -293,6 +294,15 @@ void idSoundCache::EndLevelLoadFinish() {
 			lastRate = sample->objectInfo.nSamplesPerSec;
 			idSampleDecoder::PrepareRate( lastRate );
 		}
+		// 22 kHz mono are most
+		if ( sample && !sample->purged && !sample->defaultSound && sample->nonCacheData
+				&& sample->objectInfo.wFormatTag == WAVE_FORMAT_TAG_OGG
+				&& ( stream == NULL || ( sample->objectInfo.nSamplesPerSec == 22050 && sample->objectInfo.nChannels == 1 ) ) ) {
+			stream = sample;
+		}
+	}
+	if ( stream ) {
+		idSampleDecoder::PrepareStreams( stream );
 	}
 
 	soundCacheAllocator.FreeEmptyBaseBlocks();
