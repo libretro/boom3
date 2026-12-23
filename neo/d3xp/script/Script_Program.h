@@ -497,6 +497,7 @@ public:
 
 	void										Startup( const char *defaultScript );
 	void										Restart( void );
+	void										CacheSounds( const char *nameSpace ) const;
 	bool										CompileText( const char *source, const char *text, bool console );
 	bool										CompileText( const char *source, const char *text, int textLength, bool console );
 	const function_t							*CompileFunction( const char *functionName, const char *text );

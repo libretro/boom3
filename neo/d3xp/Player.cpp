@@ -1939,6 +1939,8 @@ void idPlayer::Spawn( void ) {
 	bloomSpeed				= 1;
 	bloomIntensity			= -0.01f;
 
+	CachePDAMedia();
+
 #if defined(BOOM3_VR)
 	VRInitBody();
 #endif
@@ -2501,6 +2503,8 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	//      shown, and then load)
 	if ( hud )
 		hud->SetStateString( "message", "" );
+
+	CachePDAMedia();
 
 #if defined(BOOM3_VR)
 	VRInitBody();
@@ -6130,6 +6134,32 @@ const idDeclVideo *idPlayer::GetVideo( int index ) {
 	return NULL;
 }
 
+
+/*
+===============
+idPlayer::CachePDAMedia
+
+The PDAs he has and their pictures, for when he looks at them
+===============
+*/
+void idPlayer::CachePDAMedia( void ) const {
+	int i;
+
+	for ( i = 0; i < inventory.pdas.Num(); i++ ) {
+		const idDeclPDA *pda = static_cast< const idDeclPDA * >( declManager->FindType( DECL_PDA, inventory.pdas[ i ], false ) );
+		if ( pda && pda->GetIcon()[ 0 ] ) {
+			declManager->FindMaterial( pda->GetIcon() );
+		}
+	}
+	for ( i = 0; i < inventory.videos.Num(); i++ ) {
+		const idDeclVideo *video = static_cast< const idDeclVideo * >( declManager->FindType( DECL_VIDEO, inventory.videos[ i ], false ) );
+		if ( video && video->GetPreview()[ 0 ] ) {
+			declManager->FindMaterial( video->GetPreview() );
+		}
+	}
+	// where there is none
+	declManager->FindMaterial( "sound/vo/video/welcome.tga" );
+}
 
 /*
 ==============

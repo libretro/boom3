@@ -131,6 +131,8 @@ public:
 
 	void					Spawn();
 
+	idStr					ShotName( void ) const;
+
 private:
 	idVec3					playerPos;
 

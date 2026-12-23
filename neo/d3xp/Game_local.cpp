@@ -1501,6 +1501,49 @@ void idGameLocal::MapPopulateFinish( void ) {
 	// before the physics are run so entities can bind correctly
 	Printf( "==== Processing events ====\n" );
 	idEvent::ServiceEvents();
+
+	CacheLevelMedia();
+}
+
+/*
+===================
+idGameLocal::CacheLevelMedia
+
+What is asked for by a name no spawn argument has, and would otherwise be read
+from the disk in the middle of the game, the first time it is needed: the
+sounds of the PDA's and the display's guis, those the map's script starts or
+gives its movers, and the pictures of the objectives. While the level loads,
+as these are only remembered then. (idPlayer::CachePDAMedia does the PDAs.)
+===================
+*/
+void idGameLocal::CacheLevelMedia( void ) {
+	static const char prefix[] = "guisounds_";
+	idStrList scripts;
+	idEntity *ent;
+	int i;
+
+	for ( i = 0; i < declManager->GetNumDecls( DECL_SOUND ); i++ ) {
+		const idDecl *decl = declManager->DeclByIndex( DECL_SOUND, i, false );
+		if ( !idStr::Icmpn( decl->GetName(), prefix, sizeof( prefix ) - 1 ) ) {
+			declManager->DeclByIndex( DECL_SOUND, i );
+		}
+	}
+
+	for ( ent = spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if ( ent->IsType( idObjective::Type ) && ent->spawnArgs.GetString( "inv_objective", NULL ) ) {
+			declManager->FindMaterial( static_cast< idObjective * >( ent )->ShotName() );
+		}
+		// "call" "map_enpro::main"
+		idStr nameSpace = ent->spawnArgs.GetString( "call" );
+		const int colons = nameSpace.Find( "::" );
+		if ( colons > 0 ) {
+			nameSpace.CapLength( colons );
+			if ( scripts.FindIndex( nameSpace ) < 0 ) {
+				scripts.Append( nameSpace );
+				program.CacheSounds( nameSpace );
+			}
+		}
+	}
 }
 
 /*
@@ -1875,6 +1918,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	mpGame.Reset();
 
 	mpGame.Precache();
+
+	CacheLevelMedia();
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
@@ -2290,7 +2335,10 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	kv = dict->MatchPrefix( "pda_name", NULL );
 	while( kv ) {
 		if ( kv->GetValue().Length() ) {
-			declManager->FindType( DECL_PDA, kv->GetValue().c_str(), false );
+			const idDeclPDA *pda = static_cast< const idDeclPDA * >( declManager->FindType( DECL_PDA, kv->GetValue().c_str(), false ) );
+			if ( pda && pda->GetIcon()[ 0 ] ) {
+				declManager->FindMaterial( pda->GetIcon() );
+			}
 		}
 		kv = dict->MatchPrefix( "pda_name", kv );
 	}

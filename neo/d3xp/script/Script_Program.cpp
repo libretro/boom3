@@ -2079,6 +2079,39 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 }
 
 /*
+================
+idProgram::CacheSounds
+
+The sounds a namespace, which is what a map's script is, names: any string in
+it that is one's name.  The scripts of all maps are in the program at once.
+================
+*/
+void idProgram::CacheSounds( const char *nameSpace ) const {
+	const int length = strlen( nameSpace );
+
+	for( int i = 0; i < functions.Num(); i++ ) {
+		const function_t &func = functions[ i ];
+		if ( func.eventdef || !func.def ) {
+			continue;
+		}
+		const char *name = func.def->GlobalName();
+		if ( idStr::Cmpn( name, nameSpace, length ) || idStr::Cmpn( name + length, "::", 2 ) ) {
+			continue;
+		}
+		for( int j = 0; j < func.numStatements; j++ ) {
+			const statement_t &st = statements[ func.firstStatement + j ];
+			const idVarDef *defs[ 3 ] = { st.a, st.b, st.c };
+			for( int k = 0; k < 3; k++ ) {
+				if ( defs[ k ] && defs[ k ]->Type() == ev_string && defs[ k ]->initialized == idVarDef::initializedConstant
+						&& defs[ k ]->value.stringPtr && defs[ k ]->value.stringPtr[ 0 ] ) {
+					declManager->FindType( DECL_SOUND, defs[ k ]->value.stringPtr, false );
+				}
+			}
+		}
+	}
+}
+
+/*
 ==============
 idProgram::Restart
 

@@ -1409,16 +1409,28 @@ void idObjective::Spawn( void ) {
 
 /*
 ================
-idObjective::Event_Screenshot
+idObjective::ShotName
+
+The picture that goes with the objective
 ================
 */
-void idObjective::Event_CamShot( ) {
-	const char *camName;
+idStr idObjective::ShotName( void ) const {
 	idStr shotName = gameLocal.GetMapName();
 	shotName.StripFileExtension();
 	shotName += "/";
 	shotName += spawnArgs.GetString( "screenshot" );
 	shotName.SetFileExtension( ".tga" );
+	return shotName;
+}
+
+/*
+================
+idObjective::Event_Screenshot
+================
+*/
+void idObjective::Event_CamShot( ) {
+	const char *camName;
+	idStr shotName = ShotName();
 	if ( spawnArgs.GetString( "camShot", "", &camName ) ) {
 		idEntity *ent = gameLocal.FindEntity( camName );
 		if ( ent && ent->cameraTarget ) {
@@ -1484,16 +1496,11 @@ void idObjective::Event_Trigger( idEntity *activator ) {
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
 			if ( player && player->hud ) {
-				idStr shotName = gameLocal.GetMapName();
-				shotName.StripFileExtension();
-				shotName += "/";
-				shotName += spawnArgs.GetString( "screenshot" );
-				shotName.SetFileExtension( ".tga" );
-				player->HudState( "screenshot", shotName );
+				player->HudState( "screenshot", ShotName() );
 				player->HudState( "objective", "1" );
 				player->HudState( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
 				player->HudState( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
-				player->GiveObjective( spawnArgs.GetString( "objectivetitle" ), spawnArgs.GetString( "objectivetext" ), shotName );
+				player->GiveObjective( spawnArgs.GetString( "objectivetitle" ), spawnArgs.GetString( "objectivetext" ), ShotName() );
 
 				// a tad slow but keeps from having to update all objectives in all maps with a name ptr
 				for( int i = 0; i < gameLocal.num_entities; i++ ) {

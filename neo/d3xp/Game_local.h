@@ -647,6 +647,7 @@ private:
 	void					MapPopulate( void );
 	void					MapPopulateStart( void );
 	void					MapPopulateFinish( void );
+	void					CacheLevelMedia( void );
 	void					MapClear( bool clearClients );
 
 	pvsHandle_t				GetClientPVS( idPlayer *player, pvsType_t type );

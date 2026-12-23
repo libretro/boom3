@@ -762,6 +762,7 @@ private:
 	void				UpdateLocation( void );
 	idUserInterface *		ActiveGui( void );
 	void				UpdatePDAInfo( bool updatePDASel );
+	void				CachePDAMedia( void ) const;
 	int				AddGuiPDAData( const declType_t dataType, const char *listName, const idDeclPDA *src, idUserInterface *gui );
 	void				ExtractEmailInfo( const idStr &email, const char *scan, idStr &out );
 	void				UpdateObjectiveInfo( void );
