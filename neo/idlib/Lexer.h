@@ -275,6 +275,8 @@ private:
 	char				Peek( void ) const;			// current byte, or 0 at end of buffer
 	char				PeekAhead( int n ) const;	// byte n ahead, or 0 past the end
 	int				ReadWhiteSpace( void );
+	bool			QuickNumber( bool wantInt, int &i, float &f );
+	bool			QuickChar( char c );
 	int				ReadEscapeCharacter( char *ch );
 	int				ReadString( idToken *token, int quote );
 	int				ReadName( idToken *token );

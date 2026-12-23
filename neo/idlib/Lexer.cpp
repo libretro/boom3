@@ -1257,11 +1257,113 @@ const char*	idLexer::ReadRestOfLine(idStr& out) {
 
 /*
 ================
+idLexer::QuickNumber
+
+The plain numbers model and map files are made of, read where they are: digits
+with or without a minus and a decimal point, between white space, or before a
+closing parenthesis. The value is the one idToken::NumberValue works out, to
+the bit, and the lexer is left as ReadToken leaves it. Returns false, with
+nothing read, for anything else, which the caller then reads as a token.
+================
+*/
+bool idLexer::QuickNumber( bool wantInt, int &i, float &f ) {
+	const char *p = script_p;
+	const char *start, *white;
+	int newLine = line;
+	int digits = 0;
+	unsigned int whole = 0;
+	double value;
+	bool negative = false;
+
+	if ( !loaded || tokenavailable || ( flags & LEXFL_ONLYSTRINGS ) ) {
+		return false;
+	}
+	while( p < end_p && *p <= ' ' && *p ) {
+		newLine += *p == '\n';
+		p++;
+	}
+	white = script_p;
+	start = p;
+	if ( p < end_p && *p == '-' ) {
+		negative = true;
+		start = white = ++p;	// a token of its own
+	}
+	for( ; p < end_p && *p >= '0' && *p <= '9'; p++ ) {
+		whole = whole * 10 + ( *p - '0' );
+		digits++;
+	}
+	// more would not fit, and with a leading zero it is octal
+	if ( digits == 0 || digits > 9 || ( digits > 1 && *start == '0' ) || p >= end_p ) {
+		return false;
+	}
+	value = whole;
+	if ( *p == '.' ) {
+		double m = 0.1;
+		if ( wantInt ) {
+			return false;
+		}
+		for( p++; p < end_p && *p >= '0' && *p <= '9'; p++ ) {
+			value = value + (double)( *p - '0' ) * m;
+			m *= 0.1;
+		}
+	}
+	if ( p >= end_p || !*p || ( *p > ' ' && *p != ')' ) ) {
+		return false;
+	}
+	i = negative ? -(int)whole : (int)whole;
+	f = negative ? -(float)value : (float)value;
+
+	lastScript_p = whiteSpaceStart_p = white;
+	whiteSpaceEnd_p = start;
+	lastline = negative ? newLine : line;
+	line = newLine;
+	script_p = p;
+	return true;
+}
+
+/*
+================
+idLexer::QuickChar
+
+As ExpectTokenString for a character that is punctuation and begins no other.
+Returns false, with nothing read, where it is not what comes next.
+================
+*/
+bool idLexer::QuickChar( char c ) {
+	const char *p = script_p;
+	int newLine = line;
+
+	if ( !loaded || tokenavailable || ( flags & LEXFL_ONLYSTRINGS ) ) {
+		return false;
+	}
+	while( p < end_p && *p <= ' ' && *p ) {
+		newLine += *p == '\n';
+		p++;
+	}
+	if ( p >= end_p || *p != c ) {
+		return false;
+	}
+	lastScript_p = whiteSpaceStart_p = script_p;
+	whiteSpaceEnd_p = p;
+	lastline = line;
+	line = newLine;
+	script_p = p + 1;
+	return true;
+}
+
+/*
+================
 idLexer::ParseInt
 ================
 */
 int idLexer::ParseInt( void ) {
 	idToken token;
+	int i;
+	float f;
+
+	if ( QuickNumber( true, i, f ) ) {
+		return i;
+	}
 
 	if ( !idLexer::ReadToken( &token ) ) {
 		idLexer::Error( "couldn't read expected integer" );
@@ -1299,9 +1401,14 @@ idLexer::ParseFloat
 */
 float idLexer::ParseFloat( bool *errorFlag ) {
 	idToken token;
+	int i;
+	float f;
 
 	if ( errorFlag ) {
 		*errorFlag = false;
+	}
+	if ( QuickNumber( false, i, f ) ) {
+		return f;
 	}
 
 	if ( !idLexer::ReadToken( &token ) ) {
@@ -1336,7 +1443,7 @@ idLexer::Parse1DMatrix
 int idLexer::Parse1DMatrix( int x, float *m ) {
 	int i;
 
-	if ( !idLexer::ExpectTokenString( "(" ) ) {
+	if ( !QuickChar( '(' ) && !idLexer::ExpectTokenString( "(" ) ) {
 		return false;
 	}
 
@@ -1344,7 +1451,7 @@ int idLexer::Parse1DMatrix( int x, float *m ) {
 		m[i] = idLexer::ParseFloat();
 	}
 
-	if ( !idLexer::ExpectTokenString( ")" ) ) {
+	if ( !QuickChar( ')' ) && !idLexer::ExpectTokenString( ")" ) ) {
 		return false;
 	}
 	return true;
