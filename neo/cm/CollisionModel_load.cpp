@@ -299,7 +299,9 @@ idCollisionModelManagerLocal::FreePolygon
 void idCollisionModelManagerLocal::FreePolygon( cm_model_t *model, cm_polygon_t *poly ) {
 	model->numPolygons--;
 	model->polygonMemory -= CM_PolygonSize( poly->numEdges );
-	if ( model->polygonBlock == NULL ) {
+	// what did not fit in the block was allocated by itself
+	if ( model->polygonBlock == NULL || (byte *)poly < (byte *)model->polygonBlock
+			|| (byte *)poly >= model->polygonBlock->next + model->polygonBlock->bytesRemaining ) {
 		Mem_Free( poly );
 	}
 }
@@ -312,7 +314,9 @@ idCollisionModelManagerLocal::FreeBrush
 void idCollisionModelManagerLocal::FreeBrush( cm_model_t *model, cm_brush_t *brush ) {
 	model->numBrushes--;
 	model->brushMemory -= sizeof( cm_brush_t ) + ( brush->numPlanes - 1 ) * sizeof( brush->planes[0] );
-	if ( model->brushBlock == NULL ) {
+	// what did not fit in the block was allocated by itself
+	if ( model->brushBlock == NULL || (byte *)brush < (byte *)model->brushBlock
+			|| (byte *)brush >= model->brushBlock->next + model->brushBlock->bytesRemaining ) {
 		Mem_Free( brush );
 	}
 }

@@ -119,6 +119,13 @@ ID_INLINE int CM_PolygonSize( int numEdges ) {
 	return ( sizeof( cm_polygon_t ) + ( numEdges - 1 ) * sizeof( int ) + 7 ) & ~7;
 }
 
+// bytes to set aside for the polygons or the brushes of a model file.  The
+// count in the files that come with the game is of 32 bit pointers and no
+// rounding: up to 8 bytes in 72 short, for a quad
+ID_INLINE int CM_BlockBytes( int fileBytes ) {
+	return fileBytes + ( ( ( fileBytes >> 3 ) + 7 ) & ~7 );
+}
+
 typedef struct cm_polygonRef_s {
 	cm_polygon_t *			p;					// pointer to polygon
 	struct cm_polygonRef_s *next;				// next polygon in chain
