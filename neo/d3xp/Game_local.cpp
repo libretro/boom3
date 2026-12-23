@@ -689,6 +689,11 @@ const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum ) {
 	ent = entities[ clientNum ];
 	if ( ent && ent->IsType( idPlayer::Type ) ) {
 		static_cast<idPlayer *>(ent)->SavePersistantInfo();
+		if ( coop && ent->health <= 0 ) {
+			// the other one ended the level while he lay dead: he is back
+			// for the next, as CoopRespawn would have had him
+			persistentPlayerInfo[ clientNum ].SetInt( "health", 100 );
+		}
 	}
 
 	return persistentPlayerInfo[ clientNum ];
