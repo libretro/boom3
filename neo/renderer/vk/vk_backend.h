@@ -352,6 +352,14 @@ enum vkb_pass
  * vkb_pipeline_misses counts the ones that were not, and is meant to
  * read 0. */
 void vkb_warm(const vkb_draw_t *draw, enum vkb_format format, enum vkb_pass pass);
+/* Between vkb_warm_ahead(1) and vkb_warm_ahead(0) warming only asks for
+ * the pipelines, and the work pool's threads make them.  The second call
+ * makes those no thread has begun by then; a draw that needs one still
+ * being made makes its own.  Returns what it was before. */
+int vkb_warm_ahead(int on);
+/* The file the driver's compiled pipelines are kept in from one run to the
+ * next: read now, and written after a vkb_warm_ahead(0) that has more. */
+void vkb_cache_file(const char *path);
 unsigned vkb_pipeline_misses(void);
 /* the sides' discipline (vk_internal.h): a thread that touched what the
  * other owned, and render side uploads the reserved staging could not

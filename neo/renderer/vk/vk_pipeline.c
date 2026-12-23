@@ -391,18 +391,29 @@ int vkb_pipelines_init(void)
       if (!vkb.modules[i][0] || !vkb.modules[i][1])
          return 0;
    }
-   vkb.pipelineCount  = 0;
    vkb.pipelineMisses = 0;
    return 1;
+}
+
+static unsigned vkb_pipeline_slots(void)
+{
+   const int count = retro_atomic_load_acquire_int(&vkb.pipelineCount);
+   return count > VKB_PIPELINE_SLOTS ? VKB_PIPELINE_SLOTS : (unsigned)count;
 }
 
 void vkb_pipelines_shutdown(void)
 {
    unsigned i;
-   for (i = 0; i < vkb.pipelineCount; i++)
+   const unsigned count = vkb_pipeline_slots();
+   for (i = 0; i < count; i++)
+   {
       if (vkb.pipelines[i].pipeline)
          vk.vkDestroyPipeline(vkb.device, vkb.pipelines[i].pipeline, NULL);
-   vkb.pipelineCount = 0;
+      if (vkb.pipelines[i].drawn)
+         vk.vkDestroyPipeline(vkb.device, vkb.pipelines[i].drawn, NULL);
+   }
+   memset(vkb.pipelines, 0, sizeof(vkb.pipelines));
+   retro_atomic_store_release_int(&vkb.pipelineCount, 0);
    for (i = 0; i < VKB_PROGRAM_COUNT; i++)
    {
       if (vkb.modules[i][0])
@@ -473,11 +484,22 @@ static VkBlendFactor vkb_dst_factor(unsigned bits)
    }
 }
 
+/* The render pass a pipeline is made against, made itself the first time
+ * it is asked for: not something two threads may do at once. */
+static VkRenderPass vkb_pipeline_pass(const vkb_pipeline_key_t *key)
+{
+   const enum vkb_format format = (enum vkb_format)(key->target & ~(VKB_TARGET_POST | VKB_TARGET_INPLACE));
+   if (key->target & VKB_TARGET_INPLACE)
+      return vkb_inplace_render_pass(format);
+   if (key->target & VKB_TARGET_POST)
+      return vkb_post_render_pass(format);
+   return vkb_scene_render_pass(format, 0);
+}
+
 static VkPipeline vkb_pipeline_make(const vkb_pipeline_key_t *key)
 {
    const int inplace = (key->target & VKB_TARGET_INPLACE) != 0;
    const int post = (key->target & VKB_TARGET_POST) != 0 || inplace;
-   const unsigned format = key->target & ~(VKB_TARGET_POST | VKB_TARGET_INPLACE);
    int fullscreen;
    VkPipelineShaderStageCreateInfo stages[2];
    VkVertexInputBindingDescription binding;
@@ -699,9 +721,7 @@ static VkPipeline vkb_pipeline_make(const vkb_pipeline_key_t *key)
     * is still empty then.  A pipeline made against no render pass is not
     * one the device has to honour: its blend state belongs to the pass's
     * attachments. */
-   gci.renderPass          = inplace ? vkb_inplace_render_pass((enum vkb_format)format)
-                           : post ? vkb_post_render_pass((enum vkb_format)format)
-                           : vkb_scene_render_pass((enum vkb_format)format, 0);
+   gci.renderPass          = vkb_pipeline_pass(key);
    gci.subpass             = 0;
    if (gci.renderPass == VK_NULL_HANDLE)
       return VK_NULL_HANDLE;
@@ -737,22 +757,47 @@ void vkb_pipeline_key_normalize(vkb_pipeline_key_t *key)
       key->mirror = 0;
 }
 
-static VkPipeline vkb_pipeline_find(const vkb_pipeline_key_t *key)
+static vkb_pipeline_slot_t *vkb_pipeline_find(const vkb_pipeline_key_t *key)
 {
+   const unsigned count = vkb_pipeline_slots();
    unsigned i;
-   for (i = 0; i < vkb.pipelineCount; i++)
-      if (memcmp(&vkb.pipelines[i].key, key, sizeof(*key)) == 0)
-         return vkb.pipelines[i].pipeline;
-   return VK_NULL_HANDLE;
+   for (i = 0; i < count; i++)
+      if (retro_atomic_load_acquire_int(&vkb.pipelines[i].state) != VKB_PIPELINE_EMPTY
+            && memcmp(&vkb.pipelines[i].key, key, sizeof(*key)) == 0)
+         return &vkb.pipelines[i];
+   return NULL;
 }
 
-static VkPipeline vkb_pipeline_add(const vkb_pipeline_key_t *key)
+/* a slot for a key, its pipeline still to be made */
+static vkb_pipeline_slot_t *vkb_pipeline_add(const vkb_pipeline_key_t *key)
 {
-   if (vkb.pipelineCount == VKB_PIPELINE_SLOTS)
-      return VK_NULL_HANDLE;
-   vkb.pipelines[vkb.pipelineCount].key      = *key;
-   vkb.pipelines[vkb.pipelineCount].pipeline = vkb_pipeline_make(key);
-   return vkb.pipelines[vkb.pipelineCount++].pipeline;
+   vkb_pipeline_slot_t *slot;
+   int at;
+   if (vkb_pipeline_slots() == VKB_PIPELINE_SLOTS)
+      return NULL;
+   at = retro_atomic_fetch_add_int(&vkb.pipelineCount, 1);
+   if (at >= VKB_PIPELINE_SLOTS)
+      return NULL;
+   slot      = &vkb.pipelines[at];
+   slot->key = *key;
+   retro_atomic_store_release_int(&slot->state, VKB_PIPELINE_WAITING);
+   return slot;
+}
+
+/* makes a slot's pipeline, unless somebody else is or has */
+static void vkb_pipeline_fill(vkb_pipeline_slot_t *slot)
+{
+   if (!retro_atomic_cas_int(&slot->state, VKB_PIPELINE_WAITING, VKB_PIPELINE_TAKEN))
+      return;
+   slot->pipeline = vkb_pipeline_make(&slot->key);
+   retro_atomic_store_release_int(&slot->state, VKB_PIPELINE_READY);
+}
+
+static void vkb_pipeline_job(workjob_t *job, int worker)
+{
+   (void)worker;
+   if (!retro_atomic_load_acquire_int(&job->cancel))
+      vkb_pipeline_fill((vkb_pipeline_slot_t *)job);
 }
 
 /* Builds the pipeline for a key ahead of any draw, off the draw path:
@@ -761,10 +806,55 @@ static VkPipeline vkb_pipeline_add(const vkb_pipeline_key_t *key)
 void vkb_pipeline_warm(const vkb_pipeline_key_t *key)
 {
    vkb_pipeline_key_t k = *key;
+   vkb_pipeline_slot_t *slot;
    vkb_pipeline_key_normalize(&k);
    if (vkb_pipeline_find(&k))
       return;
-   vkb_pipeline_add(&k);
+   slot = vkb_pipeline_add(&k);
+   if (!slot)
+      return;
+   /* the work pool is the main thread's to give work to */
+   if (!vkt_on_render_thread() && vkb.warmAhead && vkb_pipeline_pass(&k) != VK_NULL_HANDLE)
+   {
+      slot->job.run = vkb_pipeline_job;
+      if (workpool_submit(&slot->job))
+         return;
+   }
+   vkb_pipeline_fill(slot);
+}
+
+int vkb_warm_ahead(int on)
+{
+   const int was = vkb.warmAhead;
+   vkb.warmAhead = on;
+   if (was && !on)
+   {
+      /* from the end, since the threads are at it from the start */
+      unsigned i = vkb_pipeline_slots();
+      while (i-- > 0)
+         vkb_pipeline_fill(&vkb.pipelines[i]);
+      vkb_cache_save();
+   }
+   return was;
+}
+
+void vkb_pipelines_quiet(void)
+{
+   const unsigned count = vkb_pipeline_slots();
+   int busy = 0;
+   unsigned i;
+   vkb.warmAhead = 0;
+   for (i = 0; i < count; i++)
+   {
+      workjob_t *job = &vkb.pipelines[i].job;
+      if (workjob_state(job) == WORKJOB_OUT && !workpool_take(job))
+      {
+         retro_atomic_store_release_int(&job->cancel, 1);
+         busy = 1;
+      }
+   }
+   if (busy)
+      workpool_stop();
 }
 
 /* The pipeline for a draw's key.  A linear table: a frame reuses a few
@@ -774,13 +864,26 @@ void vkb_pipeline_warm(const vkb_pipeline_key_t *key)
 VkPipeline vkb_pipeline(const vkb_pipeline_key_t *key)
 {
    vkb_pipeline_key_t k = *key;
-   VkPipeline pipeline;
+   vkb_pipeline_slot_t *slot;
    vkb_pipeline_key_normalize(&k);
-   pipeline = vkb_pipeline_find(&k);
-   if (pipeline)
-      return pipeline;
-   vkb.pipelineMisses++;
-   return vkb_pipeline_add(&k);
+   slot = vkb_pipeline_find(&k);
+   if (!slot)
+   {
+      vkb.pipelineMisses++;
+      slot = vkb_pipeline_add(&k);
+      if (!slot)
+         return VK_NULL_HANDLE;
+   }
+   if (retro_atomic_load_acquire_int(&slot->state) == VKB_PIPELINE_READY)
+      return slot->pipeline;
+   /* asked for, and wanted already */
+   vkb_pipeline_fill(slot);
+   if (retro_atomic_load_acquire_int(&slot->state) == VKB_PIPELINE_READY)
+      return slot->pipeline;
+   /* a thread is at it: not waited for */
+   if (!slot->drawn)
+      slot->drawn = vkb_pipeline_make(&slot->key);
+   return slot->drawn;
 }
 
 unsigned vkb_pipeline_misses(void)
@@ -790,7 +893,7 @@ unsigned vkb_pipeline_misses(void)
 
 unsigned vkb_pipeline_count(void)
 {
-   return vkb.pipelineCount;
+   return vkb_pipeline_slots();
 }
 
 unsigned vkb_owner_violations(void)

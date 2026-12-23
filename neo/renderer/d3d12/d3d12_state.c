@@ -600,6 +600,19 @@ unsigned d3d12_pipeline_count(void)
    return dx12_pipelines_made - dx12_pipelines_refused;
 }
 
+/* warming makes its state objects there and then, and the driver keeps
+ * what it compiled itself */
+int d3d12_warm_ahead(int on)
+{
+   (void)on;
+   return 0;
+}
+
+void d3d12_cache_file(const char *path)
+{
+   (void)path;
+}
+
 /*
 ================
 d3d12_pipelines_probe

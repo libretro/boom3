@@ -523,6 +523,19 @@ unsigned deko3d_pipeline_count(void)
    return dko_shader_count ? (unsigned)VKB_PROGRAM_COUNT : 0u;
 }
 
+/* warming makes its state objects there and then, and the driver keeps
+ * what it compiled itself */
+int deko3d_warm_ahead(int on)
+{
+   (void)on;
+   return 0;
+}
+
+void deko3d_cache_file(const char *path)
+{
+   (void)path;
+}
+
 /*
 ================
 deko3d_states_init

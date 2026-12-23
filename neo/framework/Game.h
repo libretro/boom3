@@ -119,6 +119,10 @@ public:
 	// The session calls this right before a new level is loaded.
 	virtual void				SetPersistentPlayerInfo( int clientNum, const idDict &playerInfo ) = 0;
 
+	// After MapShutdown(), reads the file of the map to be loaded next. Only to
+	// have that part of the load over with.
+	virtual void				ReadMap( const char *mapName ) = 0;
+
 	// Loads a map and spawns all the entities.
 	virtual void				InitFromNewMap( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, bool isServer, bool isClient, int randseed ) = 0;
 

@@ -591,6 +591,19 @@ unsigned d3d11_pipeline_count(void)
    return dx11_states_made;
 }
 
+/* warming makes its state objects there and then, and the driver keeps
+ * what it compiled itself */
+int d3d11_warm_ahead(int on)
+{
+   (void)on;
+   return 0;
+}
+
+void d3d11_cache_file(const char *path)
+{
+   (void)path;
+}
+
 /*
 ================
 dx11_clear_states_make

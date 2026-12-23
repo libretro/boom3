@@ -250,6 +250,7 @@ void idGameLocal::Clear( void ) {
 	spawnMapNum = 1;
 	spawnMapInhibit = 0;
 	initMapPhase = INITMAP_NONE;
+	mapFileReadAhead.Clear();
 	restoreVisualsIndex = 0;
 	restoreVisualsList.Clear();
 	camera = NULL;
@@ -1113,6 +1114,27 @@ void idGameLocal::SetServerInfo( const idDict &_serverInfo ) {
 
 /*
 ===================
+idGameLocal::ReadMap
+
+Reads the .map file LoadMap is to be called for next, and lets go of the
+last map's: with the collision map it was one long step of a level load.
+One that is not to be read is left for LoadMap to report.
+===================
+*/
+void idGameLocal::ReadMap( const char *mapName ) {
+	delete mapFile;
+	mapFile = new idMapFile;
+	if ( mapFile->Parse( idStr( mapName ) + ".map" ) ) {
+		mapFileReadAhead = mapName;
+	} else {
+		delete mapFile;
+		mapFile = NULL;
+		mapFileReadAhead.Clear();
+	}
+}
+
+/*
+===================
 idGameLocal::LoadMap
 
 Initializes all map variables common to both save games and spawned games.
@@ -1131,7 +1153,11 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	InitAsyncNetwork();
 
-	if ( !sameMap || ( mapFile && mapFile->NeedsReload() ) ) {
+	// ReadMap() may have it already
+	const bool readAhead = mapFile && !mapFileReadAhead.Icmp( mapName );
+	mapFileReadAhead.Clear();
+
+	if ( ( !sameMap && !readAhead ) || ( mapFile && mapFile->NeedsReload() ) ) {
 		// load the .map file
 		if ( mapFile ) {
 			delete mapFile;

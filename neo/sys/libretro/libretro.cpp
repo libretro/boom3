@@ -273,6 +273,7 @@ int scr_width = 1920, scr_height = 1080;
 char g_rom_dir[1024], g_pak_path[1024], g_save_dir[1024];
 
 char *BUILD_DATADIR;
+extern char g_game_dir_name[256];
 
 extern struct retro_hw_render_callback hw_render;
 
@@ -3324,6 +3325,17 @@ static void context_reset(void)
       if (!lr_native_backend_up())
          return;
       RB_VK_ShadowsUp();
+      {
+         char cache_path[4096];
+         snprintf(cache_path, sizeof(cache_path), "%s/%s/vkpipelines.bin", BUILD_DATADIR,
+               g_game_dir_name[0] ? g_game_dir_name : "base");
+         vkb_cache_file(cache_path);
+      }
+      /* The engine is still to start, which takes longer than this does:
+       * the work pool makes them meanwhile, and those of the menu's
+       * materials, up to the first frame there is anything on. */
+      if (first_boot)
+         RB_VK_WarmAhead( true );
       /* the pipelines of the fixed passes, and of every material already
        * parsed, before the first frame; RB_VK_BeginFrame re-warms on a
        * scene format change */
@@ -5185,6 +5197,10 @@ static void retro_run_frame(void)
 			return;
 		}
 		first_boot = false;
+#ifdef BOOM3_NATIVE_RENDERERS
+		if (LR_NATIVE())
+			RB_VK_WarmAhead( false );
+#endif
 
 #ifdef BOOM3_VR
 		cmdSystem->AddCommand( "vr_recenter", Cmd_VRRecenter_f, CMD_FL_SYSTEM, "recentre the VR view" );

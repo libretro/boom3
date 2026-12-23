@@ -2792,6 +2792,18 @@ void RB_VK_WarmMaterial( const idMaterial *shader ) {
 
 /*
 ====================
+RB_VK_WarmAhead
+
+Whether the pipelines warmed from here on are left to the work pool; false
+has those no thread got to made at once. Returns what it was.
+====================
+*/
+bool RB_VK_WarmAhead( bool on ) {
+	return vkb_ready() && vkb_warm_ahead( on );
+}
+
+/*
+====================
 RB_VK_WarmPipelines
 
 The pipelines of the passes whose state does not come from content, for
@@ -2810,6 +2822,10 @@ void RB_VK_WarmPipelines( void ) {
 	if ( !vkb_ready() ) {
 		return;
 	}
+
+	// hundreds, when it is a change of scene format: the threads help
+	const bool alone = vkt_on_render_thread() != 0;
+	const bool ahead = alone || RB_VK_WarmAhead( true );
 
 	// depth fill: the material's cull, the subview blend, a clip plane;
 	// with the default offset here, and with each material's own as the
@@ -2900,6 +2916,10 @@ void RB_VK_WarmPipelines( void ) {
 				RB_VK_WarmMaterial( material );
 			}
 		}
+	}
+
+	if ( !ahead ) {
+		RB_VK_WarmAhead( false );
 	}
 }
 

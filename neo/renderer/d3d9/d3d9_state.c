@@ -309,6 +309,19 @@ unsigned d3d9_pipeline_count(void)
    return VKB_PROGRAM_COUNT;
 }
 
+/* warming makes its state objects there and then, and the driver keeps
+ * what it compiled itself */
+int d3d9_warm_ahead(int on)
+{
+   (void)on;
+   return 0;
+}
+
+void d3d9_cache_file(const char *path)
+{
+   (void)path;
+}
+
 int d3d9_states_init(void)
 {
    d3d9_state_unbound();

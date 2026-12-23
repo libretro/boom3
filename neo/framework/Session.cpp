@@ -1528,6 +1528,10 @@ bool idSessionLocal::AdvanceMapLoad() {
 		return true;
 	case LOAD_GEOMETRY:
 		MapLoad_Geometry();
+		mapLoadPhase = LOAD_MAP;
+		return true;
+	case LOAD_MAP:
+		game->ReadMap( mapLoadFullMapName + ".map" );
 		mapLoadPhase = LOAD_SPAWN;
 		return true;
 	case LOAD_SPAWN:

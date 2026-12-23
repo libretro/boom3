@@ -2719,6 +2719,10 @@ idRenderSystemLocal::BeginLevelLoad
 void idRenderSystemLocal::BeginLevelLoad( void ) {
 	renderModelManager->BeginLevelLoad();
 	globalImages->BeginLevelLoad();
+#ifdef BOOM3_NATIVE_RENDERERS
+	// the level's materials have their pipelines made by the work pool
+	RB_VK_WarmAhead( true );
+#endif
 }
 
 /*
@@ -2766,6 +2770,9 @@ void idRenderSystemLocal::PumpLevelLoad( void ) {
 
 void idRenderSystemLocal::DropLevelLoad( void ) {
 	globalImages->DropLevelLoad();
+#ifdef BOOM3_NATIVE_RENDERERS
+	RB_VK_WarmAhead( false );
+#endif
 }
 
 /*
@@ -2776,6 +2783,9 @@ Post-image-load work: optional image dump and the worldspawn nospecular check.
 ========================
 */
 void idRenderSystemLocal::EndLevelLoadFinish( void ) {
+#ifdef BOOM3_NATIVE_RENDERERS
+	RB_VK_WarmAhead( false );
+#endif
 	if ( r_forceLoadImages.GetBool() ) {
 		RB_ShowImages();
 	}

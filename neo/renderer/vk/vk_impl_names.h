@@ -42,6 +42,8 @@
 #define vkb_set_view vk_impl_set_view
 #define vkb_draw vk_impl_draw
 #define vkb_warm vk_impl_warm
+#define vkb_warm_ahead vk_impl_warm_ahead
+#define vkb_cache_file vk_impl_cache_file
 #define vkb_pipeline_misses vk_impl_pipeline_misses
 #define vkb_owner_violations vk_impl_owner_violations
 #define vkb_upload_spills vk_impl_upload_spills

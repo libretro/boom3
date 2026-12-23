@@ -14,6 +14,7 @@
 #include "vk_thread.h"
 #include "../../sys/libretro-common/include/retro_atomic.h"
 #include "../range_alloc.h"
+#include "../../framework/workpool.h"
 /* In a build with more than one native renderer the vkb_ names belong to
  * the dispatcher (native_dispatch.c), which forwards to whichever backend
  * is up, and this backend's definitions step aside as vk_impl_.  It is done
@@ -68,6 +69,8 @@
    X(vkDestroyPipeline) \
    X(vkCreatePipelineCache) \
    X(vkDestroyPipelineCache) \
+   X(vkGetPipelineCacheData) \
+   X(vkMergePipelineCaches) \
    X(vkCreateRenderPass) \
    X(vkDestroyRenderPass) \
    X(vkCreateFramebuffer) \
@@ -311,10 +314,22 @@ typedef struct vkb_pipeline_key
    unsigned char transmit;     /* vkb_draw_t's */
 } vkb_pipeline_key_t;
 
+/* Where a pipeline is.  Whoever moves a slot from WAITING to TAKEN makes
+ * it: a thread of the work pool, the main thread, or the render side when
+ * it comes to draw with one nobody has begun. */
+#define VKB_PIPELINE_EMPTY   0
+#define VKB_PIPELINE_WAITING 1
+#define VKB_PIPELINE_TAKEN   2
+#define VKB_PIPELINE_READY   3
+
 typedef struct vkb_pipeline_slot
 {
+   workjob_t job;               /* first: a job's address is its slot's */
+   retro_atomic_int_t state;
    vkb_pipeline_key_t key;
-   VkPipeline pipeline;
+   VkPipeline pipeline;         /* once READY; null if the driver refused */
+   VkPipeline drawn;            /* the render side's own, made when it had to
+                                 * draw while a thread was making the other */
 } vkb_pipeline_slot_t;
 
 typedef struct vkb_render_target
@@ -404,7 +419,8 @@ typedef struct vkb_state
 
    vkb_pipeline_slot_t pipelines[VKB_PIPELINE_SLOTS];
    unsigned pipelineMisses;      /* pipelines made on the draw path; meant to stay 0 */
-   unsigned pipelineCount;
+   retro_atomic_int_t pipelineCount; /* slots given out */
+   int warmAhead;                /* warming leaves the making to the work pool */
 
    /* the frame being recorded */
    VkCommandBuffer cmd;
@@ -534,8 +550,14 @@ void vkb_shadows_prepare(vkb_frame_t *f);
 void vkb_shadows_record(VkCommandBuffer cmd);
 void vkb_shadows_draw(const vkb_draw_t *draw);
 
+/* vk_cache.c */
+void vkb_cache_save(void);
+void vkb_cache_quiet(void);
+
 /* vk_pipeline.c */
 int  vkb_pipelines_init(void);
+/* no thread is making a pipeline, or will, once this returns */
+void vkb_pipelines_quiet(void);
 void vkb_pipelines_shutdown(void);
 VkPipeline vkb_pipeline(const vkb_pipeline_key_t *key);
 void vkb_pipeline_key_normalize(vkb_pipeline_key_t *key);

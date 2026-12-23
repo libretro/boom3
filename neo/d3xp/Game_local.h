@@ -406,6 +406,7 @@ public:
 	virtual const idDict &	GetPersistentPlayerInfo( int clientNum );
 	virtual void			SetPersistentPlayerInfo( int clientNum, const idDict &playerInfo );
 	virtual void			InitFromNewMap(const char* mapName, idRenderWorld* renderWorld, idSoundWorld* soundWorld, bool isServer, bool isClient, int randSeed );
+	virtual void			ReadMap( const char *mapName );
 	virtual bool			InitFromNewMapPump( void );
 	virtual bool			InitFromSaveGame(const char* mapName, idRenderWorld* renderWorld, idSoundWorld* soundWorld, idFile* saveGameFile );
 	virtual bool			RestoreVisualsStep( int maxEntities );
@@ -578,6 +579,7 @@ private:
 		INITMAP_FINISH			// post-spawn tail (locations, events, precache)
 	};
 	initMapPhase_t			initMapPhase;
+	idStr					mapFileReadAhead;		// what ReadMap() left in mapFile
 	// Pending render entity/light regeneration after a savegame restore,
 	// captured from idRestoreGame and drained by RestoreVisualsStep().
 	idList<idEntity *>		restoreVisualsList;

@@ -645,6 +645,8 @@ int vkb_init(const struct retro_hw_render_interface_vulkan *iface, unsigned widt
 void vkb_shutdown(void)
 {
    unsigned i;
+   vkb_cache_quiet();
+   vkb_pipelines_quiet();
    if (vkb.device)
       vk.vkDeviceWaitIdle(vkb.device);
    for (i = 0; i < 8; i++)
