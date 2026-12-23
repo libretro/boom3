@@ -435,6 +435,8 @@ void idSoundWorldLocal::MixLoop( int currentSampleTime, int numFrames, float *fi
 	*/
 	const bool outsideWorld = ( listenerArea == -1 );
 
+	loopJoins = 0;
+
 
 	// debugging option to mute all but a single soundEmitter
 	// environmental reverb: pick the preset for the listener's portal area
@@ -1546,6 +1548,21 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	// do we have anything to add?
 	//
 	if ( volume < SND_EPSILON && chan->lastVolume < SND_EPSILON ) {
+		return;
+	}
+
+	/*
+	   A loop that has been going on unheard for a while: its decoder has to
+	   be wound to where the loop is by now, and the step through a door can
+	   bring a dozen of these into earshot in one block. A few a block join;
+	   the others are left as unheard as they were and come in with the next
+	   ones, a frame or two later in the middle of a loop that fades in.
+	   What was just started is never kept waiting.
+	*/
+	if ( chan->lastVolume < SND_EPSILON && ( parms->soundShaderFlags & SSF_LOOPING )
+			&& currentSampleTime - chan->triggerSampleTime > snd_SampleRate() / 4
+			&& shader->entries[0] && shader->entries[0]->objectInfo.wFormatTag == WAVE_FORMAT_TAG_OGG
+			&& ++loopJoins > MAX_LOOP_JOINS ) {
 		return;
 	}
 	chan->lastVolume = volume;

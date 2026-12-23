@@ -601,6 +601,9 @@ public:
 	void					AddChannelContribution( idSoundEmitterLocal *sound, idSoundChannel *chan,
 												int currentSampleTime, int numFrames, float *finalMixBuffer );
 	void					MixLoop( int currentSampleTime, int numFrames, float *finalMixBuffer );
+
+	static const int		MAX_LOOP_JOINS = 3;
+	int						loopJoins;			// loops come into earshot in this block (AddChannelContribution)
 	void					ResolveOrigin( const int stackDepth, const soundPortalTrace_t *prevStack, const int soundArea, const float dist, const idVec3& soundOrigin, idSoundEmitterLocal *def );
 	float					FindAmplitude( idSoundEmitterLocal *sound, const int localTime, const idVec3 *listenerPosition, const s_channelType channel, bool shakesOnly );
 
