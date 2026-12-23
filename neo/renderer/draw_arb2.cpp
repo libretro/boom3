@@ -582,11 +582,11 @@ static int RB_ARB2NV5_Slot( idImage *img ) {
 static void RB_ARB2NV5_BindPrograms( bool batched ) {
 	const bool ambient = backEnd.vLight->lightShader->IsAmbientLight();
 	if ( batched ) {
-		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_NV5_INTERACTION );
-		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, ambient ? FPROG_NV5_INTERACTION_AMBIENT : FPROG_NV5_INTERACTION );
+		R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_NV5_INTERACTION );
+		R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, ambient ? FPROG_NV5_INTERACTION_AMBIENT : FPROG_NV5_INTERACTION );
 	} else {
-		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_NV_INTERACTION );
-		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, ambient ? FPROG_NV_INTERACTION_AMBIENT : FPROG_NV_INTERACTION );
+		R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_NV_INTERACTION );
+		R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, ambient ? FPROG_NV_INTERACTION_AMBIENT : FPROG_NV_INTERACTION );
 	}
 	rb_nv5.batchedMode = batched;
 }
@@ -941,16 +941,16 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 
 	// bind the vertex program
 	if ( r_testARBProgram.GetBool() ) {
-		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_TEST );
-		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_TEST );
+		R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_TEST );
+		R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, FPROG_TEST );
 	} else if ( nv5 ) {
 		// RB_ARB2NV5_DrawList binds its programs
 	} else if ( nv ) {
-		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_NV_INTERACTION );
-		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, ambient ? FPROG_NV_INTERACTION_AMBIENT : FPROG_NV_INTERACTION );
+		R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_NV_INTERACTION );
+		R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, ambient ? FPROG_NV_INTERACTION_AMBIENT : FPROG_NV_INTERACTION );
 	} else {
-		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_INTERACTION );
-		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_INTERACTION );
+		R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_INTERACTION );
+		R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, FPROG_INTERACTION );
 	}
 
 	qglEnable(GL_VERTEX_PROGRAM_ARB);
@@ -1662,7 +1662,7 @@ static void RB_GS_Run( const srfTriangles_t *tri, const arb2SilEntry_t *sil, con
 		(GLuint)( address & 0xffffffffu ), (GLuint)( address >> 32 ), 0, 0 );
 	rb_gs.facingUsed += need;
 
-	qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_NV5_SHADOW );
+	R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_NV5_SHADOW );
 	qglEnable( GL_GEOMETRY_PROGRAM_NV );
 	qglEnable( GL_RASTERIZER_DISCARD );
 	glCaps.TransformFeedbackAttribsNV( 1, attribs, GL_INTERLEAVED_ATTRIBS );
@@ -1674,7 +1674,7 @@ static void RB_GS_Run( const srfTriangles_t *tri, const arb2SilEntry_t *sil, con
 	if ( reuse ) {
 		glCaps.MemoryBarrier( GL_SHADER_GLOBAL_ACCESS_BARRIER_BIT_NV );
 	}
-	qglBindProgramARB( GL_GEOMETRY_PROGRAM_NV, GPROG_NV5_SHADOW_CAPS );
+	R_BindARBProgram( GL_GEOMETRY_PROGRAM_NV, GPROG_NV5_SHADOW_CAPS );
 	if ( stored && v->capVerts ) {
 		glCaps.BindTransformFeedback( GL_TRANSFORM_FEEDBACK, rb_gs.tfo[1] );
 		glCaps.BindBufferRange( GL_TRANSFORM_FEEDBACK_BUFFER, 0, rb_gs.volumeStore[v->store],
@@ -1701,7 +1701,7 @@ static void RB_GS_Run( const srfTriangles_t *tri, const arb2SilEntry_t *sil, con
 
 	// the sil planes
 	if ( !stored || v->silVerts ) {
-		qglBindProgramARB( GL_GEOMETRY_PROGRAM_NV, GPROG_NV5_SHADOW_SIL );
+		R_BindARBProgram( GL_GEOMETRY_PROGRAM_NV, GPROG_NV5_SHADOW_SIL );
 		if ( stored ) {
 			glCaps.BindTransformFeedback( GL_TRANSFORM_FEEDBACK, rb_gs.tfo[0] );
 			glCaps.BindBufferRange( GL_TRANSFORM_FEEDBACK_BUFFER, 0, rb_gs.volumeStore[v->store],
@@ -1724,7 +1724,7 @@ static void RB_GS_Run( const srfTriangles_t *tri, const arb2SilEntry_t *sil, con
 	glCaps.BindTransformFeedback( GL_TRANSFORM_FEEDBACK, 0 );
 	qglDisable( GL_RASTERIZER_DISCARD );
 	qglDisable( GL_GEOMETRY_PROGRAM_NV );
-	qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
+	R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
 	vertexCache.InvalidateBindings();
 }
 
@@ -1963,13 +1963,13 @@ void RB_ARB2_DrawInteractions( void ) {
 			// pass draws nothing, and each interaction pass binds its own
 			if ( vLight->globalShadows ) {
 				qglEnable( GL_VERTEX_PROGRAM_ARB );
-				qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
+				R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
 				RB_StencilShadowPass( vLight->globalShadows );
 			}
 			RB_ARB2_CreateDrawInteractions( vLight->localInteractions );
 			if ( vLight->localShadows ) {
 				qglEnable( GL_VERTEX_PROGRAM_ARB );
-				qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
+				R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
 				RB_StencilShadowPass( vLight->localShadows );
 			}
 			RB_ARB2_CreateDrawInteractions( vLight->globalInteractions );
@@ -2015,6 +2015,11 @@ typedef struct {
 static	const int	MAX_GLPROGS = 200;
 
 // a single file can have both a vertex program and a fragment program
+// The names the context gave for the idents.  The idents themselves were
+// used as names, which in a context that is not this core's alone are
+// somebody else's programs: a second instance of it, for one.
+static GLuint		progNames[PROG_USER + MAX_GLPROGS];
+
 static progDef_t	progs[MAX_GLPROGS] = {
 	{ GL_VERTEX_PROGRAM_ARB, VPROG_TEST, "test.vfp" },
 	{ GL_FRAGMENT_PROGRAM_ARB, FPROG_TEST, "test.vfp" },
@@ -2650,6 +2655,17 @@ static char *R_FindEndToken( char *text ) {
 		e = strstr( e + 3, "END" );
 	}
 	return NULL;
+}
+
+/*
+=================
+R_BindARBProgram
+
+A program_t, or what R_FindARBProgram gave; 0 for none
+=================
+*/
+void R_BindARBProgram( GLenum target, int ident ) {
+	qglBindProgramARB( target, progNames[ident] );
 }
 
 /*
@@ -3324,7 +3340,7 @@ void R_LoadARBProgram( int progIndex ) {
 		start = outStr;
 	}
 
-	qglBindProgramARB( progs[progIndex].target, progs[progIndex].ident );
+	R_BindARBProgram( progs[progIndex].target, progs[progIndex].ident );
 	qglGetError();
 
 	qglProgramStringARB( progs[progIndex].target, GL_PROGRAM_FORMAT_ASCII_ARB,
@@ -3553,6 +3569,8 @@ void R_ARB2_Init( void ) {
 	}
 
 	common->Printf( "Available.\n" );
+
+	qglGenProgramsARB( PROG_USER + MAX_GLPROGS - 1, progNames + 1 );
 
 	glConfig.allowARB2Path = true;
 	R_ARB2_SelectTier();

@@ -8825,12 +8825,13 @@ static void hdr_bind_scene( void ) {
 	core_view_fbo = (GLuint)hw_render.get_current_framebuffer();
 	if ( !hdr_output_active ) {
 		/* 24-bit supersampling renders into its own target; everything
-		 * else in 24-bit renders where the caller already bound */
+		 * else in 24-bit renders into the frontend's, which is the one it
+		 * names now: it can be another one from a frame to the next, and
+		 * is where a session of several consoles gives each its own */
 		if ( hdr_ssaa == 2
-				&& ldr_ensure_target( scr_width * 2, scr_height * 2 ) ) {
-			glBindFramebuffer( RARCH_GL_FRAMEBUFFER, ldr_fbo );
+				&& ldr_ensure_target( scr_width * 2, scr_height * 2 ) )
 			core_view_fbo = ldr_fbo;
-		}
+		glBindFramebuffer( RARCH_GL_FRAMEBUFFER, core_view_fbo );
 		return;
 	}
 	{

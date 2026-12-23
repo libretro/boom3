@@ -1469,7 +1469,7 @@ void RB_PrepareStageTexturing( const shaderStage_t *pStage,  const drawSurf_t *s
 
 	if ( pStage->texture.texgen == TG_GLASSWARP ) {
 		if ( tr.backEndRenderer == BE_ARB2 /*|| tr.backEndRenderer == BE_NV30*/ ) {
-			qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_GLASSWARP );
+			R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, FPROG_GLASSWARP );
 			qglEnable( GL_FRAGMENT_PROGRAM_ARB );
 
 			GL_SelectTexture( 2 );
@@ -1527,18 +1527,18 @@ void RB_PrepareStageTexturing( const shaderStage_t *pStage,  const drawSurf_t *s
 
 				// Program env 5, 6, 7, 8 have been set in RB_SetProgramEnvironmentSpace
 
-				qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_BUMPY_ENVIRONMENT );
+				R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, FPROG_BUMPY_ENVIRONMENT );
 				qglEnable( GL_FRAGMENT_PROGRAM_ARB );
-				qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_BUMPY_ENVIRONMENT );
+				R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_BUMPY_ENVIRONMENT );
 				qglEnable( GL_VERTEX_PROGRAM_ARB );
 			} else {
 				// per-pixel reflection mapping without a normal map
 				qglNormalPointer( GL_FLOAT, sizeof( idDrawVert ), RB_DRAWVERT( ac, normal ) );
 				qglEnableClientState( GL_NORMAL_ARRAY );
 
-				qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_ENVIRONMENT );
+				R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, FPROG_ENVIRONMENT );
 				qglEnable( GL_FRAGMENT_PROGRAM_ARB );
-				qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_ENVIRONMENT );
+				R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_ENVIRONMENT );
 				qglEnable( GL_VERTEX_PROGRAM_ARB );
 			}
 		} else {
@@ -2172,7 +2172,7 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 
 			GL_State( pStage->drawStateBits );
 
-			qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, newStage->vertexProgram );
+			R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, newStage->vertexProgram );
 			qglEnable( GL_VERTEX_PROGRAM_ARB );
 
 			// megaTextures bind a lot of images and set a lot of parameters
@@ -2198,7 +2198,7 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 					newStage->fragmentProgramImages[i]->Bind();
 				}
 			}
-			qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
+			R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
 			qglEnable( GL_FRAGMENT_PROGRAM_ARB );
 
 			// the epilogue's brightness and gamma, blend-aware like the other stages
@@ -2301,7 +2301,7 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 			GL_State( pStage->drawStateBits | GLS_DEPTHFUNC_ALWAYS ); // Disable depth clipping. The fragment program will
 																	  // handle it to allow overdraw.
 
-			qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_SOFT_PARTICLE );
+			R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_SOFT_PARTICLE );
 			qglEnable( GL_VERTEX_PROGRAM_ARB );
 
 			// Bind image and _currentDepth
@@ -2315,7 +2315,7 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 				globalImages->currentDepthImage->Bind();
 			}
 
-			qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, RB_LowResRedraw() ? FPROG_SOFT_PARTICLE_KEEP : FPROG_SOFT_PARTICLE );
+			R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB, RB_LowResRedraw() ? FPROG_SOFT_PARTICLE_KEEP : FPROG_SOFT_PARTICLE );
 			qglEnable( GL_FRAGMENT_PROGRAM_ARB );
 
 			// DG: some particle materials (at least the muzzle flash in dentonmod) set the
@@ -2621,7 +2621,7 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 				qglBindTexture( GL_TEXTURE_2D, guiLut );
 				GL_SelectTexture( 0 );
 			}
-			qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB,
+			R_BindARBProgram( GL_FRAGMENT_PROGRAM_ARB,
 					guiFix ? FPROG_FF_GAMMA_GUI
 					: cube ? FPROG_FF_GAMMA_CUBE : FPROG_FF_GAMMA );
 			qglEnable( GL_FRAGMENT_PROGRAM_ARB );
@@ -3650,6 +3650,9 @@ void RB_GLSL_EndFrame( void ) {
 #ifndef BOOM3_ARB2_RENDERER
 // no ARB programs without the ARB2 renderer: a non-zero handle keeps the
 // material stages that name them valid
+void R_BindARBProgram( GLenum target, int ident ) {
+}
+
 int R_FindARBProgram( GLenum target, const char *program ) {
 	return 1;
 }
