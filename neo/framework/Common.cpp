@@ -2638,34 +2638,9 @@ bool idCommonLocal::InitGameStep( int step ) {
 	// Applied AFTER DoomConfig.cfg so it doesn't get overwritten
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "m_strafe 0\n" );
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "in_mouse 1\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"MOUSE1\"     \"_attack\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"MOUSE2\"     \"_zoom\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"MOUSE3\"     \"_impulse19\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"MOUSE4\"     \"_impulse15\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"MOUSE5\"     \"_impulse14\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"w\"          \"_forward\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"s\"          \"_back\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"a\"          \"_moveLeft\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"d\"          \"_moveRight\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"SPACE\"      \"_moveUp\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"c\"          \"_moveDown\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"SHIFT\"      \"_speed\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"e\"          \"_impulse19\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"r\"          \"_impulse13\"\n" );
-	/* Flashlight.  _impulse12 selects weapon slot 12, which is the PDA
-	   in base Doom 3 - the input descriptor says flashlight, so bind
-	   the impulse that looks the weapon up by name. */
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"f\"          \"_impulse41\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"q\"          \"_impulse14\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"`\"          \"toggleConsole\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"1\"          \"_impulse1\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"2\"          \"_impulse2\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"3\"          \"_impulse3\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"4\"          \"_impulse4\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"5\"          \"_impulse5\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"6\"          \"_impulse6\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"7\"          \"_impulse7\"\n" );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "bind \"ESCAPE\" 	 \"_escape\"\n" );
+	/* The keyboard's and the pad's own defaults are the libretro side's
+	 * (binds_follow): they go on once, and what the player binds in the
+	 * menu after that comes back from the config read above. */
 
 	// if any archived cvars are modified after this, we will trigger a writing of the config file
 	cvarSystem->ClearModifiedFlags( CVAR_ARCHIVE );

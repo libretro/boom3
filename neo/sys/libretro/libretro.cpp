@@ -4904,23 +4904,132 @@ static void gp_layout_set_bind(const gp_layout_t *layout)
     idKeyInput::SetBinding(K_AUX10, "");
 }
 
-#ifdef BOOM3_VR
-/* The headset's controls while VR runs, the chosen layout otherwise; the
- * keyboard and mouse mode keeps no joypad either way. */
-static void vr_controls_apply( void )
+/* Which defaults the bindings started from, in the config beside them. The
+ * defaults go on when these say another set, or none: the first start, a
+ * layout chosen in the frontend, the menu's reset to defaults (which
+ * resets every cvar), or a new version of a set. Otherwise the bindings
+ * are the player's. */
+static idCVar lr_keyBinds( "lr_keyBinds", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER, "version of the keyboard and mouse defaults the bindings started from" );
+static idCVar lr_padBinds( "lr_padBinds", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER, "controller layout, and its version, the bindings started from" );
+
+/* one up when a set changes and is to go out to existing configs */
+#define LR_KEYBINDS_VERSION 1
+#define LR_PADBINDS_VERSION 1
+
+static const struct { const char *key; const char *com; } key_defaults[] = {
+   { "MOUSE1", "_attack" },
+   { "MOUSE2", "_zoom" },
+   { "MOUSE3", "_impulse19" },
+   { "MOUSE4", "_impulse15" },
+   { "MOUSE5", "_impulse14" },
+   { "w", "_forward" },
+   { "s", "_back" },
+   { "a", "_moveLeft" },
+   { "d", "_moveRight" },
+   { "SPACE", "_moveUp" },
+   { "c", "_moveDown" },
+   { "SHIFT", "_speed" },
+   { "e", "_impulse19" },
+   { "r", "_impulse13" },
+   { "f", "_impulse41" },
+   { "q", "_impulse14" },
+   { "`", "toggleConsole" },
+   { "1", "_impulse1" },
+   { "2", "_impulse2" },
+   { "3", "_impulse3" },
+   { "4", "_impulse4" },
+   { "5", "_impulse5" },
+   { "6", "_impulse6" },
+   { "7", "_impulse7" },
+   { "ESCAPE", "_escape" },
+};
+
+static int pad_layout_id( const gp_layout_t *layout )
 {
-   const gp_layout_t *layout = pending_layout;
+   int id = 1;
+   if ( layout == &classic_alt )
+      id = 2;
+   else if ( layout == &modern )
+      id = 3;
+   else if ( layout == &kb_mouse )
+      id = 4;
+#ifdef BOOM3_VR
+   else if ( layout == &vr_quest )
+      id = 5;
+#endif
+   return LR_PADBINDS_VERSION * 100 + id;
+}
+
+/* The layout in force; the headset's while VR runs, except that the
+ * keyboard and mouse mode keeps no joypad either way. */
+static const gp_layout_t *pad_layout_now( void )
+{
+#ifdef BOOM3_VR
    if ( vr_active && pending_layout != &kb_mouse )
-      layout = &vr_quest;
-   environ_cb( RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)layout->desc );
+      return &vr_quest;
+#endif
+   return pending_layout;
+}
+
+/* Every frame, and wherever the layout may have changed. */
+static void binds_follow( void )
+{
+   const gp_layout_t *layout = pad_layout_now();
+   const int id              = pad_layout_id( layout );
+#ifdef BOOM3_VR
+   /* the player's own pad bindings, while the headset's are on */
+   static idStr flat_binds[K_LAST_JOY - K_FIRST_JOY + 1];
+   static int flat_id;
+#endif
+
+   if ( lr_keyBinds.GetInteger() != LR_KEYBINDS_VERSION )
+   {
+      size_t i;
+      for ( i = 0; i < sizeof( key_defaults ) / sizeof( key_defaults[0] ); i++ )
+         idKeyInput::SetBinding( idKeyInput::StringToKeyNum( key_defaults[i].key ),
+               key_defaults[i].com );
+      lr_keyBinds.SetInteger( LR_KEYBINDS_VERSION );
+   }
+
+   if ( lr_padBinds.GetInteger() == id )
+      return;
+#ifdef BOOM3_VR
+   if ( layout == &vr_quest )
+   {
+      int k;
+      for ( k = K_FIRST_JOY; k <= K_LAST_JOY; k++ )
+         flat_binds[k - K_FIRST_JOY] = idKeyInput::GetBinding( k );
+      flat_id = lr_padBinds.GetInteger();
+   }
+#endif
    gp_layout_set_bind( layout );
-   if ( layout == &vr_quest ) {
+#ifdef BOOM3_VR
+   if ( layout == &vr_quest )
+   {
       /* the right stick's weapon flicks */
       idKeyInput::SetBinding( K_AUX11, "_impulse15" );
       idKeyInput::SetBinding( K_AUX12, "_impulse14" );
       /* a bare weapon hand's index finger: vr_finger_fire */
       idKeyInput::SetBinding( K_AUX13, "_attack" );
    }
+   else if ( flat_id == id )
+   {
+      int k;
+      for ( k = K_FIRST_JOY; k <= K_LAST_JOY; k++ )
+         idKeyInput::SetBinding( k, flat_binds[k - K_FIRST_JOY] );
+      flat_id = 0;
+   }
+#endif
+   lr_padBinds.SetInteger( id );
+}
+
+#ifdef BOOM3_VR
+/* The controls the frontend lists, and the bindings behind them, as VR
+ * starts and stops */
+static void vr_controls_apply( void )
+{
+   environ_cb( RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)pad_layout_now()->desc );
+   binds_follow();
 }
 #endif
 
@@ -4961,7 +5070,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 #ifdef BOOM3_VR
             vr_controls_apply();
 #else
-            gp_layout_set_bind(pending_layout);
+            binds_follow();
 #endif
    }
 }
@@ -5079,13 +5188,14 @@ void retro_run(void)
 #ifdef BOOM3_VR
 		vr_controls_apply();
 #else
-		gp_layout_set_bind(pending_layout);
+		binds_follow();
 #endif
 	}
 	
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 		update_variables(false);
+	binds_follow();
 
 	if (!LR_NATIVE())
 		hdr_bind_scene();
