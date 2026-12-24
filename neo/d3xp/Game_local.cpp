@@ -3762,6 +3762,12 @@ idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
 	static const char * const names[][ 2 ] = {
 		{ "rvCameraPortalSky",		"idPortalSky" },
 		{ "rvPusher",				"idMover" },
+		{ "rvVehicleRigid",			"idQuake4Vehicle" },
+		{ "rvVehicleStatic",		"idQuake4Vehicle" },
+		{ "rvVehicleWalker",		"idQuake4Vehicle" },
+		{ "rvVehicleDropPod",		"idQuake4Vehicle" },
+		{ "rvVehicleSpline",		"idQuake4Vehicle" },
+		{ "rvVehicleDriver",		"idQuake4Driver" },
 		{ "rvEffect",				"idQuake4FxEntity" },
 		{ "rvAITetherRadius",		"idQuake4Tether" },
 		{ "rvAITetherBehind",		"idQuake4Tether" },

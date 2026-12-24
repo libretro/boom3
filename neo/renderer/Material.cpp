@@ -249,6 +249,7 @@ static const infoParm_t	infoParms[] = {
 	{"water",		1,	0,	CONTENTS_WATER },		// used for water
 	{"playerclip",	0,	0,	CONTENTS_PLAYERCLIP },	// solid to players
 	{"monsterclip",	0,	0,	CONTENTS_MONSTERCLIP },	// solid to monsters
+	{"vehicleclip",	0,	0,	CONTENTS_VEHICLECLIP },	// solid to Quake 4's vehicles
 	{"moveableclip",0,	0,	CONTENTS_MOVEABLECLIP },// solid to moveable entities
 	{"ikclip",		0,	0,	CONTENTS_IKCLIP },		// solid to IK
 	{"blood",		0,	0,	CONTENTS_BLOOD },		// used to detect blood decals
@@ -1926,7 +1927,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		}
 		else if ( !token.Icmp( "needCurrentRender" ) || !token.Icmp( "notfix" ) || !token.Icmp( "sky" )
 				|| !token.Icmp( "sightClip" ) || !token.Icmp( "projectileClip" ) || !token.Icmp( "shotClip" )
-				|| !token.Icmp( "largeShotClip" ) || !token.Icmp( "noTacticalFeatures" ) || !token.Icmp( "vehicleClip" )
+				|| !token.Icmp( "largeShotClip" ) || !token.Icmp( "noTacticalFeatures" )
 				|| !token.Icmp( "flyClip" ) || !token.Icmp( "itemClip" ) || !token.Icmp( "bounce" ) ) {
 			continue;
 		}

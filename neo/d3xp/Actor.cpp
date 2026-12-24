@@ -375,6 +375,8 @@ const idEventDef EV_GetWaitState( "getWaitState", NULL, 's' );
 
 CLASS_DECLARATION( idAFEntity_Gibbable, idActor )
 	EVENT( AI_EnableEyeFocus,			idActor::Event_EnableEyeFocus )
+	EVENT( EV_Quake4EnterVehicle,		idActor::Event_Quake4EnterVehicle )
+	EVENT( EV_Quake4ExitVehicle,		idActor::Event_Quake4ExitVehicle )
 	EVENT( AI_DisableEyeFocus,			idActor::Event_DisableEyeFocus )
 	EVENT( EV_Footstep,					idActor::Event_Footstep )
 	EVENT( EV_FootstepLeft,				idActor::Event_Footstep )
@@ -805,6 +807,9 @@ void idActor::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( team );
 	savefile->WriteInt( rank );
 	savefile->WriteMat3( viewAxis );
+	if ( com_quake4 ) {
+		quake4Riding.Save( savefile );
+	}
 
 	savefile->WriteInt( enemyList.Num() );
 	for ( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
@@ -919,6 +924,9 @@ void idActor::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( team );
 	savefile->ReadInt( rank );
 	savefile->ReadMat3( viewAxis );
+	if ( com_quake4 ) {
+		quake4Riding.Restore( savefile );
+	}
 
 	savefile->ReadInt( num );
 	for ( i = 0; i < num; i++ ) {
@@ -3508,4 +3516,22 @@ void idActor::Event_GetWaitState() {
 		idThread::ReturnString(WaitState());
 	else
 		idThread::ReturnString("");
+}
+
+/*
+=====================
+idActor::Event_Quake4EnterVehicle
+=====================
+*/
+void idActor::Event_Quake4EnterVehicle( idEntity *vehicle ) {
+	Event_Quake4ExitVehicle( 1.0f );
+	if ( vehicle && vehicle->IsType( idQuake4Vehicle::Type ) ) {
+		static_cast<idQuake4Vehicle *>( vehicle )->Enter( this, NULL, true );
+	}
+}
+
+void idActor::Event_Quake4ExitVehicle( float force ) {
+	if ( quake4Riding.GetEntity() ) {
+		quake4Riding.GetEntity()->Leave( this, NULL, force != 0.0f );
+	}
 }

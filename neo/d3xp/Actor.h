@@ -117,6 +117,7 @@ public:
 	int						team;
 	int						rank;				// monsters don't fight back if the attacker's rank is higher
 	idMat3					viewAxis;			// view axis of the actor
+	idEntityPtr<class idQuake4Vehicle>	quake4Riding;	// what it is in, driving or not
 
 	idLinkList<idActor>		enemyNode;			// node linked into an entity's enemy list for quick lookups of who is attacking him
 	idLinkList<idActor>		enemyList;			// list of characters that have targeted the player as their enemy
@@ -291,6 +292,8 @@ private:
 	void			SetupHead( void );
 	void			PlayFootStepSound( void );
 
+	void					Event_Quake4EnterVehicle( idEntity *vehicle );
+	void					Event_Quake4ExitVehicle( float force );
 	void			Event_EnableEyeFocus( void );
 	void			Event_DisableEyeFocus( void );
 	void			Event_Footstep( void );

@@ -3670,3 +3670,1704 @@ void idAFEntity_Harvest::Gib( const idVec3 &dir, const char *damageDefName ) {
 	}
 	idAFEntity_WithAttachedHead::Gib(dir, damageDefName);
 }
+
+/*
+===============================================================================
+
+	Quake 4's vehicles
+
+===============================================================================
+*/
+
+// the same events as others respond to
+const idEventDef EV_Vehicle_Lock( "lock", "d" );
+const idEventDef EV_Vehicle_IsLocked( "isLocked", NULL, 'f' );
+const idEventDef EV_Vehicle_EnableWeapon( "enableWeapon" );
+const idEventDef EV_Vehicle_DisableWeapon( "disableWeapon" );
+const idEventDef EV_Vehicle_EnableMovement( "enableMovement" );
+const idEventDef EV_Vehicle_DisableMovement( "disableMovement" );
+const idEventDef EV_Vehicle_ScriptedAnim( "scriptedAnim", "sfff" );
+const idEventDef EV_Vehicle_ScriptedDone( "scriptedDone", NULL, 'd' );
+const idEventDef EV_Vehicle_SetHealth( "setHealth", "f" );
+const idEventDef EV_Vehicle_SetEnemy( "setEnemy", "E" );
+const idEventDef EV_Vehicle_LookAt( "lookAt_q4", "E" );
+
+const idEventDef EV_Quake4EnterVehicle( "enterVehicle", "E" );
+const idEventDef EV_Quake4ExitVehicle( "exitVehicle", "f" );
+const idEventDef EV_Quake4FireWeapon( "fireWeapon", "ff" );
+const idEventDef EV_Quake4DriverStart( "<quake4DriverStart>", NULL );
+
+const int	QUAKE4_VEHICLE_MASK		= CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_VEHICLECLIP | CONTENTS_BODY;
+const float	QUAKE4_VEHICLE_SIGHT	= 8192.0f;
+
+CLASS_DECLARATION( idAnimatedEntity, idQuake4Vehicle )
+	EVENT( EV_Vehicle_Lock,				idQuake4Vehicle::Event_Lock )
+	EVENT( EV_Vehicle_IsLocked,			idQuake4Vehicle::Event_IsLocked )
+	EVENT( EV_Vehicle_EnableWeapon,		idQuake4Vehicle::Event_EnableWeapon )
+	EVENT( EV_Vehicle_DisableWeapon,		idQuake4Vehicle::Event_DisableWeapon )
+	EVENT( EV_Vehicle_EnableMovement,		idQuake4Vehicle::Event_EnableMovement )
+	EVENT( EV_Vehicle_DisableMovement,	idQuake4Vehicle::Event_DisableMovement )
+	EVENT( EV_Vehicle_ScriptedAnim,				idQuake4Vehicle::Event_ScriptedAnim )
+	EVENT( EV_Vehicle_ScriptedDone,				idQuake4Vehicle::Event_ScriptedDone )
+	EVENT( EV_Vehicle_SetHealth,			idQuake4Vehicle::Event_SetHealth )
+END_CLASS
+
+idQuake4Vehicle::idQuake4Vehicle() {
+	kind = VEHICLE_STATIC;
+	combatModel = NULL;
+	hud = NULL;
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		quake4VehicleSeat_t &seat = seats[ i ];
+		seat.def = seat.yawDef = seat.pitchDef = seat.scripts = seat.lampDef = NULL;
+		seat.eyeJoint = seat.driverJoint = seat.yawJoint = seat.pitchJoint = seat.lampJoint = INVALID_JOINT;
+		seat.entered.Zero();
+		seat.aim.Zero();
+		seat.yaw = seat.pitch = 0.0f;
+		seat.numGuns = seat.gun = 0;
+		seat.pressed = 0;
+	}
+	locked = noWeapons = noMovement = powered = false;
+	leaveTime = 0;
+	steppedFrame = -1;
+	crushTime = crashTime = 0;
+	hitFrame = -1;
+	hitDef = NULL;
+	memset( &hull, 0, sizeof( hull ) );
+	memset( &hullState, 0, sizeof( hullState ) );
+	memset( &walkState, 0, sizeof( walkState ) );
+	memset( &hover, 0, sizeof( hover ) );
+	numPads = 0;
+	padHeight = 0.0f;
+	turnRate = 0.0f;
+	hullYaw = 0.0f;
+	hoverBounce = 0.0f;
+	turning = 0.0f;
+	scriptedAnim = 0;
+	scriptedIdle = false;
+	railPlace = railSpeed = 0.0f;
+}
+
+idQuake4Vehicle::~idQuake4Vehicle() {
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		if ( seats[ i ].rider.GetEntity() ) {
+			Leave( seats[ i ].rider.GetEntity(), NULL, true );
+		}
+	}
+	if ( gameLocal.quake4Effects ) {
+		SetPowered( false );
+	}
+	delete combatModel;
+	combatModel = NULL;
+}
+
+/*
+================
+What the definitions say. A savegame does not have it: it is read again.
+================
+*/
+void idQuake4Vehicle::LoadGun( quake4VehicleGun_t &gun, const idDict *def ) {
+	const idDict *shot = gameLocal.FindEntityDefDict( def->GetString( "def_projectile", def->GetString( "def_hitscan" ) ), false );
+
+	gun.def = def;
+	gun.works.gun_delay = SEC2MS( def->GetFloat( "firedelay", "0.1" ) );
+	gun.works.gun_loads = def->GetInt( "ammopercharge" );
+	gun.works.gun_charge_time = SEC2MS( def->GetFloat( "chargetime" ) );
+	gun.works.gun_barrels = 0;
+	for ( int i = 0; i < QUAKE4_VEHICLE_BARRELS; i++ ) {
+		const jointHandle_t joint = animator.GetJointHandle( def->GetString( i ? va( "joint%d", i + 1 ) : "joint" ) );
+		if ( joint != INVALID_JOINT ) {
+			gun.barrels[ gun.works.gun_barrels++ ] = joint;
+		}
+	}
+	gun.projectile.Clear();
+	if ( shot ) {
+		gun.projectile = *shot;
+		if ( !shot->GetString( "spawnclass" )[ 0 ] || !idStr::Icmp( shot->GetString( "spawnclass" ), "rvHitScan" ) ) {
+			idProjectile::MakeHitscan( gun.projectile );
+		}
+	}
+}
+
+void idQuake4Vehicle::LoadSeat( quake4VehicleSeat_t &seat, const idDict *def ) {
+	seat.def = def;
+	seat.eyeJoint = animator.GetJointHandle( def->GetString( "eyeJoint", spawnArgs.GetString( "joint_eyeOffset" ) ) );
+	seat.driverJoint = animator.GetJointHandle( def->GetString( "driverJoint" ) );
+	seat.numGuns = 0;
+
+	for ( const idKeyValue *kv = def->MatchPrefix( "def_part" ); kv; kv = def->MatchPrefix( "def_part", kv ) ) {
+		const idDict *part = gameLocal.FindEntityDefDict( kv->GetValue(), false );
+		if ( !part ) {
+			continue;
+		}
+		const char *what = part->GetString( "spawnclass" );
+		const jointHandle_t joint = animator.GetJointHandle( part->GetString( "joint" ) );
+
+		if ( !idStr::Icmp( what, "rvVehicleTurret" ) ) {
+			// which way it turns: its limits say so, or else the key of the way
+			const bool pitches = part->FindKey( "minpitch" ) || ( part->FindKey( "pitch" ) && !part->FindKey( "yaw" ) );
+			if ( joint == INVALID_JOINT || !idStr::Icmp( part->GetString( "joint" ), "origin" ) ) {
+				continue;		// the hull's own way
+			}
+			if ( pitches ) {
+				seat.pitchDef = part;
+				seat.pitchJoint = joint;
+			} else {
+				seat.yawDef = part;
+				seat.yawJoint = joint;
+			}
+		} else if ( !idStr::Icmp( what, "rvVehicleWeapon" ) ) {
+			if ( seat.numGuns < QUAKE4_VEHICLE_GUNS ) {
+				LoadGun( seat.guns[ seat.numGuns++ ], part );
+			}
+		} else if ( !idStr::Icmp( what, "rvVehicleLight" ) ) {
+			seat.lampDef = part;
+			seat.lampJoint = joint;
+		} else if ( !idStr::Icmp( what, "rvVehicleHoverpad" ) ) {
+			if ( numPads < QUAKE4_VEHICLE_PADS ) {
+				pads[ numPads++ ] = part->GetVector( "offset" );
+				padHeight = part->GetFloat( "height", "16" );
+			}
+		} else if ( !idStr::Icmp( what, "rvVehicleUserAnimated" ) ) {
+			seat.scripts = part;
+		}
+	}
+}
+
+void idQuake4Vehicle::LoadDefs( void ) {
+	const idKeyValue *kv = NULL;
+	const idDict *defs[ QUAKE4_VEHICLE_SEATS ] = { NULL, NULL };
+	int num = 0;
+
+	numPads = 0;
+	// the driver's first, whatever the order
+	defs[ 0 ] = gameLocal.FindEntityDefDict( spawnArgs.GetString( "def_position_driver" ), false );
+	num = defs[ 0 ] ? 1 : 0;
+	while ( ( kv = spawnArgs.MatchPrefix( "def_position", kv ) ) != NULL ) {
+		if ( num < QUAKE4_VEHICLE_SEATS && kv->GetKey().Icmp( "def_position_driver" ) ) {
+			defs[ num ] = gameLocal.FindEntityDefDict( kv->GetValue(), false );
+			num += defs[ num ] ? 1 : 0;
+		}
+	}
+	for ( int i = 0; i < num; i++ ) {
+		LoadSeat( seats[ i ], defs[ i ] );
+	}
+
+	hull.hull_max = spawnArgs.GetFloat( "health" );
+	hull.hull_rate = spawnArgs.GetFloat( "healthRegenRate" );
+	hull.hull_wait = SEC2MS( spawnArgs.GetFloat( "healthRegenDelay" ) );
+	hull.shield_max = spawnArgs.GetFloat( "shieldHealth" );
+	const float regen = spawnArgs.GetFloat( "shieldRegenTime" );
+	hull.shield_rate = regen > 0.0f ? hull.shield_max / regen : 0.0f;
+	hull.shield_wait = SEC2MS( spawnArgs.GetFloat( "shieldRegenDelay" ) );
+
+	hover.hover_speed = 620.0f;
+	hover.hover_accel = 520.0f;
+	hover.hover_turn = 110.0f;
+	turnRate = spawnArgs.GetFloat( "turnRate", "120" );
+	hoverBounce = spawnArgs.GetFloat( "bouncyness", "0.2" );
+}
+
+void idQuake4Vehicle::Spawn( void ) {
+	const char *hudName = spawnArgs.GetString( "gui_hud" );
+
+	LoadDefs();
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		quake4VehicleSeat_t &seat = seats[ i ];
+		for ( int j = 0; j < seat.numGuns; j++ ) {
+			quake4_vehicle_gun_init( &seat.guns[ j ].works, &seat.guns[ j ].state );
+		}
+		if ( seat.lampDef ) {
+			idDict lamp;
+			lamp.Set( "mtr_flashlight", seat.lampDef->GetString( "mtr_light" ) );
+			lamp.Set( "flashlightColor", seat.lampDef->GetString( "color", "1 1 1" ) );
+			lamp.Set( "flashlightRadius", seat.lampDef->GetString( "radius" ) );
+			lamp.Set( "flashlightPointLight", seat.lampDef->GetString( "pointLight", "1" ) );
+			lamp.Set( "flashlightTarget", seat.lampDef->GetString( "target" ) );
+			lamp.Set( "flashlightUp", seat.lampDef->GetString( "up" ) );
+			lamp.Set( "flashlightRight", seat.lampDef->GetString( "right" ) );
+			seat.lamp.Setup( lamp );
+			ShowMeshes( seat.lampDef->GetString( "flaresurface" ), false );
+		}
+	}
+	quake4_vehicle_hull_init( &hull, &hullState );
+	health = idMath::FtoiFast( Min( hull.hull_max, 1000000.0f ) );
+	fl.takedamage = hull.hull_max > 0.0f && !spawnArgs.GetBool( "noDamage" );
+	locked = spawnArgs.GetBool( "locked" );
+	hullYaw = GetPhysics()->GetAxis().ToAngles().yaw;
+
+	// a hud the player has as well shows the player's own things
+	if ( hudName[ 0 ] && idStr::Icmpn( hudName, "guis/hud", 8 ) ) {
+		hud = uiManager->FindGui( hudName, true, false, true );
+	}
+
+	if ( !idStr::Icmp( spawnArgs.GetString( "spawnclass" ), "rvVehicleWalker" ) ) {
+		kind = VEHICLE_WALKER;
+	} else if ( numPads ) {
+		kind = VEHICLE_HOVER;
+	}
+
+	const int contents = spawnArgs.GetBool( "solid", "1" ) ? CONTENTS_BODY : 0;
+	const idVec3 origin = GetPhysics()->GetOrigin();
+	const idMat3 axis = GetPhysics()->GetAxis();
+	idTraceModel trm;
+	idBounds bounds;
+
+	if ( kind != VEHICLE_STATIC ) {
+		const idVec3 size = spawnArgs.GetVector( "size", "80 80 80" );
+		bounds[ 0 ].Set( size.x * -0.5f, size.y * -0.5f, 0.0f );
+		bounds[ 1 ].Set( size.x * 0.5f, size.y * 0.5f, size.z );
+		if ( spawnArgs.FindKey( "mins" ) && spawnArgs.FindKey( "maxs" ) ) {
+			bounds[ 0 ] = spawnArgs.GetVector( "mins" );
+			bounds[ 1 ] = spawnArgs.GetVector( "maxs" );
+		}
+	}
+	if ( kind == VEHICLE_WALKER ) {
+		walkPhysics.SetSelf( this );
+		walkPhysics.SetClipModel( new idClipModel( idTraceModel( bounds ) ), 0.02f );
+		walkPhysics.SetMass( spawnArgs.GetFloat( "mass", "1800" ) );
+		walkPhysics.SetMaxStepHeight( spawnArgs.GetFloat( "stepheight", "32" ) );
+		walkPhysics.SetContents( contents );
+		walkPhysics.SetClipMask( QUAKE4_VEHICLE_MASK );
+		walkPhysics.SetGravity( gameLocal.GetGravity() );
+		walkPhysics.SetOrigin( origin );
+		walkPhysics.SetAxis( mat3_identity );
+		SetPhysics( &walkPhysics );
+		walkState.walk_state = QUAKE4_WALK_OFFLINE;
+	} else if ( kind == VEHICLE_HOVER ) {
+		if ( !collisionModelManager->TrmFromModel( spawnArgs.GetString( "clipmodel" ), trm ) ) {
+			trm.SetupBox( bounds );
+		}
+		hoverPhysics.SetSelf( this );
+		hoverPhysics.SetClipModel( new idClipModel( trm ), 0.0005f );
+		hoverPhysics.SetMass( spawnArgs.GetFloat( "mass", "2500" ) );
+		hoverPhysics.SetFriction( 0.05f, 0.6f, 0.1f );
+		hoverPhysics.SetBouncyness( spawnArgs.GetFloat( "bouncyness", "0.2" ) );
+		hoverPhysics.SetContents( contents );
+		hoverPhysics.SetClipMask( QUAKE4_VEHICLE_MASK );
+		hoverPhysics.SetGravity( gameLocal.GetGravity() );
+		hoverPhysics.SetOrigin( origin );
+		hoverPhysics.SetAxis( axis );
+		SetPhysics( &hoverPhysics );
+	} else {
+		GetPhysics()->SetContents( contents ? CONTENTS_SOLID : 0 );
+	}
+
+	const char *animName = spawnArgs.GetString( "anim", kind == VEHICLE_WALKER ? "idle_offline" : "idle" );
+	if ( animator.GetAnim( animName ) ) {
+		if ( spawnArgs.FindKey( "frame" ) ) {
+			animator.SetFrame( ANIMCHANNEL_ALL, animator.GetAnim( animName ), spawnArgs.GetInt( "frame" ), gameLocal.time, 0 );
+		} else {
+			animator.CycleAnim( ANIMCHANNEL_ALL, animator.GetAnim( animName ), gameLocal.time, 0 );
+		}
+	}
+	BecomeActive( TH_THINK | TH_PHYSICS | TH_ANIMATE );
+}
+
+/*
+================
+idQuake4Vehicle::Save
+================
+*/
+void idQuake4Vehicle::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( kind );
+	if ( kind == VEHICLE_HOVER ) {
+		savefile->WriteStaticObject( hoverPhysics );
+	} else if ( kind == VEHICLE_WALKER ) {
+		savefile->WriteStaticObject( walkPhysics );
+	}
+	savefile->WriteUserInterface( hud, true );
+	driver.Save( savefile );
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		const quake4VehicleSeat_t &seat = seats[ i ];
+
+		seat.rider.Save( savefile );
+		savefile->WriteVec3( seat.entered );
+		savefile->WriteFloat( seat.yaw );
+		savefile->WriteFloat( seat.pitch );
+		savefile->WriteAngles( seat.aim );
+		savefile->WriteInt( seat.gun );
+		savefile->WriteInt( seat.pressed );
+		for ( int j = 0; j < QUAKE4_VEHICLE_GUNS; j++ ) {
+			const quake4_vehicle_gun_state_t none = { 0, 0, 0, 0 };
+			savefile->Write( j < seat.numGuns ? &seat.guns[ j ].state : &none, sizeof( none ) );
+		}
+		savefile->WriteBool( seat.lampDef != NULL );
+		if ( seat.lampDef ) {
+			seat.lamp.Save( savefile );
+		}
+	}
+	savefile->WriteBool( locked );
+	savefile->WriteBool( noWeapons );
+	savefile->WriteBool( noMovement );
+	savefile->WriteBool( powered );
+	savefile->WriteInt( leaveTime );
+	savefile->WriteInt( crushTime );
+	savefile->WriteInt( crashTime );
+	savefile->Write( &hullState, sizeof( hullState ) );
+	savefile->Write( &walkState, sizeof( walkState ) );
+	savefile->WriteFloat( hullYaw );
+	savefile->WriteFloat( turning );
+	savefile->WriteInt( scriptedAnim );
+	savefile->WriteBool( scriptedIdle );
+	savefile->WriteFloat( railPlace );
+	savefile->WriteFloat( railSpeed );
+}
+
+/*
+================
+idQuake4Vehicle::Restore
+================
+*/
+void idQuake4Vehicle::Restore( idRestoreGame *savefile ) {
+	int num;
+
+	LoadDefs();
+	savefile->ReadInt( num );
+	kind = (vehicleKind_t)num;
+	if ( kind == VEHICLE_HOVER ) {
+		savefile->ReadStaticObject( hoverPhysics );
+		RestorePhysics( &hoverPhysics );
+	} else if ( kind == VEHICLE_WALKER ) {
+		savefile->ReadStaticObject( walkPhysics );
+		RestorePhysics( &walkPhysics );
+	}
+	savefile->ReadUserInterface( hud );
+	driver.Restore( savefile );
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		quake4VehicleSeat_t &seat = seats[ i ];
+		bool lamp;
+
+		seat.rider.Restore( savefile );
+		savefile->ReadVec3( seat.entered );
+		savefile->ReadFloat( seat.yaw );
+		savefile->ReadFloat( seat.pitch );
+		savefile->ReadAngles( seat.aim );
+		savefile->ReadInt( seat.gun );
+		savefile->ReadInt( seat.pressed );
+		for ( int j = 0; j < QUAKE4_VEHICLE_GUNS; j++ ) {
+			savefile->Read( &seat.guns[ j ].state, sizeof( seat.guns[ j ].state ) );
+		}
+		savefile->ReadBool( lamp );
+		if ( lamp ) {
+			seat.lamp.Restore( savefile );
+		}
+	}
+	savefile->ReadBool( locked );
+	savefile->ReadBool( noWeapons );
+	savefile->ReadBool( noMovement );
+	savefile->ReadBool( powered );
+	savefile->ReadInt( leaveTime );
+	savefile->ReadInt( crushTime );
+	savefile->ReadInt( crashTime );
+	savefile->Read( &hullState, sizeof( hullState ) );
+	savefile->Read( &walkState, sizeof( walkState ) );
+	savefile->ReadFloat( hullYaw );
+	savefile->ReadFloat( turning );
+	savefile->ReadInt( scriptedAnim );
+	savefile->ReadBool( scriptedIdle );
+	savefile->ReadFloat( railPlace );
+	savefile->ReadFloat( railSpeed );
+	LinkCombat();
+}
+
+/*
+================
+Where things are
+================
+*/
+idMat3 idQuake4Vehicle::HullAxis( void ) const {
+	return kind == VEHICLE_WALKER ? idAngles( 0.0f, hullYaw, 0.0f ).ToMat3() : GetPhysics()->GetAxis();
+}
+
+bool idQuake4Vehicle::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
+	if ( kind != VEHICLE_WALKER ) {
+		return false;
+	}
+	origin.Zero();
+	axis = HullAxis();
+	return true;
+}
+
+// what a rider's angles are from: the hull, on what stays where it is or is
+// moved by something else, and the world on what the rider drives
+idMat3 idQuake4Vehicle::Frame( const quake4VehicleSeat_t &seat ) const {
+	if ( kind != VEHICLE_STATIC ) {
+		return mat3_identity;
+	}
+	return seat.def->GetAngles( "angles_offset" ).ToMat3() * GetPhysics()->GetAxis();
+}
+
+quake4VehicleSeat_t *idQuake4Vehicle::SeatOf( const idActor *who ) {
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		if ( who && seats[ i ].rider.GetEntity() == who ) {
+			return &seats[ i ];
+		}
+	}
+	return NULL;
+}
+
+const quake4VehicleSeat_t *idQuake4Vehicle::SeatOf( const idActor *who ) const {
+	return const_cast<idQuake4Vehicle *>( this )->SeatOf( who );
+}
+
+void idQuake4Vehicle::RiderView( const idActor *who, idVec3 &origin, idMat3 &axis ) {
+	const quake4VehicleSeat_t *seat = SeatOf( who );
+	idMat3 joint;
+
+	if ( !seat ) {
+		return;
+	}
+	axis = seat->aim.ToMat3() * Frame( *seat );
+	UpdateModelTransform();
+	if ( seat->eyeJoint == INVALID_JOINT || !GetJointWorldTransform( seat->eyeJoint, gameLocal.time, origin, joint ) ) {
+		origin = GetPhysics()->GetAbsBounds().GetCenter();
+	}
+	origin += seat->def->GetVector( "eyeOffset" ) * axis;
+}
+
+void idQuake4Vehicle::LimitAim( const idActor *who, idAngles &aim ) const {
+	const quake4VehicleSeat_t *seat = SeatOf( who );
+
+	if ( !seat ) {
+		return;
+	}
+	aim.pitch = idMath::AngleNormalize180( aim.pitch );
+	if ( seat->pitchDef ) {
+		aim.pitch = quake4_vehicle_limit( aim.pitch, seat->pitchDef->GetFloat( "minpitch" ), seat->pitchDef->GetFloat( "maxpitch" ) );
+	}
+	aim.pitch = idMath::ClampFloat( -85.0f, 85.0f, aim.pitch );
+	if ( kind != VEHICLE_STATIC ) {
+		return;
+	}
+	if ( seat->yawDef ) {
+		aim.yaw = quake4_vehicle_limit( aim.yaw, seat->yawDef->GetFloat( "minyaw" ), seat->yawDef->GetFloat( "maxyaw" ) );
+		// one that is heavy to turn takes the eyes with it
+		const float rate = seat->yawDef->GetFloat( "turnrate", "360" ) * MS2SEC( gameLocal.msec );
+		aim.yaw = idMath::AngleNormalize180( seat->aim.yaw + quake4_vehicle_turn( seat->aim.yaw, aim.yaw, rate ) );
+	}
+	if ( seat->pitchDef ) {
+		const float rate = seat->pitchDef->GetFloat( "turnrate", "360" ) * MS2SEC( gameLocal.msec );
+		aim.pitch = seat->aim.pitch + quake4_vehicle_turn( seat->aim.pitch, aim.pitch, rate );
+	}
+}
+
+/*
+================
+Getting in and out
+================
+*/
+void idQuake4Vehicle::Call( const char *function ) {
+	const function_t *func = function[ 0 ] ? gameLocal.program.FindFunction( function ) : NULL;
+
+	if ( !func ) {
+		return;
+	}
+	idThread *thread = new idThread();
+	if ( func->type->NumParameters() > 0 ) {
+		thread->CallFunction( this, func, true );
+	} else {
+		thread->CallFunction( func, false );
+	}
+	thread->DelayedStart( 0 );
+}
+
+bool idQuake4Vehicle::CanBeEntered( void ) const {
+	if ( locked || fl.hidden || health == 0 || spawnArgs.GetFloat( "focusLength_enter", "80" ) <= 0.0f ) {
+		return false;
+	}
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		if ( seats[ i ].def && !seats[ i ].rider.GetEntity() && ( i || !driver.GetEntity() ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+float idQuake4Vehicle::EnterDistance( void ) const {
+	return idMath::ClampFloat( 110.0f, 160.0f, spawnArgs.GetFloat( "focusLength_enter", "110" ) );
+}
+
+bool idQuake4Vehicle::Enter( idActor *who, idQuake4Driver *newDriver, bool force ) {
+	int num = -1;
+
+	if ( newDriver ) {
+		if ( driver.GetEntity() ) {
+			return false;
+		}
+		driver = newDriver;
+		seats[ 0 ].aim = kind == VEHICLE_STATIC ? ang_zero : idAngles( 0.0f, HullAxis().ToAngles().yaw, 0.0f );
+		SetPowered( true );
+		return true;
+	}
+	if ( locked && !force ) {
+		return false;
+	}
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS && num < 0; i++ ) {
+		if ( seats[ i ].def && !seats[ i ].rider.GetEntity() && ( i || !driver.GetEntity() ) ) {
+			num = i;
+		}
+	}
+	if ( num < 0 || !who ) {
+		return false;
+	}
+
+	quake4VehicleSeat_t &seat = seats[ num ];
+	const idMat3 inHull = HullAxis().Transpose();
+
+	seat.rider = who;
+	who->quake4Riding = this;
+	seat.entered = ( who->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin() ) * inHull;
+	seat.aim = kind == VEHICLE_STATIC ? idAngles( seat.pitch, seat.yaw, 0.0f ) : idAngles( 0.0f, HullAxis().ToAngles().yaw + seat.yaw, 0.0f );
+	leaveTime = 0;
+	if ( num == 0 ) {
+		SetPowered( true );
+	}
+	if ( who->IsType( idPlayer::Type ) ) {
+		idPlayer *player = static_cast<idPlayer *>( who );
+		player->SetViewAngles( seat.aim );
+		if ( hud ) {
+			hud->Activate( true, gameLocal.time );
+			hud->SetStateBool( "vehicle_god", false );
+			hud->SetStateInt( "vehicle_weapon", seat.gun + ( kind == VEHICLE_WALKER ? 2 : 0 ) );
+			hud->HandleNamedEvent( "showWeapMsg" );
+			hud->HandleNamedEvent( locked ? "hideExitmessage" : "showExitmessage" );
+		}
+		ShowCrosshair( player, seat );
+	} else {
+		if ( !seat.def->GetBool( "driverVisible" ) ) {
+			who->Hide();
+		}
+		who->GetPhysics()->SetContents( 0 );
+	}
+	PlaceRiders();
+	Call( spawnArgs.GetString( "enter_script", spawnArgs.GetString( "call_enter" ) ) );
+	return true;
+}
+
+void idQuake4Vehicle::Leave( idActor *who, idQuake4Driver *oldDriver, bool force ) {
+	if ( oldDriver ) {
+		if ( driver.GetEntity() == oldDriver ) {
+			driver = NULL;
+			oldDriver->Left();
+			SetPowered( seats[ 0 ].rider.GetEntity() != NULL );
+		}
+		return;
+	}
+
+	quake4VehicleSeat_t *seat = SeatOf( who );
+	if ( !seat || ( locked && !force ) ) {
+		return;
+	}
+
+	const idMat3 axis = HullAxis();
+	const idVec3 origin = GetPhysics()->GetOrigin();
+	const idBounds &room = spawnArgs.FindKey( "mins" ) ? GetPhysics()->GetBounds() : idBounds( idVec3( -64.0f, -64.0f, 0.0f ), idVec3( 64.0f, 64.0f, 128.0f ) );
+	const float out = 24.0f;
+	idVec3 places[ 6 ];
+	idVec3 place = origin + seat->entered * axis;
+	idMat3 view;
+	idVec3 eye;
+	trace_t tr;
+
+	RiderView( who, eye, view );
+	// from where it came, or beside it
+	places[ 0 ] = seat->entered;
+	places[ 1 ].Set( 0.0f, room[ 1 ].y + out, 8.0f );
+	places[ 2 ].Set( 0.0f, room[ 0 ].y - out, 8.0f );
+	places[ 3 ].Set( room[ 0 ].x - out, 0.0f, 8.0f );
+	places[ 4 ].Set( room[ 1 ].x + out, 0.0f, 8.0f );
+	places[ 5 ].Set( 0.0f, 0.0f, room[ 1 ].z + 1.0f );
+	const idBounds body( idVec3( -16.0f, -16.0f, 1.0f ), idVec3( 16.0f, 16.0f, 74.0f ) );
+	for ( int i = 0; i < 6; i++ ) {
+		const idVec3 there = origin + places[ i ] * axis;
+		// what is far from here was another place, before it moved
+		if ( i == 0 && ( seat->entered.LengthSqr() > Square( 320.0f ) || kind == VEHICLE_WALKER ) ) {
+			continue;
+		}
+		gameLocal.clip.TraceBounds( tr, there, there, body, MASK_PLAYERSOLID, who );
+		if ( tr.fraction < 1.0f ) {
+			continue;
+		}
+		gameLocal.clip.TracePoint( tr, GetPhysics()->GetAbsBounds().GetCenter(), there + idVec3( 0.0f, 0.0f, 40.0f ), CONTENTS_SOLID, this );
+		if ( tr.fraction < 1.0f && i != 0 ) {
+			continue;
+		}
+		place = there;
+		break;
+	}
+
+	const int num = (int)( seat - seats );
+	seat->rider = NULL;
+	who->quake4Riding = NULL;
+	seat->pressed = 0;
+	seat->lamp.Turn( false );
+	if ( seat->lampDef ) {
+		ShowMeshes( seat->lampDef->GetString( "flaresurface" ), false );
+	}
+	leaveTime = 0;
+	if ( num == 0 && !driver.GetEntity() ) {
+		SetPowered( false );
+	}
+	who->GetPhysics()->SetOrigin( place );
+	who->GetPhysics()->SetLinearVelocity( GetPhysics()->GetLinearVelocity() );
+	if ( who->IsType( idPlayer::Type ) ) {
+		idPlayer *player = static_cast<idPlayer *>( who );
+		player->SetEyeHeight( pm_normalviewheight.GetFloat() );
+		player->SetViewAngles( idAngles( 0.0f, view[ 0 ].ToYaw(), 0.0f ) );
+		player->Quake4Crosshair( NULL );
+	} else {
+		who->Show();
+		who->GetPhysics()->SetContents( CONTENTS_BODY );
+	}
+}
+
+void idQuake4Vehicle::AskToLeave( idActor *who ) {
+	const char *script = spawnArgs.GetString( "exit_script" );
+
+	if ( locked || !SeatOf( who ) || leaveTime ) {
+		if ( locked ) {
+			StartSound( "snd_voiceNoExit", SND_CHANNEL_VOICE, 0, false, NULL );
+		}
+		return;
+	}
+	Call( script );
+	const int delay = script[ 0 ] ? spawnArgs.GetInt( "exit_vehicle_delay" ) : 0;
+	if ( delay > 0 ) {
+		leaveTime = gameLocal.time + delay;
+	} else {
+		Leave( who, NULL, false );
+	}
+}
+
+void idQuake4Vehicle::SetPowered( bool on ) {
+	if ( on == powered ) {
+		return;
+	}
+	powered = on;
+	if ( !on && kind == VEHICLE_HOVER ) {
+		// from here on it is a body that falls
+		hoverPhysics.SetAngularVelocity( vec3_origin );
+		hoverPhysics.Activate();
+	}
+	if ( !seats[ 0 ].def ) {
+		return;
+	}
+	const char *loop = seats[ 0 ].def->GetString( "snd_loop" );
+	if ( on && loop[ 0 ] ) {
+		StartSoundShader( declManager->FindSound( loop ), SND_CHANNEL_BODY2, 0, false, NULL );
+	} else if ( !on ) {
+		StopSound( SND_CHANNEL_BODY2, false );
+	}
+	// what the pads blow up
+	const idDict *pad = numPads ? gameLocal.FindEntityDefDict( seats[ 0 ].def->GetString( "def_part_hover_fl" ), false ) : NULL;
+	const char *dust = pad ? pad->GetString( "fx_dust" ) : "";
+	if ( dust[ 0 ] && gameLocal.quake4Effects ) {
+		if ( on ) {
+			for ( int i = 0; i < numPads; i++ ) {
+				gameLocal.quake4Effects->PlayBound( dust, this, INVALID_JOINT, pads[ i ], idAngles( -90.0f, 0.0f, 0.0f ).ToMat3(), true );
+			}
+		} else {
+			gameLocal.quake4Effects->Stop( this, dust );
+		}
+	}
+	if ( on ) {
+		BecomeActive( TH_THINK | TH_PHYSICS | TH_ANIMATE );
+	}
+}
+
+/*
+================
+idQuake4Vehicle::PlaceRiders
+================
+*/
+void idQuake4Vehicle::PlaceRiders( void ) {
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		quake4VehicleSeat_t &seat = seats[ i ];
+		idActor *who = seat.rider.GetEntity();
+		idVec3 origin;
+		idMat3 axis;
+
+		if ( !who ) {
+			continue;
+		}
+		RiderView( who, origin, axis );
+		if ( who->IsType( idPlayer::Type ) ) {
+			// the eyes are where the player is, all else is out of the way
+			who->SetEyeHeight( 0.0f );
+			who->GetPhysics()->SetOrigin( origin );
+		} else {
+			idVec3 foot;
+			idMat3 joint;
+			if ( seat.driverJoint != INVALID_JOINT && GetJointWorldTransform( seat.driverJoint, gameLocal.time, foot, joint ) ) {
+				origin = foot + seat.def->GetVector( "driverOffset" ) * axis;
+			}
+			who->GetPhysics()->SetOrigin( origin );
+			who->viewAxis = idAngles( 0.0f, axis[ 0 ].ToYaw(), 0.0f ).ToMat3();
+			who->UpdateVisuals();
+		}
+	}
+}
+
+/*
+================
+idQuake4Vehicle::Command
+
+What whoever is in a seat wants
+================
+*/
+void idQuake4Vehicle::Command( int num, quake4VehicleCommand_t &command ) {
+	quake4VehicleSeat_t &seat = seats[ num ];
+	idActor *who = seat.rider.GetEntity();
+
+	command.forward = command.left = 0.0f;
+	command.aim = seat.aim;
+	command.hasAim = false;
+	command.fire = -1;
+	if ( who && who->IsType( idPlayer::Type ) ) {
+		const idPlayer *player = static_cast<const idPlayer *>( who );
+		const usercmd_t &cmd = player->usercmd;
+		int pressed = 0;
+
+		command.forward = idMath::ClampFloat( -1.0f, 1.0f, cmd.forwardmove / 127.0f );
+		command.left = idMath::ClampFloat( -1.0f, 1.0f, -cmd.rightmove / 127.0f );
+		command.aim = player->viewAngles;
+		command.hasAim = true;
+		if ( ( cmd.buttons & BUTTON_ATTACK ) && !gameLocal.inCinematic ) {
+			command.fire = seat.gun;
+			pressed |= 1;
+		}
+		pressed |= command.forward > 0.3f ? 2 : 0;
+		pressed |= command.forward < -0.3f ? 4 : 0;
+		if ( seat.scripts ) {
+			static const char * const scripts[ 3 ] = { "attack_script", "forward_script", "back_script" };
+			for ( int i = 0; i < 3; i++ ) {
+				if ( ( pressed & ~seat.pressed ) & ( 1 << i ) ) {
+					Call( seat.scripts->GetString( scripts[ i ] ) );
+				}
+			}
+		}
+		seat.pressed = pressed;
+	} else if ( num == 0 && driver.GetEntity() ) {
+		idVec3 eye;
+		idMat3 joint;
+		if ( seat.eyeJoint == INVALID_JOINT || !GetJointWorldTransform( seat.eyeJoint, gameLocal.time, eye, joint ) ) {
+			eye = GetPhysics()->GetAbsBounds().GetCenter();
+		}
+		driver.GetEntity()->Command( this, eye, HullAxis().ToAngles().yaw, command );
+		if ( !command.hasAim ) {
+			command.aim = idAngles( 0.0f, HullAxis().ToAngles().yaw, 0.0f );
+		}
+		if ( kind == VEHICLE_STATIC ) {
+			// it says where in the world
+			command.aim = ( command.aim.ToMat3() * Frame( seat ).Transpose() ).ToAngles();
+			command.aim.roll = 0.0f;
+		}
+	}
+}
+
+/*
+================
+idQuake4Vehicle::Turn
+
+The turret's joints, for where a seat aims
+================
+*/
+void idQuake4Vehicle::Turn( quake4VehicleSeat_t &seat, const quake4VehicleCommand_t &command ) {
+	const float seconds = MS2SEC( gameLocal.msec );
+	const idMat3 offset = kind == VEHICLE_STATIC ? seat.def->GetAngles( "angles_offset" ).ToMat3() : mat3_identity;
+	idAngles want = command.aim;
+
+	seat.aim = command.aim;
+	if ( kind != VEHICLE_STATIC ) {
+		// it says where in the world: here it is from the hull
+		want = ( command.aim.ToMat3() * HullAxis().Transpose() )[ 0 ].ToAngles();
+	}
+	want.pitch = idMath::AngleNormalize180( want.pitch );
+	if ( seat.yawDef ) {
+		const float yaw = quake4_vehicle_limit( want.yaw, seat.yawDef->GetFloat( "minyaw" ), seat.yawDef->GetFloat( "maxyaw" ) );
+		seat.yaw += quake4_vehicle_turn( seat.yaw, yaw, seat.yawDef->GetFloat( "turnrate", "360" ) * seconds );
+	} else {
+		// it has none of its own: a walker's cockpit is ahead of its legs
+		seat.yaw = kind == VEHICLE_WALKER ? want.yaw : 0.0f;
+	}
+	if ( seat.pitchDef ) {
+		const float pitch = quake4_vehicle_limit( want.pitch, seat.pitchDef->GetFloat( "minpitch" ), seat.pitchDef->GetFloat( "maxpitch" ) );
+		if ( kind == VEHICLE_WALKER ) {
+			seat.pitch = pitch;
+		} else {
+			seat.pitch += quake4_vehicle_turn( seat.pitch, pitch, seat.pitchDef->GetFloat( "turnrate", "360" ) * seconds );
+		}
+	}
+
+	const idMat3 yaw = offset.Transpose() * idAngles( 0.0f, seat.yaw, 0.0f ).ToMat3() * offset;
+	const idMat3 pitch = offset.Transpose() * idAngles( seat.pitch, 0.0f, 0.0f ).ToMat3() * offset;
+	if ( seat.yawJoint != INVALID_JOINT ) {
+		animator.SetJointAxis( seat.yawJoint, JOINTMOD_WORLD, yaw );
+		if ( seat.pitchJoint != INVALID_JOINT ) {
+			// it has been turned by the other already
+			animator.SetJointAxis( seat.pitchJoint, JOINTMOD_WORLD, yaw.Transpose() * pitch * yaw );
+		}
+	} else if ( seat.pitchJoint != INVALID_JOINT ) {
+		animator.SetJointAxis( seat.pitchJoint, JOINTMOD_WORLD, pitch * yaw );
+	}
+}
+
+/*
+================
+idQuake4Vehicle::Fire
+================
+*/
+void idQuake4Vehicle::Fire( quake4VehicleSeat_t &seat, int gunNum ) {
+	int reload;
+
+	if ( noWeapons || gunNum < 0 || gunNum >= seat.numGuns ) {
+		return;
+	}
+	quake4VehicleGun_t &gun = seat.guns[ gunNum ];
+	int barrel = quake4_vehicle_gun_fire( &gun.works, &gun.state, gameLocal.time, &reload );
+	if ( barrel < 0 ) {
+		return;
+	}
+
+	idActor *rider = seat.rider.GetEntity();
+	idPlayer *player = rider && rider->IsType( idPlayer::Type ) ? static_cast<idPlayer *>( rider ) : NULL;
+	const idMat3 aim = seat.aim.ToMat3() * Frame( seat );
+	const bool all = gun.def->GetBool( "launchOnFrameCommand" );
+	idVec3 eye, muzzle;
+	idMat3 axis;
+	trace_t tr;
+
+	UpdateModelTransform();
+	if ( seat.eyeJoint == INVALID_JOINT || !GetJointWorldTransform( seat.eyeJoint, gameLocal.time, eye, axis ) ) {
+		eye = GetPhysics()->GetAbsBounds().GetCenter();
+	}
+	eye += seat.def->GetVector( "eyeOffset" ) * aim;
+	const idVec3 distant = eye + aim[ 0 ] * QUAKE4_VEHICLE_SIGHT;
+	gameLocal.clip.TracePoint( tr, eye, distant, MASK_SHOT_RENDERMODEL, this );
+	idEntity *seen = tr.fraction < 1.0f ? gameLocal.entities[ tr.c.entityNum ] : NULL;
+
+	// all of the barrels at once, where an animation has them fire one by one
+	for ( int i = 0; i < ( all ? gun.works.gun_barrels : 1 ); i++, barrel = all ? i : barrel ) {
+		if ( barrel >= gun.works.gun_barrels || !GetJointWorldTransform( gun.barrels[ barrel ], gameLocal.time, muzzle, axis ) ) {
+			muzzle = eye;
+		}
+		// at what is in the crosshair, if that is not beside the gun
+		idVec3 dir = tr.endpos - muzzle;
+		if ( dir * aim[ 0 ] < 96.0f ) {
+			dir = aim[ 0 ];
+		}
+		dir.Normalize();
+		const float off = idMath::Sin( DEG2RAD( gun.def->GetFloat( "spread" ) ) * gameLocal.random.RandomFloat() );
+		const float around = DEG2RAD( 360.0f ) * gameLocal.random.RandomFloat();
+		dir += off * ( idMath::Cos( around ) * aim[ 1 ] + idMath::Sin( around ) * aim[ 2 ] );
+		dir.Normalize();
+
+		if ( gun.projectile.GetNumKeyVals() ) {
+			idEntity *ent = NULL;
+			gameLocal.SpawnEntityDef( gun.projectile, &ent, false );
+			if ( ent && ent->IsType( idProjectile::Type ) ) {
+				idProjectile *shot = static_cast<idProjectile *>( ent );
+				idEntity *owner = rider ? static_cast<idEntity *>( rider ) : this;
+				shot->Create( owner, muzzle, dir );
+				// it comes out of the hull, and is the rider's
+				shot->GetPhysics()->GetClipModel()->SetOwner( this );
+				shot->Launch( muzzle, dir, vec3_origin );
+				if ( shot->IsType( idGuidedProjectile::Type ) && gun.def->GetBool( "lockScanning" )
+						&& seen && seen->IsType( idActor::Type ) ) {
+					static_cast<idGuidedProjectile *>( shot )->SetEnemy( seen );
+				}
+			} else {
+				delete ent;
+			}
+		}
+		const char *flash = gun.def->GetString( "fx_muzzleflash" );
+		if ( flash[ 0 ] && gameLocal.quake4Effects ) {
+			const idMat3 inHull = renderEntity.axis.Transpose();
+			gameLocal.quake4Effects->PlayBound( flash, this, INVALID_JOINT, ( muzzle - renderEntity.origin ) * inHull, aim * inHull );
+		}
+	}
+
+	const char *sound = gun.def->GetString( "snd_fire" );
+	if ( sound[ 0 ] ) {
+		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_WEAPON, 0, false, NULL );
+	}
+	sound = reload ? gun.def->GetString( "snd_reload" ) : "";
+	if ( sound[ 0 ] ) {
+		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_ITEM, 0, false, NULL );
+	}
+	const char *animName = gun.def->GetString( "anim" );
+	if ( animName[ 0 ] && kind != VEHICLE_WALKER && animator.GetAnim( animName ) ) {
+		animator.PlayAnim( ANIMCHANNEL_ALL, animator.GetAnim( animName ), gameLocal.time, 0 );
+	}
+	const idVec3 kick = gun.def->GetVector( "force" );
+	if ( kind == VEHICLE_HOVER && kick != vec3_origin ) {
+		// backwards, from where the gun is aimed
+		hoverPhysics.SetLinearVelocity( hoverPhysics.GetLinearVelocity() + aim[ 0 ] * ( kick.x / hoverPhysics.GetMass() ) );
+	}
+	if ( player ) {
+		player->playerView.WeaponFireFeedback( gun.def );
+	}
+}
+
+/*
+================
+idQuake4Vehicle::Hover
+
+A rigid body here is made for what falls and comes to rest: at a contact it
+stops for the frame, and loses half of its speed. So while it has a driver
+the hull is moved from here, on its pads and along what it touches.
+================
+*/
+void idQuake4Vehicle::Hover( const quake4VehicleCommand_t &command ) {
+	const float seconds = MS2SEC( gameLocal.msec );
+	const float gravity = -gameLocal.GetGravity().z;
+	const idVec3 up( 0.0f, 0.0f, 1.0f );
+	const float inside = 32.0f;
+	idMat3 axis = hoverPhysics.GetAxis();
+	idVec3 origin = hoverPhysics.GetOrigin();
+	idVec3 velocity = hoverPhysics.GetLinearVelocity();
+	const float yaw = axis[ 0 ].ToYaw();
+	const idMat3 flat = idAngles( 0.0f, yaw, 0.0f ).ToMat3();
+	float places[ QUAKE4_VEHICLE_PADS ][ 2 ], heights[ QUAKE4_VEHICLE_PADS ], distances[ QUAKE4_VEHICLE_PADS ];
+	float slope[ 2 ], along[ 2 ], push[ 2 ], lift = 0.0f;
+	bool grounded[ QUAKE4_VEHICLE_PADS ];
+	int touching = 0;
+
+	// the ground under each pad, or as far as it reaches
+	for ( int i = 0; i < numPads; i++ ) {
+		const idVec3 pad = origin + pads[ i ] * axis;
+		const float reach = padHeight * QUAKE4_VEHICLE_REACH;
+		trace_t tr;
+
+		// from inside of the hull, so not through a floor it touches
+		gameLocal.clip.TracePoint( tr, pad + up * inside, pad - up * reach, CONTENTS_SOLID | CONTENTS_VEHICLECLIP, this );
+		grounded[ i ] = tr.fraction < 1.0f;
+		touching += grounded[ i ];
+		distances[ i ] = tr.fraction < 1.0f ? tr.fraction * ( inside + reach ) - inside : reach;
+		const idVec3 from = ( pad - origin ) * flat.Transpose();
+		places[ i ][ 0 ] = from.x;
+		places[ i ][ 1 ] = from.y;
+		heights[ i ] = tr.endpos.z;
+	}
+	if ( touching && touching < numPads ) {
+		// over an edge it stays level until its middle is
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, origin + up * inside, origin - up * ( padHeight * QUAKE4_VEHICLE_REACH ), CONTENTS_SOLID | CONTENTS_VEHICLECLIP, this );
+		for ( int i = 0; tr.fraction < 1.0f && i < numPads; i++ ) {
+			if ( !grounded[ i ] ) {
+				heights[ i ] = tr.endpos.z;
+				distances[ i ] = tr.fraction * ( inside + padHeight * QUAKE4_VEHICLE_REACH ) - inside;
+			}
+		}
+	}
+	quake4_vehicle_slope( places, heights, touching ? numPads : 0, slope );
+
+	along[ 0 ] = velocity * flat[ 0 ];
+	along[ 1 ] = velocity * flat[ 1 ];
+	// on its way up a slope the ground comes up as well
+	const float rise = velocity.z - ( slope[ 0 ] * along[ 0 ] + slope[ 1 ] * along[ 1 ] );
+	for ( int i = 0; i < numPads; i++ ) {
+		lift += quake4_vehicle_lift( distances[ i ], padHeight, rise, gravity ) / numPads;
+	}
+	velocity.z += ( lift - gravity ) * seconds;
+
+	// drives as far as it has ground under it
+	const float grip = numPads ? (float)touching / numPads : 0.0f;
+	quake4_vehicle_drive( &hover, noMovement ? 0.0f : command.forward, noMovement ? 0.0f : command.left, along, seconds, push );
+	velocity += ( flat[ 0 ] * push[ 0 ] + flat[ 1 ] * push[ 1 ] ) * ( grip * seconds );
+
+	// the hull comes after the turret, while it drives
+	const bool drives = !noMovement && ( command.forward != 0.0f || command.left != 0.0f );
+	turning = quake4_vehicle_steer( &hover, drives ? idMath::AngleNormalize180( seats[ 0 ].aim.yaw - yaw ) : 0.0f, turning, seconds );
+
+	// lies on the slope, and level in the air
+	idVec3 top = up - flat[ 0 ] * slope[ 0 ] - flat[ 1 ] * slope[ 1 ];
+	top.Normalize();
+	top = axis[ 2 ] + ( top - axis[ 2 ] ) * Min( 1.0f, ( touching ? 7.0f : 1.5f ) * seconds );
+	top.Normalize();
+	idMat3 next;
+	next[ 0 ] = idAngles( 0.0f, yaw + turning * seconds, 0.0f ).ToForward();
+	next[ 0 ] -= top * ( next[ 0 ] * top );
+	next[ 0 ].Normalize();
+	next[ 2 ] = top;
+	next[ 1 ] = next[ 2 ].Cross( next[ 0 ] );
+
+	hoverPhysics.UnlinkClip();
+	const idClipModel *model = hoverPhysics.GetClipModel();
+	// a level may have it stand a little into the floor, and what is in
+	// something would go through it
+	bool stuck = gameLocal.clip.Contents( origin, model, axis, QUAKE4_VEHICLE_MASK, this ) != 0;
+	for ( float higher = 1.0f; stuck && higher <= 64.0f; higher *= 2.0f ) {
+		if ( !gameLocal.clip.Contents( origin + up * higher, model, axis, QUAKE4_VEHICLE_MASK, this ) ) {
+			origin += up * higher;
+			velocity.z = Max( velocity.z, 0.0f );
+			stuck = false;
+		}
+	}
+	if ( gameLocal.clip.Contents( origin, model, next, QUAKE4_VEHICLE_MASK, this ) ) {
+		// a corner of it would be in something: a little higher may do, and
+		// else it does not turn
+		const idVec3 higher = origin + up * 4.0f;
+		if ( !gameLocal.clip.Contents( higher, model, next, QUAKE4_VEHICLE_MASK, this ) ) {
+			origin = higher;
+			axis = next;
+		} else {
+			turning = 0.0f;
+		}
+	} else {
+		axis = next;
+	}
+
+	// and goes along what it touches
+	idVec3 rest = stuck ? up * seconds * 60.0f : velocity * seconds;
+	for ( int i = 0; i < 5 && rest.LengthSqr() > Square( 0.01f ); i++ ) {
+		trace_t tr;
+
+		gameLocal.clip.Translation( tr, origin, origin + rest, model, axis, QUAKE4_VEHICLE_MASK, this );
+		origin = tr.endpos;
+		if ( tr.fraction >= 1.0f ) {
+			break;
+		}
+		idEntity *ent = gameLocal.entities[ tr.c.entityNum ];
+		if ( ent && tr.c.entityNum != ENTITYNUM_WORLD ) {
+			ent->ApplyImpulse( this, tr.c.id, tr.c.point, velocity * Min( 100.0f, ent->GetPhysics()->GetMass() ) );
+		}
+		Collide( tr, velocity );
+		rest *= 1.0f - tr.fraction;
+		rest -= tr.c.normal * ( rest * tr.c.normal - 0.03f );
+		const float into = velocity * tr.c.normal;
+		if ( into < 0.0f ) {
+			velocity -= tr.c.normal * ( into * ( 1.0f + ( into < -200.0f ? hoverBounce : 0.0f ) ) );
+		}
+	}
+
+	hoverPhysics.LinkClip();
+	hoverPhysics.SetOrigin( origin );
+	hoverPhysics.SetAxis( axis );
+	hoverPhysics.SetLinearVelocity( velocity );
+	UpdateVisuals();
+}
+
+/*
+================
+idQuake4Vehicle::Walk
+================
+*/
+void idQuake4Vehicle::Walk( const quake4VehicleCommand_t &command ) {
+	const float seconds = MS2SEC( gameLocal.msec );
+	const int forward = noMovement ? 0 : ( command.forward > 0.25f ? 1 : ( command.forward < -0.25f ? -1 : 0 ) );
+	const int left = noMovement ? 0 : ( command.left > 0.25f ? 1 : ( command.left < -0.25f ? -1 : 0 ) );
+	const bool stands = walkState.walk_state != QUAKE4_WALK_OFFLINE && walkState.walk_state != QUAKE4_WALK_POWER_UP
+		&& walkState.walk_state != QUAKE4_WALK_POWER_DOWN;
+	const idAnimBlend *anim = animator.CurrentAnim( ANIMCHANNEL_ALL );
+	idVec3 delta;
+	float behind = 0.0f;
+
+	if ( powered && stands && !scriptedAnim && !noMovement ) {
+		behind = idMath::AngleNormalize180( seats[ 0 ].aim.yaw - hullYaw );
+		// it turns while it walks, or once it is some way behind
+		if ( walkState.walk_state != QUAKE4_WALK_STAND ) {
+			hullYaw = idMath::AngleNormalize180( hullYaw + quake4_vehicle_turn( hullYaw, seats[ 0 ].aim.yaw, turnRate * seconds ) );
+		}
+	}
+
+	if ( scriptedAnim ) {
+		if ( scriptedAnim == 1 && anim->IsDone( gameLocal.time ) ) {
+			scriptedAnim = 0;
+			if ( scriptedIdle ) {
+				walkState.walk_state = powered ? QUAKE4_WALK_STAND : QUAKE4_WALK_OFFLINE;
+				Quake4PlayAnim( powered ? "idle" : "idle_offline", true );
+			}
+		}
+	} else {
+		quake4_vehicle_walk_anim_t next;
+
+		quake4_vehicle_walk( &walkState, powered, forward, left, behind, anim->GetFrameNumber( gameLocal.time ),
+			anim->IsDone( gameLocal.time ), &next );
+		if ( next.anim_name && animator.GetAnim( next.anim_name ) ) {
+			const int num = animator.GetAnim( next.anim_name );
+			if ( next.anim_loops ) {
+				animator.CycleAnim( ANIMCHANNEL_ALL, num, gameLocal.time, FRAME2MS( next.anim_blend ) );
+			} else {
+				animator.PlayAnim( ANIMCHANNEL_ALL, num, gameLocal.time, FRAME2MS( next.anim_blend ) );
+			}
+		}
+	}
+
+	animator.GetDelta( gameLocal.time - gameLocal.msec, gameLocal.time, delta );
+	if ( !scriptedAnim && ( walkState.walk_state == QUAKE4_WALK_LEFT || walkState.walk_state == QUAKE4_WALK_RIGHT ) ) {
+		const float side = spawnArgs.GetVector( "strafe_delta", "0 0 2.8" ).z;
+		delta.Set( 0.0f, walkState.walk_state == QUAKE4_WALK_LEFT ? side : -side, 0.0f );
+	}
+	if ( GetBindMaster() ) {
+		return;
+	}
+	walkPhysics.Activate();
+	walkPhysics.SetDelta( delta * HullAxis() );
+}
+
+/*
+================
+idQuake4Vehicle::Rail
+
+One that goes to and fro along a spline
+================
+*/
+void idQuake4Vehicle::Rail( const quake4VehicleCommand_t &command ) {
+	const idEntity *path = gameLocal.FindEntity( spawnArgs.GetString( "spline_path" ) );
+	const float seconds = MS2SEC( gameLocal.msec );
+
+	if ( !path || !powered || GetBindMaster() ) {
+		return;
+	}
+	idCurve_Spline<idVec3> *spline = path->GetSpline();
+	if ( !spline ) {
+		return;
+	}
+	const float want = noMovement ? 0.0f : command.forward * spawnArgs.GetFloat( "speed", "200" );
+	const float most = ( want == 0.0f ? spawnArgs.GetFloat( "decel", "200" ) : spawnArgs.GetFloat( "accel", "100" ) ) * seconds;
+	const float length = spline->GetTime( spline->GetNumValues() - 1 );
+	const float each = spline->GetCurrentFirstDerivative( railPlace ).Length();
+
+	railSpeed += idMath::ClampFloat( -most, most, want - railSpeed );
+	if ( railSpeed != 0.0f && each > 0.0f ) {
+		railPlace += railSpeed * seconds / each;
+		if ( railPlace <= 0.0f || railPlace >= length ) {
+			railPlace = idMath::ClampFloat( 0.0f, length, railPlace );
+			railSpeed = 0.0f;
+		}
+	}
+	const idVec3 at = spline->GetCurrentValue( railPlace );
+	if ( at != GetPhysics()->GetOrigin() ) {
+		SetOrigin( at );
+	}
+	delete spline;
+}
+
+/*
+================
+Running into things
+================
+*/
+void idQuake4Vehicle::Crush( idEntity *ent, const char *damageDefName ) {
+	idActor *who = ent && ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent ) : NULL;
+
+	if ( !who || who->health <= 0 || SeatOf( who ) || who->team == spawnArgs.GetInt( "team" ) || gameLocal.time < crushTime || !damageDefName[ 0 ] ) {
+		return;
+	}
+	crushTime = gameLocal.time + 200;
+	idVec3 dir = who->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin();
+	dir.z = 0.0f;
+	dir.Normalize();
+	idEntity *rider = seats[ 0 ].rider.GetEntity();
+	who->Damage( this, rider ? rider : this, dir, damageDefName, 1.0f, INVALID_JOINT );
+}
+
+bool idQuake4Vehicle::Collide( const trace_t &collision, const idVec3 &velocity ) {
+	const float speed = -( velocity * collision.c.normal );
+
+	if ( kind == VEHICLE_HOVER ) {
+		if ( velocity.LengthSqr() > Square( 120.0f ) ) {
+			Crush( gameLocal.entities[ collision.c.entityNum ], spawnArgs.GetString( "def_crashDamage" ) );
+		}
+		if ( speed > spawnArgs.GetFloat( "crashSpeedSmall", "450" ) && gameLocal.time > crashTime ) {
+			crashTime = gameLocal.time + 500;
+			StartSound( speed > spawnArgs.GetFloat( "crashSpeedLarge", "850" ) ? "snd_crash_large"
+				: ( speed > spawnArgs.GetFloat( "crashSpeedMedium", "650" ) ? "snd_crash_medium" : "snd_crash_small" ), SND_CHANNEL_ANY, 0, false, NULL );
+		}
+	}
+	return false;
+}
+
+// the triggers a rider would touch have the size of the hull
+void idQuake4Vehicle::TouchForRider( void ) {
+	idClipModel *models[ MAX_GENTITIES ];
+	idActor *who = seats[ 0 ].rider.GetEntity();
+
+	if ( kind == VEHICLE_STATIC || !who || !who->IsType( idPlayer::Type ) || gameLocal.inCinematic ) {
+		return;
+	}
+	const int num = gameLocal.clip.ClipModelsTouchingBounds( GetPhysics()->GetAbsBounds(), CONTENTS_TRIGGER, models, MAX_GENTITIES );
+	for ( int i = 0; i < num; i++ ) {
+		idEntity *ent = models[ i ]->GetEntity();
+		if ( !ent || ( !ent->RespondsTo( EV_Touch ) && !ent->HasSignal( SIG_TOUCH ) ) ) {
+			continue;
+		}
+		if ( !GetPhysics()->ClipContents( models[ i ] ) ) {
+			continue;
+		}
+		trace_t trace;
+		memset( &trace, 0, sizeof( trace ) );
+		trace.endpos = GetPhysics()->GetOrigin();
+		trace.endAxis = GetPhysics()->GetAxis();
+		ent->Signal( SIG_TOUCH );
+		ent->ProcessEvent( &EV_Touch, who, &trace );
+		if ( !SeatOf( who ) ) {
+			return;		// it took the rider out
+		}
+	}
+}
+
+/*
+================
+idQuake4Vehicle::Step
+
+One frame. For who plays it runs in the player's own, so that nothing of
+the controls is a frame late.
+================
+*/
+void idQuake4Vehicle::Step( void ) {
+	quake4VehicleCommand_t command, first;
+
+	if ( steppedFrame == gameLocal.framenum ) {
+		return;
+	}
+	steppedFrame = gameLocal.framenum;
+	memset( &first, 0, sizeof( first ) );
+
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		if ( !seats[ i ].def ) {
+			continue;
+		}
+		Command( i, command );
+		if ( i == 0 ) {
+			first = command;
+		}
+		if ( seats[ i ].rider.GetEntity() || ( i == 0 && driver.GetEntity() ) ) {
+			Turn( seats[ i ], command );
+		}
+		Fire( seats[ i ], command.fire );
+	}
+
+	if ( kind == VEHICLE_HOVER ) {
+		if ( powered && !GetBindMaster() ) {
+			Hover( first );
+		}
+	} else if ( kind == VEHICLE_WALKER ) {
+		Walk( first );
+	} else if ( spawnArgs.FindKey( "spline_path" ) ) {
+		Rail( first );
+	}
+	if ( kind != VEHICLE_HOVER || !powered || GetBindMaster() ) {
+		RunPhysics();
+	}
+	if ( kind == VEHICLE_WALKER && walkPhysics.GetSlideMoveEntity() ) {
+		Crush( walkPhysics.GetSlideMoveEntity(), spawnArgs.GetString( "def_stompDamage" ) );
+	}
+	if ( quake4_vehicle_hull_mend( &hull, &hullState, gameLocal.time, MS2SEC( gameLocal.msec ) ) ) {
+		StartSound( "snd_shieldRecharge", SND_CHANNEL_ITEM, 0, false, NULL );
+	}
+	if ( fl.takedamage ) {
+		health = Max( 1, idMath::FtoiFast( Min( hullState.hull_health, 1000000.0f ) ) );
+	}
+
+	UpdateAnimation();
+	Present();
+	LinkCombat();
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		quake4VehicleSeat_t &seat = seats[ i ];
+		if ( seat.lampDef && seat.lamp.IsOn() ) {
+			idVec3 origin;
+			idMat3 axis;
+			if ( seat.lampJoint == INVALID_JOINT || !GetJointWorldTransform( seat.lampJoint, gameLocal.time, origin, axis ) ) {
+				origin = GetPhysics()->GetAbsBounds().GetCenter();
+			}
+			axis = seat.aim.ToMat3() * Frame( seat );
+			seat.lamp.Present( origin + seat.lampDef->GetVector( "offset" ) * axis, axis, fl.hidden );
+		}
+	}
+	PlaceRiders();
+	TouchForRider();
+}
+
+void idQuake4Vehicle::Think( void ) {
+	const bool late = steppedFrame != gameLocal.framenum;
+
+	Step();
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		idActor *who = seats[ i ].rider.GetEntity();
+		if ( !who || !who->IsType( idPlayer::Type ) ) {
+			continue;
+		}
+		idPlayer *player = static_cast<idPlayer *>( who );
+		if ( late ) {
+			// it was moved by something after the player had looked
+			player->Quake4Look();
+		}
+		if ( leaveTime && gameLocal.time >= leaveTime ) {
+			Leave( who, NULL, true );
+		}
+	}
+}
+
+// from the player's frame. What is bound goes after what it is bound to.
+void idQuake4Vehicle::Drive( idPlayer *player ) {
+	if ( !GetBindMaster() ) {
+		Step();
+	}
+}
+
+void idQuake4Vehicle::Hide( void ) {
+	idAnimatedEntity::Hide();
+	if ( combatModel ) {
+		combatModel->Unlink();
+	}
+}
+
+void idQuake4Vehicle::Show( void ) {
+	idAnimatedEntity::Show();
+	LinkCombat();
+}
+
+// what shots hit is what is seen
+void idQuake4Vehicle::LinkCombat( void ) {
+	if ( fl.hidden || modelDefHandle == -1 ) {
+		return;
+	}
+	if ( !combatModel ) {
+		combatModel = new idClipModel( modelDefHandle );
+	}
+	combatModel->Link( gameLocal.clip, this, 0, renderEntity.origin, renderEntity.axis, modelDefHandle );
+}
+
+/*
+================
+idQuake4Vehicle::Damage
+================
+*/
+void idQuake4Vehicle::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location ) {
+	const idDict *def = gameLocal.FindEntityDefDict( damageDefName, false );
+
+	if ( !fl.takedamage || !def || hullState.hull_health <= 0.0f ) {
+		return;
+	}
+	// a blast that has hit the rider as well is one blast
+	if ( hitFrame == gameLocal.framenum && hitDef == def ) {
+		return;
+	}
+	hitFrame = gameLocal.framenum;
+	hitDef = def;
+	if ( attacker && attacker->IsType( idPlayer::Type ) && SeatOf( static_cast<idActor *>( attacker ) ) ) {
+		return;		// its own guns
+	}
+
+	const float amount = def->GetInt( "damage" ) * damageScale;
+	if ( amount <= 0.0f ) {
+		return;
+	}
+	const int result = quake4_vehicle_hull_damage( &hullState, amount, def->GetBool( "noShields" ), gameLocal.time );
+	health = Max( 0, idMath::FtoiFast( hullState.hull_health ) );
+	HudEvent( "vehicleHit" );
+	if ( result < 2 ) {
+		const char *shield = spawnArgs.GetString( "fx_shield" );
+		if ( shield[ 0 ] && gameLocal.quake4Effects ) {
+			gameLocal.quake4Effects->PlayBound( shield, this, INVALID_JOINT, vec3_origin, mat3_identity );
+		}
+		if ( result == 1 ) {
+			StartSound( "snd_shieldWarning", SND_CHANNEL_ITEM, 0, false, NULL );
+		}
+	} else if ( hullState.hull_health > 0.0f && hullState.hull_health <= spawnArgs.GetFloat( "lowhealth" )
+			&& hullState.hull_health + amount > spawnArgs.GetFloat( "lowhealth" ) ) {
+		StartSound( "snd_voiceLowHealth", SND_CHANNEL_VOICE, 0, false, NULL );
+	}
+	Call( spawnArgs.GetString( "script_damage" ) );
+	if ( hullState.hull_health <= 0.0f ) {
+		Explode( attacker );
+	}
+}
+
+void idQuake4Vehicle::Explode( idEntity *attacker ) {
+	const char *death = spawnArgs.GetString( "fx_death" );
+
+	if ( death[ 0 ] && gameLocal.quake4Effects ) {
+		gameLocal.quake4Effects->Play( death, GetPhysics()->GetOrigin(), HullAxis() );
+	}
+	fl.takedamage = false;
+	SetPowered( false );
+	GetPhysics()->SetContents( 0 );
+	Call( spawnArgs.GetString( "exit_script" ) );
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		idActor *who = seats[ i ].rider.GetEntity();
+		if ( who ) {
+			Leave( who, NULL, true );
+			who->Damage( this, attacker, idVec3( 0.0f, 0.0f, 1.0f ), "damage_gib", 1.0f, INVALID_JOINT );
+		}
+	}
+	if ( driver.GetEntity() ) {
+		Leave( NULL, driver.GetEntity(), true );
+	}
+	Hide();
+	PostEventMS( &EV_Remove, 100 );
+}
+
+/*
+================
+What who plays sees of it
+================
+*/
+void idQuake4Vehicle::ShowCrosshair( idPlayer *player, const quake4VehicleSeat_t &seat ) const {
+	player->Quake4Crosshair( seat.numGuns ? seat.guns[ seat.gun ].def->GetString( "mtr_crosshair" ) : "" );
+}
+
+void idQuake4Vehicle::HudEvent( const char *name ) {
+	if ( hud ) {
+		hud->HandleNamedEvent( name );
+	}
+}
+
+void idQuake4Vehicle::Impulse( idPlayer *player, int impulse ) {
+	quake4VehicleSeat_t *seat = SeatOf( player );
+	int gun;
+
+	if ( !seat ) {
+		return;
+	}
+	gun = seat->gun;
+	switch ( impulse ) {
+		case IMPULSE_14:
+			gun++;
+			break;
+		case IMPULSE_15:
+			gun--;
+			break;
+		case IMPULSE_40:
+			AskToLeave( player );
+			return;
+		case IMPULSE_41:
+			if ( seat->lampDef ) {
+				seat->lamp.Turn( !seat->lamp.IsOn() );
+				ShowMeshes( seat->lampDef->GetString( "flaresurface" ), seat->lamp.IsOn() );
+				const char *sound = seat->lampDef->GetString( seat->lamp.IsOn() ? "snd_on" : "snd_off" );
+				if ( sound[ 0 ] ) {
+					StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_ANY, 0, false, NULL );
+				}
+			}
+			return;
+		default:
+			if ( impulse >= IMPULSE_0 && impulse < IMPULSE_0 + seat->numGuns ) {
+				gun = impulse - IMPULSE_0;
+			}
+			break;
+	}
+	if ( seat->numGuns < 2 ) {
+		return;
+	}
+	gun = ( gun + seat->numGuns ) % seat->numGuns;
+	if ( gun != seat->gun ) {
+		seat->gun = gun;
+		ShowCrosshair( player, *seat );
+		if ( hud ) {
+			hud->SetStateInt( "vehicle_weapon", gun + ( kind == VEHICLE_WALKER ? 2 : 0 ) );
+			hud->HandleNamedEvent( "showWeapMsg" );
+		}
+	}
+}
+
+float idQuake4Vehicle::ZoomFov( const idPlayer *player ) const {
+	const quake4VehicleSeat_t *seat = SeatOf( player );
+
+	if ( !seat || !seat->numGuns || !( player->usercmd.buttons & BUTTON_ZOOM ) ) {
+		return 0.0f;
+	}
+	return seat->guns[ seat->gun ].def->GetFloat( "zoomFov" );
+}
+
+void idQuake4Vehicle::DrawHud( idPlayer *player ) {
+	const quake4VehicleSeat_t *seat = SeatOf( player );
+
+	if ( !hud || !seat ) {
+		return;
+	}
+	const bool lasts = hull.hull_max <= 0.0f || !fl.takedamage;
+	hud->SetStateFloat( "vehicle_health", lasts ? 1.0f : idMath::ClampFloat( 0.0f, 1.0f, hullState.hull_health / hull.hull_max ) );
+	hud->SetStateFloat( "vehicle_shield", hull.shield_max > 0.0f ? idMath::ClampFloat( 0.0f, 1.0f, hullState.hull_shield / hull.shield_max ) : 1.0f );
+	hud->SetStateFloat( "vehicle_rotate", idMath::AngleNormalize180( HullAxis()[ 0 ].ToYaw() - seat->aim.yaw ) );
+	hud->SetStateInt( "vehicle_weapon", seat->gun + ( kind == VEHICLE_WALKER ? 2 : 0 ) );
+	if ( seat->numGuns ) {
+		const quake4VehicleGun_t &gun = seat->guns[ seat->gun ];
+		hud->SetStateFloat( "vehicle_weaponcharge", quake4_vehicle_gun_charge( &gun.works, &gun.state, gameLocal.time ) );
+		hud->SetStateInt( "vehicle_weaponammo", gun.state.gun_left );
+	}
+	hud->StateChanged( gameLocal.realClientTime );
+	hud->Redraw( gameLocal.realClientTime );
+}
+
+/*
+================
+Scripts
+================
+*/
+void idQuake4Vehicle::Event_Lock( int on ) {
+	locked = on != 0;
+}
+
+void idQuake4Vehicle::Event_IsLocked( void ) {
+	idThread::ReturnFloat( locked ? 1.0f : 0.0f );
+}
+
+void idQuake4Vehicle::Event_EnableWeapon( void ) {
+	noWeapons = false;
+}
+
+void idQuake4Vehicle::Event_DisableWeapon( void ) {
+	noWeapons = true;
+}
+
+void idQuake4Vehicle::Event_EnableMovement( void ) {
+	noMovement = false;
+}
+
+void idQuake4Vehicle::Event_DisableMovement( void ) {
+	noMovement = true;
+}
+
+void idQuake4Vehicle::Event_ScriptedAnim( const char *animName, float blendFrames, float loop, float endWithIdle ) {
+	const int anim = animator.GetAnim( animName );
+
+	if ( !anim ) {
+		gameLocal.DPrintf( "no '%s' for '%s' to play\n", animName, name.c_str() );
+		return;
+	}
+	scriptedAnim = loop != 0.0f ? 2 : 1;
+	scriptedIdle = endWithIdle != 0.0f;
+	if ( loop != 0.0f ) {
+		animator.CycleAnim( ANIMCHANNEL_ALL, anim, gameLocal.time, FRAME2MS( blendFrames ) );
+	} else {
+		animator.PlayAnim( ANIMCHANNEL_ALL, anim, gameLocal.time, FRAME2MS( blendFrames ) );
+	}
+	BecomeActive( TH_THINK | TH_ANIMATE );
+}
+
+void idQuake4Vehicle::Event_ScriptedDone( void ) {
+	idThread::ReturnInt( scriptedAnim == 0 || animator.CurrentAnim( ANIMCHANNEL_ALL )->IsDone( gameLocal.time ) );
+}
+
+void idQuake4Vehicle::Event_SetHealth( float newHealth ) {
+	hullState.hull_health = newHealth;
+	fl.takedamage = newHealth > 0.0f && !spawnArgs.GetBool( "noDamage" );
+	health = idMath::FtoiFast( Min( newHealth, 1000000.0f ) );
+}
+
+/*
+===============================================================================
+
+	func_vehicle_driver
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idEntity, idQuake4Driver )
+	EVENT( EV_Quake4DriverStart,	idQuake4Driver::Event_PostSpawn )
+	EVENT( EV_Activate,				idQuake4Driver::Event_Activate )
+	EVENT( EV_Quake4EnterVehicle,	idQuake4Driver::Event_EnterVehicle )
+	EVENT( EV_Quake4ExitVehicle,	idQuake4Driver::Event_ExitVehicle )
+	EVENT( EV_Quake4FireWeapon,		idQuake4Driver::Event_FireWeapon )
+	EVENT( EV_Vehicle_LookAt,			idQuake4Driver::Event_LookAt )
+	EVENT( EV_Vehicle_SetEnemy,				idQuake4Driver::Event_LookAt )
+END_CLASS
+
+idQuake4Driver::idQuake4Driver() {
+	fireGun = -1;
+	fireUntil = 0;
+}
+
+void idQuake4Driver::Spawn( void ) {
+	PostEventMS( &EV_Quake4DriverStart, 0 );
+}
+
+void idQuake4Driver::Save( idSaveGame *savefile ) const {
+	vehicle.Save( savefile );
+	place.Save( savefile );
+	enemy.Save( savefile );
+	savefile->WriteInt( fireGun );
+	savefile->WriteInt( fireUntil );
+}
+
+void idQuake4Driver::Restore( idRestoreGame *savefile ) {
+	vehicle.Restore( savefile );
+	place.Restore( savefile );
+	enemy.Restore( savefile );
+	savefile->ReadInt( fireGun );
+	savefile->ReadInt( fireUntil );
+}
+
+void idQuake4Driver::Left( void ) {
+	vehicle = NULL;
+}
+
+void idQuake4Driver::Command( idQuake4Vehicle *in, const idVec3 &eye, float yaw, quake4VehicleCommand_t &command ) {
+	idEntity *to = place.GetEntity();
+	idEntity *at = enemy.GetEntity();
+
+	if ( to ) {
+		idVec3 way = to->GetPhysics()->GetOrigin() - in->GetPhysics()->GetOrigin();
+		way.z = 0.0f;
+		if ( way.LengthFast() < Max( 96.0f, to->spawnArgs.GetFloat( "min_distance", "128" ) ) ) {
+			const bool leaves = to->spawnArgs.GetBool( "exit_vehicle" );
+			place = to->targets.Num() ? to->targets[ gameLocal.random.RandomInt( to->targets.Num() ) ].GetEntity() : NULL;
+			if ( leaves ) {
+				in->Leave( NULL, this, true );
+				return;
+			}
+		} else {
+			const float off = idMath::AngleNormalize180( way.ToYaw() - yaw );
+			// some of it even while it has yet to turn there, or it never would
+			command.forward = to->spawnArgs.GetFloat( "throttle", "1" ) * ( idMath::Fabs( off ) < 60.0f ? 1.0f : 0.3f );
+			command.aim = idAngles( 0.0f, way.ToYaw(), 0.0f );
+			command.hasAim = true;
+		}
+	}
+	if ( at ) {
+		const idVec3 dir = at->GetPhysics()->GetAbsBounds().GetCenter() - eye;
+		command.aim = dir.ToAngles();
+		command.hasAim = true;
+	}
+	command.fire = gameLocal.time < fireUntil ? fireGun : -1;
+}
+
+void idQuake4Driver::Event_PostSpawn( void ) {
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		if ( targets[ i ].GetEntity() && targets[ i ].GetEntity()->IsType( idQuake4Vehicle::Type ) ) {
+			Event_EnterVehicle( targets[ i ].GetEntity() );
+			return;
+		}
+	}
+}
+
+// what sets it off may be a place on its way
+void idQuake4Driver::Event_Activate( idEntity *activator ) {
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		if ( targets[ i ].GetEntity() && !targets[ i ].GetEntity()->IsType( idQuake4Vehicle::Type ) ) {
+			place = targets[ i ].GetEntity();
+			return;
+		}
+	}
+}
+
+void idQuake4Driver::Event_EnterVehicle( idEntity *ent ) {
+	if ( !ent || !ent->IsType( idQuake4Vehicle::Type ) ) {
+		return;
+	}
+	idQuake4Vehicle *into = static_cast<idQuake4Vehicle *>( ent );
+	if ( vehicle.GetEntity() ) {
+		vehicle.GetEntity()->Leave( NULL, this, true );
+	}
+	if ( into->Enter( NULL, this, true ) ) {
+		vehicle = into;
+	}
+}
+
+void idQuake4Driver::Event_ExitVehicle( float force ) {
+	if ( vehicle.GetEntity() ) {
+		vehicle.GetEntity()->Leave( NULL, this, true );
+	}
+}
+
+void idQuake4Driver::Event_FireWeapon( float gun, float seconds ) {
+	fireGun = idMath::FtoiFast( gun );
+	fireUntil = gameLocal.time + Max( SEC2MS( seconds ), gameLocal.msec + 1 );
+}
+
+void idQuake4Driver::Event_LookAt( idEntity *ent ) {
+	enemy = ent;
+}

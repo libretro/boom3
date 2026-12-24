@@ -2087,6 +2087,12 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 
 	delete [] statementList;
 
+	if ( com_quake4 ) {
+		// raised when what Quake 4's classes save changes: a save from before
+		// then starts its level again, as with other scripts
+		result ^= 2 * 0x10001;
+	}
+
 	return result;
 }
 

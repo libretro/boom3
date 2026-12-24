@@ -581,6 +581,17 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 	fileName.SetFileExtension( CM_FILE_EXT );
 	src = new idLexer( fileName );
 	src->SetFlags( LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE );
+	if ( com_quake4 && src->IsLoaded() && src->ReadToken( &token ) && src->ReadToken( &token ) ) {
+		const bool ours = token == CM_FILEVERSION;
+		delete src;
+		if ( ours ) {
+			// one that this core once made of the .map and saved, which lacks
+			// the brushes that are in groups, and hides the game's
+			fileSystem->RemoveFile( fileName );
+		}
+		src = new idLexer( fileName );
+		src->SetFlags( LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE );
+	}
 	if ( !src->IsLoaded() ) {
 		delete src;
 		return false;
@@ -606,7 +617,8 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 	}
 
 	crc = token.GetUnsignedIntValue();
-	if ( mapFileCRC && crc != mapFileCRC ) {
+	// Quake 4 counts its own of a .map in another way
+	if ( mapFileCRC && crc != mapFileCRC && !com_quake4 ) {
 		common->Printf( "%s is out of date\n", fileName.c_str() );
 		delete src;
 		return false;

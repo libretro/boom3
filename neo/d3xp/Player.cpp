@@ -3254,6 +3254,14 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 		return;
 	}
 
+	if ( quake4Riding.GetEntity() && quake4Riding.GetEntity()->OwnHud() ) {
+		quake4Riding.GetEntity()->DrawHud( this );
+		if ( cursor && !GuiActive() ) {
+			cursor->Redraw( gameLocal.realClientTime );
+		}
+		return;
+	}
+
 	UpdateHudStats( _hud );
 
 	_hud->SetStateString( "weapicon", weapon.GetEntity()->Icon() );
@@ -5039,6 +5047,12 @@ void idPlayer::UpdateWeapon( void ) {
 		HideTip();
 	}
 
+	if ( quake4Riding.GetEntity() ) {
+		StopFiring();
+		weapon.GetEntity()->PresentWeapon( false );
+		return;
+	}
+
 	if ( g_dragEntity.GetBool() ) {
 		StopFiring();
 		weapon.GetEntity()->LowerWeapon();
@@ -5048,6 +5062,12 @@ void idPlayer::UpdateWeapon( void ) {
 		Weapon_GUI();
 	} else	if ( focusCharacter && ( focusCharacter->health > 0 ) ) {
 		Weapon_NPC();
+	} else if ( quake4VehicleFocus.GetEntity() && ( usercmd.buttons & BUTTON_ATTACK ) && !( oldButtons & BUTTON_ATTACK ) ) {
+		StopFiring();
+		buttonMask |= BUTTON_ATTACK;
+		quake4VehicleFocus.GetEntity()->Enter( this, NULL, false );
+		weapon.GetEntity()->PresentWeapon( false );
+		return;
 	} else {
 		Weapon_Combat();
 	}
@@ -5369,6 +5389,15 @@ void idPlayer::UpdateFocus( void ) {
 		return;
 	}
 
+	quake4VehicleFocus = NULL;
+	if ( quake4Riding.GetEntity() ) {
+		ClearFocus();
+		if ( cursor && oldTalkCursor ) {
+			cursor->SetStateInt( "talkcursor", 0 );
+		}
+		return;
+	}
+
 	start = GetEyePosition();
 	end = start + viewAngles.ToForward() * 80.0f;
 #if defined(BOOM3_VR)
@@ -5395,6 +5424,20 @@ void idPlayer::UpdateFocus( void ) {
 			lastMPAim = MPAim;
 			MPAim = iclient;
 			lastMPAimTime = gameLocal.realClientTime;
+		}
+	}
+
+	if ( com_quake4 && !gameLocal.isMultiplayer ) {
+		gameLocal.clip.TracePoint( trace, start, start + viewAngles.ToForward() * 160.0f, MASK_SHOT_RENDERMODEL, this );
+		ent = trace.fraction < 1.0f ? gameLocal.entities[ trace.c.entityNum ] : NULL;
+		if ( ent && ent->IsType( idQuake4Vehicle::Type ) ) {
+			idQuake4Vehicle *vehicle = static_cast<idQuake4Vehicle *>( ent );
+			if ( vehicle->CanBeEntered() && trace.fraction * 160.0f < vehicle->EnterDistance() ) {
+				ClearFocus();
+				quake4VehicleFocus = vehicle;
+				talkCursor = 1;
+				focusTime = gameLocal.time + FOCUS_TIME;
+			}
 		}
 	}
 
@@ -5926,6 +5969,8 @@ void idPlayer::UpdateViewAngles( void ) {
 			// don't let the player look up more than 89 degrees while noclipping
 			viewAngles.pitch = -89.0f;
 		}
+	} else if ( quake4Riding.GetEntity() ) {
+		quake4Riding.GetEntity()->LimitAim( this, viewAngles );
 	} else if ( mountedObject ) {
 		int yaw_min, yaw_max, varc;
 
@@ -6630,6 +6675,11 @@ void idPlayer::UseVehicle( void ) {
 	idVec3 start, end;
 	idEntity *ent;
 
+	if ( quake4VehicleFocus.GetEntity() ) {
+		quake4VehicleFocus.GetEntity()->Enter( this, NULL, false );
+		return;
+	}
+
 	if ( GetBindMaster() && GetBindMaster()->IsType( idAFEntity_Vehicle::Type ) ) {
 		Show();
 		static_cast<idAFEntity_Vehicle*>(GetBindMaster())->Use( this );
@@ -6663,6 +6713,11 @@ void idPlayer::PerformImpulse( int impulse ) {
 		msg.BeginWriting();
 		msg.WriteBits( impulse, 6 );
 		ClientSendEvent( EVENT_IMPULSE, &msg );
+	}
+
+	if ( quake4Riding.GetEntity() && ( impulse <= IMPULSE_15 || impulse == IMPULSE_40 || impulse == IMPULSE_41 ) ) {
+		quake4Riding.GetEntity()->Impulse( this, impulse );
+		return;
 	}
 
 	if ( impulse >= IMPULSE_0 && impulse <= IMPULSE_12 ) {
@@ -7178,7 +7233,7 @@ void idPlayer::Move( void ) {
 	} else if ( gameLocal.inCinematic || gameLocal.GetCamera() || privateCameraView || ( influenceActive == INFLUENCE_LEVEL2 ) ) {
 		physicsObj.SetContents( CONTENTS_BODY );
 		physicsObj.SetMovementType( PM_FREEZE );
-	} else if ( mountedObject ) {
+	} else if ( mountedObject || quake4Riding.GetEntity() ) {
 		physicsObj.SetContents( 0 );
 		physicsObj.SetMovementType( PM_FREEZE );
 	} else {
@@ -7210,7 +7265,7 @@ void idPlayer::Move( void ) {
 		newEyeOffset = pm_deadviewheight.GetFloat();
 	} else if ( physicsObj.IsCrouching() ) {
 		newEyeOffset = pm_crouchviewheight.GetFloat();
-	} else if ( GetBindMaster() && GetBindMaster()->IsType( idAFEntity_Vehicle::Type ) ) {
+	} else if ( quake4Riding.GetEntity() || ( GetBindMaster() && GetBindMaster()->IsType( idAFEntity_Vehicle::Type ) ) ) {
 		newEyeOffset = 0.0f;
 	} else {
 		newEyeOffset = pm_normalviewheight.GetFloat();
@@ -7447,6 +7502,9 @@ void idPlayer::HudEvent( const char *event ) {
 	if ( hud ) {
 		hud->HandleNamedEvent( event );
 	}
+	if ( quake4Riding.GetEntity() ) {
+		quake4Riding.GetEntity()->HudEvent( event );
+	}
 }
 
 /*
@@ -7536,7 +7594,10 @@ void idPlayer::ThinkTurn( void ) {
 	}
 
 	// zooming
-	if ( ( usercmd.buttons ^ oldCmd.buttons ) & BUTTON_ZOOM ) {
+	if ( quake4Riding.GetEntity() ) {
+		// its guns have their own
+		zoomFov.Init( 0.0f, 0.0f, DefaultFov(), DefaultFov() );
+	} else if ( ( usercmd.buttons ^ oldCmd.buttons ) & BUTTON_ZOOM ) {
 		if ( com_quake4 ) {
 			const float zoomTime = weapon.GetEntity() ? weapon.GetEntity()->Quake4ZoomTime() : 100.0f;
 			const bool closer = ( usercmd.buttons & BUTTON_ZOOM ) && weapon.GetEntity() && weapon.GetEntity()->Quake4Zooms();
@@ -7569,6 +7630,15 @@ void idPlayer::ThinkTurn( void ) {
 	}
 
 	EvaluateControls();
+
+	if ( quake4Riding.GetEntity() ) {
+		if ( usercmd.upmove > 0 && oldCmd.upmove <= 0 ) {
+			quake4Riding.GetEntity()->AskToLeave( this );
+		}
+		if ( quake4Riding.GetEntity() ) {
+			quake4Riding.GetEntity()->Drive( this );
+		}
+	}
 
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
@@ -8235,6 +8305,12 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	if ( !attacker )
 		attacker = gameLocal.world;
 
+	if ( quake4Riding.GetEntity() && quake4Riding.GetEntity()->Shields() ) {
+		// it is around the player
+		quake4Riding.GetEntity()->Damage( inflictor, attacker, dir, damageDefName, damageScale, location );
+		return;
+	}
+
 	if ( attacker->IsType( idAI::Type ) )
 	{
 		// don't take damage from monsters during influences
@@ -8480,7 +8556,7 @@ Looks through the scope of the gun, that is not seen itself then
 bool idPlayer::Quake4ScopeUp( void ) const {
 	const idWeapon *gun = weapon.GetEntity();
 
-	return ( usercmd.buttons & BUTTON_ZOOM ) && gun && gun->Quake4Zooms() && gun->Quake4ZoomGui() && zoomFov.IsDone( gameLocal.time ) && !focusGUIent;
+	return ( usercmd.buttons & BUTTON_ZOOM ) && !quake4Riding.GetEntity() && gun && gun->Quake4Zooms() && gun->Quake4ZoomGui() && zoomFov.IsDone( gameLocal.time ) && !focusGUIent;
 }
 
 /*
@@ -8520,6 +8596,11 @@ float idPlayer::CalcFov( bool honorZoom ) {
 
 	if ( influenceFov ) {
 		return influenceFov;
+	}
+
+	if ( quake4Riding.GetEntity() ) {
+		fov = honorZoom ? quake4Riding.GetEntity()->ZoomFov( this ) : 0.0f;
+		return fov > 1.0f ? fov : DefaultFov();
 	}
 
 	if ( zoomFov.IsDone( gameLocal.time ) ) {
@@ -9085,6 +9166,10 @@ void idPlayer::GetViewPos( idVec3 &origin, idMat3 &axis ) const {
 		angles.pitch = -15;
 		axis = angles.ToMat3();
 		origin = GetEyePosition();
+	} else if ( quake4Riding.GetEntity() ) {
+		quake4Riding.GetEntity()->RiderView( this, origin, axis );
+		angles = playerView.AngleOffset();
+		axis = angles.ToMat3() * axis;
 	} else {
 		origin = GetEyePosition() + viewBob;
 		angles = viewAngles + viewBobAngles + playerView.AngleOffset();
@@ -9130,6 +9215,35 @@ void idPlayer::CalculateFirstPersonView( void ) {
 	} else {
 		// offset for local bobbing and kicks
 		GetViewPos( firstPersonViewOrigin, firstPersonViewAxis );
+	}
+}
+
+/*
+===============
+idPlayer::Quake4Look
+===============
+*/
+void idPlayer::Quake4Look( void ) {
+	const idVec3 before = prevFirstPersonViewOrigin;
+	const int beforeTic = prevFirstPersonViewTic;
+
+	CalculateFirstPersonView();
+	// the same frame's, once more
+	prevFirstPersonViewOrigin = before;
+	prevFirstPersonViewTic = beforeTic;
+	CalculateRenderView();
+}
+
+/*
+===============
+idPlayer::Quake4Crosshair
+===============
+*/
+void idPlayer::Quake4Crosshair( const char *image ) {
+	if ( cursor && weapon.GetEntity() ) {
+		cursor->SetStateString( "crossImage", image ? image : weapon.GetEntity()->spawnArgs.GetString( "mtr_crosshair" ) );
+		cursor->StateChanged( gameLocal.time );
+		cursor->HandleNamedEvent( "weaponChange" );
 	}
 }
 

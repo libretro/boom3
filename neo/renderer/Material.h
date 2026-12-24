@@ -304,6 +304,7 @@ typedef enum {
 	CONTENTS_FLASHLIGHT_TRIGGER	= BIT(15),	// used for triggers that are activated by the flashlight
 
 	// contents used by utils
+	CONTENTS_VEHICLECLIP		= BIT(16),	// solid to Quake 4's vehicles
 	CONTENTS_AREAPORTAL			= BIT(20),	// portal separating renderer areas
 	CONTENTS_NOCSG				= BIT(21),	// don't cut this brush with CSG operations in the editor
 

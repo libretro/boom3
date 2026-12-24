@@ -33,6 +33,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/Force_Constant.h"
 #include "Entity.h"
 #include "AF.h"
+#include "physics/Physics_RigidBody.h"
+#include "physics/Physics_Monster.h"
+#include "Fx.h"
+#include "quake4_vehicle.h"
 
 /*
 ===============================================================================
@@ -594,6 +598,222 @@ protected:
 protected:
 	void					Event_SpawnHarvestEntity( void );
 
+};
+
+/*
+===============================================================================
+
+	Quake 4's vehicles
+
+	What moves, turns and fires, and when, is in quake4_vehicle.c. Here is what
+	of that is in the world: a hull that is animated, and seats in it. What a
+	seat has (turrets, guns, a lamp, hover pads) its definition says, part by
+	part.
+
+	Who rides in one is where the vehicle puts it, and has no weight or bounds
+	of its own; who plays sees and aims from the seat.
+
+===============================================================================
+*/
+
+const int QUAKE4_VEHICLE_SEATS		= 2;
+const int QUAKE4_VEHICLE_GUNS		= 3;
+const int QUAKE4_VEHICLE_BARRELS	= 6;
+const int QUAKE4_VEHICLE_PADS		= 4;
+
+// what a rider, or a driver, wants
+typedef struct {
+	float					forward;		// -1 to 1
+	float					left;
+	idAngles				aim;
+	bool					hasAim;
+	int						fire;			// a gun, or -1
+} quake4VehicleCommand_t;
+
+typedef struct {
+	const idDict *			def;
+	quake4_vehicle_gun_t	works;
+	quake4_vehicle_gun_state_t	state;
+	jointHandle_t			barrels[ QUAKE4_VEHICLE_BARRELS ];
+	idDict					projectile;
+} quake4VehicleGun_t;
+
+typedef struct {
+	const idDict *			def;			// NULL if there is no such seat
+	idEntityPtr<idActor>	rider;
+	idVec3					entered;		// where the rider came from, as the hull sees it
+	jointHandle_t			eyeJoint;
+	jointHandle_t			driverJoint;
+	jointHandle_t			yawJoint;
+	jointHandle_t			pitchJoint;
+	const idDict *			yawDef;
+	const idDict *			pitchDef;
+	const idDict *			scripts;
+	float					yaw;			// of the turret, from the hull
+	float					pitch;
+	idAngles				aim;			// what the rider looks at
+	int						numGuns;
+	int						gun;			// the one in use
+	quake4VehicleGun_t		guns[ QUAKE4_VEHICLE_GUNS ];
+	const idDict *			lampDef;
+	jointHandle_t			lampJoint;
+	idQuake4Lamp			lamp;
+	int						pressed;		// for the scripts: 1 attack, 2 forward, 4 back
+} quake4VehicleSeat_t;
+
+class idQuake4Driver;
+
+extern const idEventDef EV_Quake4EnterVehicle;
+extern const idEventDef EV_Quake4ExitVehicle;
+
+class idQuake4Vehicle : public idAnimatedEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Vehicle );
+
+							idQuake4Vehicle();
+							~idQuake4Vehicle();
+
+	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
+	virtual void			Think( void );
+	virtual void			Hide( void );
+	virtual void			Show( void );
+	virtual void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
+	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
+	virtual bool			GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis );
+
+	bool					Enter( idActor *who, idQuake4Driver *driver, bool force );
+	void					Leave( idActor *who, idQuake4Driver *driver, bool force );
+	// who rides asks to get out: a script may have to say something first
+	void					AskToLeave( idActor *who );
+
+	// what who plays has to do with it
+	bool					CanBeEntered( void ) const;
+	float					EnterDistance( void ) const;
+	void					Drive( idPlayer *player );
+	void					RiderView( const idActor *who, idVec3 &origin, idMat3 &axis );
+	void					LimitAim( const idActor *who, idAngles &aim ) const;
+	void					Impulse( idPlayer *player, int impulse );
+	bool					OwnHud( void ) const { return hud != NULL; }
+	void					DrawHud( idPlayer *player );
+	void					HudEvent( const char *name );
+	float					ZoomFov( const idPlayer *player ) const;
+	bool					Shields( void ) const { return kind != VEHICLE_STATIC && fl.takedamage; }
+
+private:
+	typedef enum {
+		VEHICLE_STATIC,			// a gun, a seat on something that moves
+		VEHICLE_HOVER,
+		VEHICLE_WALKER
+	} vehicleKind_t;
+
+	vehicleKind_t			kind;
+	idPhysics_RigidBody		hoverPhysics;
+	idPhysics_Monster		walkPhysics;
+	idClipModel *			combatModel;
+	idUserInterface *		hud;
+	quake4VehicleSeat_t		seats[ QUAKE4_VEHICLE_SEATS ];
+	idEntityPtr<idQuake4Driver>	driver;
+
+	bool					locked;
+	bool					noWeapons;
+	bool					noMovement;
+	bool					powered;
+	int						leaveTime;
+	int						steppedFrame;
+	int						crushTime;
+	int						crashTime;
+	int						hitFrame;		// the last that hit it, so none does twice
+	const idDict *			hitDef;
+
+	quake4_vehicle_hull_t	hull;
+	quake4_vehicle_hull_state_t	hullState;
+	quake4_vehicle_walk_state_t	walkState;
+	quake4_vehicle_hover_t	hover;
+	idVec3					pads[ QUAKE4_VEHICLE_PADS ];
+	int						numPads;
+	float					padHeight;
+	float					turnRate;
+	float					hoverBounce;
+	float					turning;		// a hovering one, degrees a second
+	float					hullYaw;		// of a walker, whose physics do not turn
+	int						scriptedAnim;	// 1 plays one, 2 loops one
+	bool					scriptedIdle;
+	float					railPlace;		// along a spline, for what is on one
+	float					railSpeed;
+
+	void					LoadDefs( void );
+	void					LoadSeat( quake4VehicleSeat_t &seat, const idDict *def );
+	void					LoadGun( quake4VehicleGun_t &gun, const idDict *def );
+	quake4VehicleSeat_t *	SeatOf( const idActor *who );
+	const quake4VehicleSeat_t *	SeatOf( const idActor *who ) const;
+	idMat3					Frame( const quake4VehicleSeat_t &seat ) const;
+	idMat3					HullAxis( void ) const;
+
+	void					Step( void );
+	void					Command( int seat, quake4VehicleCommand_t &command );
+	void					Turn( quake4VehicleSeat_t &seat, const quake4VehicleCommand_t &command );
+	void					Fire( quake4VehicleSeat_t &seat, int gunNum );
+	void					Hover( const quake4VehicleCommand_t &command );
+	void					Walk( const quake4VehicleCommand_t &command );
+	void					Rail( const quake4VehicleCommand_t &command );
+	void					Crush( idEntity *ent, const char *damageDefName );
+	void					TouchForRider( void );
+	void					PlaceRiders( void );
+	void					SetPowered( bool on );
+	void					Call( const char *function );
+	void					ShowCrosshair( idPlayer *player, const quake4VehicleSeat_t &seat ) const;
+	void					Explode( idEntity *attacker );
+	void					LinkCombat( void );
+	void					ReadDecls( idRestoreGame *savefile );
+
+	void					Event_Lock( int on );
+	void					Event_IsLocked( void );
+	void					Event_EnableWeapon( void );
+	void					Event_DisableWeapon( void );
+	void					Event_EnableMovement( void );
+	void					Event_DisableMovement( void );
+	void					Event_ScriptedAnim( const char *animName, float blendFrames, float loop, float endWithIdle );
+	void					Event_ScriptedDone( void );
+	void					Event_SetHealth( float newHealth );
+};
+
+/*
+===============================================================================
+
+	func_vehicle_driver: one that is not seen, and drives as a level says
+
+===============================================================================
+*/
+
+class idQuake4Driver : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Driver );
+
+							idQuake4Driver();
+
+	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
+	void					Command( idQuake4Vehicle *vehicle, const idVec3 &eye, float yaw, quake4VehicleCommand_t &command );
+	void					Left( void );
+
+private:
+	idEntityPtr<idQuake4Vehicle>	vehicle;
+	idEntityPtr<idEntity>	place;			// where it goes
+	idEntityPtr<idEntity>	enemy;
+	int						fireGun;
+	int						fireUntil;
+
+	void					Event_PostSpawn( void );
+	void					Event_Activate( idEntity *activator );
+	void					Event_EnterVehicle( idEntity *ent );
+	void					Event_ExitVehicle( float force );
+	void					Event_FireWeapon( float gun, float seconds );
+	void					Event_LookAt( idEntity *ent );
 };
 
 #endif /* !__GAME_AFENTITY_H__ */

@@ -1936,6 +1936,8 @@ void idThread::Event_SendNamedEvent( int guiNum, const char *eventName ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player && player->hud && guiNum == 0 ) {
 		player->hud->HandleNamedEvent( eventName );
+	} else if ( player && guiNum == 2 && player->quake4Riding.GetEntity() ) {
+		player->quake4Riding.GetEntity()->HudEvent( eventName );
 	}
 }
 

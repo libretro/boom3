@@ -350,11 +350,22 @@ reference frames stay the same.
 - **A level's script waits for its characters.** An order (`scriptedMove`
   and the like) always ends, also where there is no way to the place. A
   character still hidden is not in its place yet, nor dead.
+- **Vehicles** are one class, `idQuake4Vehicle` (`neo/d3xp/AFEntity.cpp`):
+  what one has and can do is in its defs, part by part. The numbers (how
+  it hovers, walks, turns and fires, its shield) are in
+  `neo/d3xp/quake4_vehicle.c`, tested by `tools/quake4_vehicle`. For a
+  player it runs in the player's own frame, so nothing of the controls is
+  a frame late; what is bound to a mover runs after it. A tank with a
+  driver is not moved by the rigid body physics, which stop at each contact.
+- **Collision comes from the game's own `.cm`**, whatever its checksum. One
+  made of the `.map` here lacks the brushes in groups (`func_group`), so a
+  floor here and there, and is not saved.
 - Voices are in a directory for each language: `sound/vo/` in a sound
   shader is `sound/vo_<sys_lang>/`, or `sound/vo_english/`.
 - **A character has its place in saves.** What is added to `idAI` or any
   other class for it is saved behind `com_quake4`, so Doom 3's saves
-  stay as they are.
+  stay as they are. When what is saved for Quake 4 changes, raise the
+  number in `idProgram::CalculateChecksum`.
 
 ## Copies of the scene
 

@@ -369,6 +369,7 @@ public:
 	idDragEntity			dragEntity;
 
 	idFuncMountedObject	*	mountedObject;
+	idEntityPtr<class idQuake4Vehicle>	quake4VehicleFocus;	// the one it could get into
 	idEntityPtr<idLight>	enviroSuitLight;
 
 	bool					healthRecharge;
@@ -390,6 +391,9 @@ public:
 	void					Spawn( void );
 	void					Think( void );
 	void					ThinkTurn( void );
+
+	void					Quake4Look( void );				// again, once what it rides in has moved
+	void					Quake4Crosshair( const char *image );	// NULL for that of the weapon in hand
 
 	// on the HUD, and on the other co-operative player's too
 	void					HudEvent( const char *event );

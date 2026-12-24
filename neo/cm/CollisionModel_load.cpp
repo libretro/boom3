@@ -3433,7 +3433,9 @@ void idCollisionModelManagerLocal::BuildModels( const idMapFile *mapFile ) {
 		procNodes = NULL;
 
 		// write the collision models to a file
-		WriteCollisionModelsToFile( mapFile->GetName(), 0, numModels, mapFile->GetGeometryCRC() );
+		if ( !com_quake4 ) {
+			WriteCollisionModelsToFile( mapFile->GetName(), 0, numModels, mapFile->GetGeometryCRC() );
+		}
 	}
 
 	timer.Stop();
@@ -3626,6 +3628,14 @@ idCollisionModelManagerLocal::LoadModel
 */
 cmHandle_t idCollisionModelManagerLocal::LoadModel( const char *modelName, const bool precache ) {
 	int handle;
+
+	idStr slashes;
+	if ( com_quake4 && strchr( modelName, '\\' ) ) {
+		// what is in the file has them the other way
+		slashes = modelName;
+		slashes.BackSlashesToSlashes();
+		modelName = slashes;
+	}
 
 	handle = FindModel( modelName );
 	if ( handle >= 0 ) {
