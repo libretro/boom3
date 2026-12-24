@@ -504,7 +504,9 @@ SOURCES_C	:=\
 	$(CORE_DIR)/d3xp/ai/quake4_ai.c \
 	$(CORE_DIR)/d3xp/quake4_vehicle.c \
 	$(CORE_DIR)/d3xp/quake4_track.c \
+	$(CORE_DIR)/d3xp/quake4_debris.c \
 	$(CORE_DIR)/renderer/quake4_fx.c \
+	$(CORE_DIR)/renderer/quake4_types.c \
 	$(CORE_DIR)/renderer/image_job.c \
 	$(CORE_DIR)/sound/wav_job.c \
 	$(CORE_DIR)/sys/libretro/link_port.c \

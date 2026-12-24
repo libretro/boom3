@@ -86,6 +86,8 @@ idMaterial::CommonInit
 void idMaterial::CommonInit() {
 	desc = "<none>";
 	quake4Type = 0;
+	quake4Image = "";
+	quake4Map = NULL;
 	renderBump = "";
 	contentFlags = CONTENTS_SOLID;
 	surfaceFlags = SURFTYPE_NONE;
@@ -180,6 +182,8 @@ void idMaterial::FreeData() {
 		R_StaticFree( stages );
 		stages = NULL;
 	}
+	Mem_Free( quake4Map );
+	quake4Map = NULL;
 	texgen = TG_EXPLICIT;
 	if ( expressionRegisters != NULL ) {
 		R_StaticFree( expressionRegisters );
@@ -1853,6 +1857,45 @@ const char *idMaterial::GetQuake4Type( void ) const {
 	return quake4TypeNames[ quake4Type ];
 }
 
+const char *idMaterial::GetQuake4TypeAt( float s, float t ) const {
+	return quake4TypeNames[ quake4Map ? quake4_types_at( quake4Map, s, t ) : quake4Type ];
+}
+
+void idMaterial::LoadQuake4Maps( void ) {
+	quake4_types_key_t	key;
+	void *				text = NULL;
+	const int			length = com_quake4 ? fileSystem->ReadFile( "materials/types/types.mtt", &text ) : 0;
+
+	if ( !text ) {
+		return;
+	}
+	quake4_types_key( &key, (const char *)text, length, Quake4TypeFor );
+	fileSystem->FreeFile( text );
+
+	const int num = declManager->GetNumDecls( DECL_MATERIAL );
+	for ( int i = 0; i < num; i++ ) {
+		// const, but for what is worked out later
+		idMaterial *material = const_cast<idMaterial *>( declManager->MaterialByIndex( i, false ) );
+		byte *		pic = NULL;
+		int			width = 0, height = 0;
+
+		if ( !material || !material->quake4Image.Length() || material->quake4Map ) {
+			continue;
+		}
+		R_LoadImageProgram( material->quake4Image, &pic, &width, &height, NULL );
+		if ( pic ) {
+			quake4_types_map_t *map = (quake4_types_map_t *)Mem_Alloc( sizeof( quake4_types_map_t ) );
+			if ( quake4_types_make( map, &key, pic, width, height ) ) {
+				material->quake4Map = map;
+			} else {
+				Mem_Free( map );
+			}
+			R_StaticFree( pic );
+		}
+		material->quake4Image = "";		// once is enough, also where there is none
+	}
+}
+
 /*
 =================
 idMaterial::ParseMaterial
@@ -1920,7 +1963,12 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			src.SkipRestOfLine();
 			continue;
 		}
-		else if ( !token.Icmp( "materialImage" ) || !token.Icmp( "portalImage" )
+		else if ( !token.Icmp( "materialImage" ) ) {
+			quake4Image = R_ParsePastImageProgram( src );
+			src.SkipRestOfLine();
+			continue;
+		}
+		else if ( !token.Icmp( "portalImage" )
 				|| !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) {
 			src.SkipRestOfLine();
 			continue;

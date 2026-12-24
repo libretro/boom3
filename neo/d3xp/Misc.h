@@ -312,6 +312,30 @@ private:
 };
 
 
+// Quake 4: gives health to who holds its button
+class idQuake4HealStation : public idAnimated {
+public:
+	CLASS_PROTOTYPE( idQuake4HealStation );
+
+						idQuake4HealStation();
+
+	void				Save( idSaveGame *savefile ) const;
+	void				Restore( idRestoreGame *savefile );
+	void				Spawn( void );
+	virtual void		Think( void );
+	virtual bool		HandleSingleGuiCommand( idEntity *entityGui, idLexer *src );
+
+private:
+	int					left;
+	int					nextTime;
+	idEntityPtr<idEntity>	user;
+
+	void				Begin( idEntity *who );
+	void				End( void );
+	void				ShowLeft( void );
+};
+
+
 /*
 ===============================================================================
 

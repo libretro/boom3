@@ -73,6 +73,9 @@ public:
 
 	void				SetAttacker( idEntity *ent );
 
+	virtual void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
+	virtual void			AddDamageEffect( const trace_t &collision, const idVec3 &velocity, const char *damageDefName );
+
 protected:
 	idPhysics_RigidBody		physicsObj;				// physics object
 	idStr				brokenModel;			// model set when health drops down to or below zero
@@ -91,6 +94,15 @@ protected:
 	bool				canDamage;				// only apply damage when this is set
 	int				nextDamageTime;			// next time the movable can hurt the player
 	int				nextSoundTime;			// next time the moveable can make a sound
+
+	// Quake 4: what becomes of a barrel that is hit, one stage after another
+	int						quake4Stage;			// 0 while nothing has happened to it
+	int						quake4Holes;
+	int						quake4Loop;				// the effect of the stage
+
+	const idDict *			Quake4StageDef( int stage ) const;
+	void					Quake4EnterStage( int stage );
+	void					Event_Quake4NextStage( void );
 
 	const idMaterial *		GetRenderModelMaterial( void ) const;
 	void				BecomeNonSolid( void );

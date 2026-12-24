@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "Mover.h"
 #include "Misc.h"
+#include "Moveable.h"
 #include "WorldSpawn.h"
 #include "Sound.h"
 
@@ -2312,4 +2313,275 @@ void idQuake4Spawner::Event_GetActive( float index ) {
 
 	NumActive();
 	idThread::ReturnEntity( i >= 0 && i < spawned.Num() ? spawned[ i ].GetEntity() : NULL );
+}
+
+/*
+===============================================================================
+
+	What Quake 4 has the player told
+
+===============================================================================
+*/
+
+const idEventDef EV_Quake4Hide( "<quake4Hide>", NULL );
+
+CLASS_DECLARATION( idEntity, idQuake4Notice )
+	EVENT( EV_Activate,		idQuake4Notice::Event_Activate )
+	EVENT( EV_Quake4Hide,	idQuake4Notice::Event_Hide )
+END_CLASS
+
+void idQuake4Notice::Event_Activate( idEntity *activator ) {
+	const char *kind = spawnArgs.GetString( "spawnclass" );
+	idPlayer *player = gameLocal.GetLocalPlayer();
+
+	if ( !player ) {
+		return;
+	}
+	if ( !idStr::Icmp( kind, "rvFuncSaveGame" ) ) {
+		if ( player->health > 0 && !gameLocal.sessionCommand.Length() ) {
+			gameLocal.sessionCommand = "autosave";
+		}
+	} else {
+		if ( !EventIsPosted( &EV_Quake4Hide ) ) {
+			player->HudEvent( "showExit" );
+		}
+		CancelEvents( &EV_Quake4Hide );
+		PostEventMS( &EV_Quake4Hide, 3000 );
+	}
+}
+
+void idQuake4Notice::Event_Hide( void ) {
+	if ( gameLocal.GetLocalPlayer() ) {
+		gameLocal.GetLocalPlayer()->HudEvent( "hideExit" );
+	}
+}
+
+const idEventDef EV_Quake4Over( "<quake4Over>", NULL );
+
+CLASS_DECLARATION( idEntity, idQuake4Failure )
+	EVENT( EV_Activate,		idQuake4Failure::Event_Activate )
+	EVENT( EV_Quake4Over,	idQuake4Failure::Event_Over )
+END_CLASS
+
+void idQuake4Failure::Event_Activate( idEntity *activator ) {
+	if ( EventIsPosted( &EV_Quake4Over ) || !gameLocal.GetLocalPlayer() ) {
+		return;
+	}
+	gameLocal.GetLocalPlayer()->FailObjective( spawnArgs.GetString( "objectivetitle" ), spawnArgs.GetString( "objectivetext" ) );
+	// the hud takes three seconds to go black
+	PostEventMS( &EV_Quake4Over, 6000 );
+}
+
+void idQuake4Failure::Event_Over( void ) {
+	gameLocal.sessionCommand = "died";
+}
+
+const idEventDef EV_Quake4SetMaxBossHealth( "setMaxBossHealth", "f" );
+const idEventDef EV_Quake4SetShieldPercent( "setShieldPercent", "f" );
+const idEventDef EV_Quake4AllowShieldBar( "allowShieldBar", "f" );
+const idEventDef EV_Quake4AllowShieldWarnBar( "allowShieldWarnBar", "f" );
+
+CLASS_DECLARATION( idEntity, idQuake4BossBattle )
+	EVENT( EV_Activate,					idQuake4BossBattle::Event_Activate )
+	EVENT( EV_Quake4SetMaxBossHealth,	idQuake4BossBattle::Event_SetMaxBossHealth )
+	EVENT( EV_Quake4SetShieldPercent,	idQuake4BossBattle::Event_SetShieldPercent )
+	EVENT( EV_Quake4AllowShieldBar,		idQuake4BossBattle::Event_AllowShieldBar )
+	EVENT( EV_Quake4AllowShieldWarnBar,	idQuake4BossBattle::Event_AllowShieldWarnBar )
+END_CLASS
+
+idQuake4BossBattle::idQuake4BossBattle() {
+	on = false;
+	most = 0.0f;
+	shield = 0.0f;
+}
+
+void idQuake4BossBattle::Save( idSaveGame *savefile ) const {
+	savefile->WriteBool( on );
+	savefile->WriteFloat( most );
+	savefile->WriteFloat( shield );
+}
+
+void idQuake4BossBattle::Restore( idRestoreGame *savefile ) {
+	savefile->ReadBool( on );
+	savefile->ReadFloat( most );
+	savefile->ReadFloat( shield );
+}
+
+void idQuake4BossBattle::Event_Activate( idEntity *activator ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+
+	if ( on || !player ) {
+		return;
+	}
+	on = true;
+	if ( most <= 0.0f && targets.Num() && targets[ 0 ].GetEntity() ) {
+		most = targets[ 0 ].GetEntity()->health;
+	}
+	StartSound( "snd_activate", SND_CHANNEL_ANY, 0, false, NULL );
+	player->HudEvent( "showBossBar" );
+	BecomeActive( TH_THINK );
+}
+
+void idQuake4BossBattle::Think( void ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	const idEntity *boss = targets.Num() ? targets[ 0 ].GetEntity() : NULL;
+
+	if ( !on || !player ) {
+		BecomeInactive( TH_THINK );
+		return;
+	}
+	if ( !boss || boss->health <= 0 ) {
+		on = false;
+		player->HudEvent( "hideBossShieldWarn" );
+		player->HudEvent( "hideBossShieldBar" );
+		player->HudEvent( "hideBossBar" );
+		BecomeInactive( TH_THINK );
+		return;
+	}
+	player->HudState( "boss_health", va( "%d", Min( boss->health, (int)most ) ) );
+	player->HudState( "boss_maxhealth", va( "%d", (int)most ) );
+	player->HudState( "boss_shield_percent", va( "%g", shield ) );
+}
+
+void idQuake4BossBattle::Event_SetMaxBossHealth( float health ) {
+	most = health;
+}
+
+void idQuake4BossBattle::Event_SetShieldPercent( float percent ) {
+	shield = percent;
+}
+
+void idQuake4BossBattle::Event_AllowShieldBar( float allow ) {
+	if ( gameLocal.GetLocalPlayer() ) {
+		gameLocal.GetLocalPlayer()->HudEvent( allow != 0.0f ? "showBossShieldBar" : "hideBossShieldBar" );
+	}
+}
+
+void idQuake4BossBattle::Event_AllowShieldWarnBar( float allow ) {
+	if ( gameLocal.GetLocalPlayer() ) {
+		gameLocal.GetLocalPlayer()->HudEvent( allow != 0.0f ? "showBossShieldWarn" : "hideBossShieldWarn" );
+	}
+}
+
+/*
+===============================================================================
+
+	idQuake4Conveyor
+
+	A brush that is not seen, about where the top of the belt is that can be
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idEntity, idQuake4Conveyor )
+	EVENT( EV_FindTargets,	idQuake4Conveyor::Event_FindTargets )
+END_CLASS
+
+idQuake4Conveyor::idQuake4Conveyor() {
+	way.Zero();
+}
+
+void idQuake4Conveyor::Spawn( void ) {
+	float angle;
+
+	// its angle is where things go, not how it lies
+	GetPhysics()->SetAxis( mat3_identity );
+	GetPhysics()->SetContents( GetPhysics()->GetContents() );
+	if ( !spawnArgs.GetFloat( "moveAngle", "0", angle ) ) {
+		spawnArgs.GetFloat( "angle", "0", angle );
+	}
+	way = idAngles( 0.0f, angle, 0.0f ).ToForward() * spawnArgs.GetFloat( "speed" );
+	PostEventMS( &EV_FindTargets, 0 );
+	BecomeActive( TH_THINK );
+}
+
+void idQuake4Conveyor::Save( idSaveGame *savefile ) const {
+	savefile->WriteVec3( way );
+}
+
+void idQuake4Conveyor::Restore( idRestoreGame *savefile ) {
+	savefile->ReadVec3( way );
+}
+
+void idQuake4Conveyor::Event_FindTargets( void ) {
+	FindTargets();
+	idEntity *from = targets.Num() ? targets[ 0 ].GetEntity() : NULL;
+	idEntity *to = from ? gameLocal.FindEntity( from->spawnArgs.GetString( "target" ) ) : NULL;
+
+	if ( to ) {
+		idVec3 dir = to->GetPhysics()->GetOrigin() - from->GetPhysics()->GetOrigin();
+		if ( dir.Normalize() > 0.0f ) {
+			way = dir * spawnArgs.GetFloat( "speed" );
+		}
+	}
+}
+
+void idQuake4Conveyor::Think( void ) {
+	idEntity *list[ MAX_GENTITIES ];
+	idVec3 up = -gameLocal.GetGravity();
+	const float speed = way.Length();
+	const float over = 14.0f;		// what the brush is below what they lie on, or above it
+	const float under = 8.0f;
+	trace_t tr;
+	idClipModel *belt = GetPhysics()->GetClipModel();
+
+	if ( !belt || speed <= 0.0f || gameLocal.msec <= 0 ) {
+		return;
+	}
+	up.Normalize();
+	idBounds bounds = GetPhysics()->GetAbsBounds();
+	bounds.AddPoint( bounds[ 1 ] + up * over );
+	const int num = gameLocal.clip.EntitiesTouchingBounds( bounds, -1, list, MAX_GENTITIES );
+	const idVec3 dir = way / speed;
+
+	for ( int i = 0; i < num; i++ ) {
+		idEntity *ent = list[ i ];
+		idPhysics *physics = ent->GetPhysics();
+
+		if ( ent == this || ent->IsHidden() || ent->IsBound() ) {
+			continue;
+		}
+		if ( ent->IsType( idActor::Type ) && !physics->IsType( idPhysics_AF::Type ) ) {
+			if ( ent->IsType( idPlayer::Type ) && ( static_cast<idPlayer *>( ent )->noclip || static_cast<idPlayer *>( ent )->quake4Riding.GetEntity() ) ) {
+				continue;
+			}
+			const idVec3 from = physics->GetOrigin();
+			gameLocal.clip.Translation( tr, from, from - up, physics->GetClipModel(), physics->GetClipModel()->GetAxis(), physics->GetClipMask(), ent );
+			if ( tr.fraction >= 1.0f ) {
+				continue;		// in the air
+			}
+			// the one it is in the middle of: two that meet do not add up
+			gameLocal.clip.TranslationModel( tr, from + up * under, from - up * over, NULL, mat3_identity, -1,
+				belt->Handle(), belt->GetOrigin(), belt->GetAxis() );
+			if ( tr.fraction >= 1.0f ) {
+				continue;
+			}
+			physics->SaveState();
+			gameLocal.clip.Translation( tr, from, from + way * MS2SEC( gameLocal.msecPrecise ), physics->GetClipModel(), physics->GetClipModel()->GetAxis(), physics->GetClipMask(), ent );
+			if ( tr.fraction > 0.0f ) {
+				physics->SetOrigin( tr.endpos );
+				physics->SetPushed( gameLocal.msec );
+			}
+		} else if ( ent->IsType( idMoveable::Type ) || ent->IsType( idAFEntity_Base::Type ) || ent->IsType( idMoveableItem::Type ) ) {
+			for ( int j = 0; j < physics->GetNumClipModels(); j++ ) {
+				idClipModel *part = physics->GetClipModel( j );
+				if ( !part || !part->IsTraceModel() ) {
+					continue;
+				}
+				gameLocal.clip.TranslationModel( tr, part->GetOrigin() + up * under, part->GetOrigin() - up * over, part, part->GetAxis(), -1,
+					belt->Handle(), belt->GetOrigin(), belt->GetAxis() );
+				if ( tr.fraction >= 1.0f ) {
+					continue;
+				}
+				if ( physics->IsAtRest() ) {
+					physics->Activate();
+				}
+				idVec3 velocity = physics->GetLinearVelocity( j );
+				const float along = velocity * dir;
+				// as rubbing on it would, in about a tenth of a second
+				velocity += dir * ( speed - along ) * ( 1.0f - idMath::Exp( -10.0f * MS2SEC( gameLocal.msecPrecise ) ) );
+				physics->SetLinearVelocity( velocity, j );
+			}
+		}
+	}
 }

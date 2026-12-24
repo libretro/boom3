@@ -233,6 +233,8 @@ public:
 	int					mapLoadBudget;		// what is left of this frame's
 	bool				mapLoadInsidePhase;	// re-entrancy guard: true while a phase runs
 	idStr				mapLoadAutosaveMapName;
+	idStr				autosaveMap;			// where and when the game last asked for a save
+	int					autosaveTime;
 
 	// we don't want to redraw the loading screen for every single
 	// console print that happens

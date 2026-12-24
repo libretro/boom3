@@ -212,6 +212,9 @@ public:
 
 	// Used to manage divergent time-lines
 	virtual void				SelectTimeGroup( int timeGroup ) = 0;
+	// Quake 4's hud says so when the game has been saved
+	virtual void				SaveMessage( void ) = 0;
+
 	virtual int					GetTimeGroupTime( int timeGroup ) = 0;
 
 	virtual void				GetBestGameType( const char* map, const char* gametype, char buf[ MAX_STRING_CHARS ] ) = 0;

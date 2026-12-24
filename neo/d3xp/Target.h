@@ -607,6 +607,65 @@ private:
 	void						Event_Activate( idEntity *activator );
 };
 
+// says to save, and that the way out is near
+class idQuake4Notice : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Notice );
+
+private:
+	void						Event_Activate( idEntity *activator );
+	void						Event_Hide( void );
+};
+
+// ends the game: somebody who was to live has died
+class idQuake4Failure : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Failure );
+
+private:
+	void						Event_Activate( idEntity *activator );
+	void						Event_Over( void );
+};
+
+// shows how its target is doing
+class idQuake4BossBattle : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4BossBattle );
+
+								idQuake4BossBattle();
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
+	virtual void				Think( void );
+
+private:
+	bool						on;
+	float						most;
+	float						shield;
+
+	void						Event_Activate( idEntity *activator );
+	void						Event_SetMaxBossHealth( float health );
+	void						Event_SetShieldPercent( float percent );
+	void						Event_AllowShieldBar( float allow );
+	void						Event_AllowShieldWarnBar( float allow );
+};
+
+// carries off what stands or lies on it
+class idQuake4Conveyor : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Conveyor );
+
+								idQuake4Conveyor();
+	void						Spawn( void );
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
+	virtual void				Think( void );
+
+private:
+	idVec3						way;			// how fast, and where to
+
+	void						Event_FindTargets( void );
+};
+
 class idQuake4AITrigger : public idEntity {
 public:
 	CLASS_PROTOTYPE( idQuake4AITrigger );

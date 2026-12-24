@@ -260,6 +260,7 @@ typedef struct modelTrace_s {
 	const idMaterial *		material;			// material of hit surface
 	const renderEntity_t *	entity;				// render entity that was hit
 	int						jointNumber;		// md5 joint nearest to the hit triangle
+	const char *			quake4Type;			// Quake 4: what the surface is made of there, set by Trace
 } modelTrace_t;
 
 

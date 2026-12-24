@@ -346,6 +346,7 @@ void idSessionLocal::Clear() {
 	mapLoadReloadingSameMap = false;
 	mapLoadStartTime = 0;
 	mapLoadPendingAutosave = false;
+	autosaveTime = 0;
 	mapLoadPendingSaveGameClose = false;
 	mapLoadInsidePhase = false;
 
@@ -2499,6 +2500,10 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		pauseWorld->UnPause();
 	}
 
+	if ( com_quake4 && !overrideFile ) {
+		game->SaveMessage();
+	}
+
 	syncNextGameFrame = true;
 
 
@@ -3576,6 +3581,17 @@ void idSessionLocal::RunGameTic() {
 			mapSpawnData.serverInfo.Set( "devmap", "1" );
 			cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );
 			MoveToNewMap( args.Argv(1) );
+		} else if ( !idStr::Icmp( args.Argv(0), "autosave" ) ) {
+			// Quake 4 has places for it. Frames that are run again, ahead of
+			// the picture or from a savestate, come to the same one again
+			const int tic = game->GetTimeGroupTime( 0 );
+			if ( !com_disableAutoSaves.GetBool() && linkGame == LINK_NONE
+					&& ( abs( tic - autosaveTime ) > 1000 || autosaveMap.Icmp( currentMapName ) ) ) {
+				autosaveTime = tic;
+				autosaveMap = currentMapName;
+				idStr mapName = mapSpawnData.serverInfo.GetString( "si_map" );
+				SaveGame( GetAutoSaveName( mapName ), true, "Autosave_" + mapName );
+			}
 		} else if ( !idStr::Icmp( args.Argv(0), "died" ) ) {
 			// restart on the same map
 			UnloadMap();

@@ -117,6 +117,7 @@ public:
 	byte						*GetData( void );
 
 	static void					CancelEvents( const idClass *obj, const idEventDef *evdef = NULL );
+	static bool					IsPosted( const idClass *obj, const idEventDef *evdef );
 	static void					ClearEventList( void );
 	static void					ServiceEvents( void );
 	static void					ServiceFastEvents();

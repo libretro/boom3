@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/RenderWorld.h"
 #include "renderer/quake4_fx.h"
+#include "quake4_debris.h"
 
 #include "Entity.h"
 
@@ -135,6 +136,21 @@ typedef struct quake4Effect_s {
 	quake4fx_place_t		places[ QUAKE4_MAX_PLACES ];
 } quake4Effect_t;
 
+const int QUAKE4_MAX_DEBRIS		= 96;		// pieces that fly or lie about
+
+typedef struct quake4Debris_s {
+	const idDict *			def;			// NULL where there is none
+	quake4_debris_piece_t	piece;
+	float					scale;
+	int						trail;			// the effect behind it
+	int						seenTime;
+	bool					passes;			// through walls
+	bool					sounded;
+	qhandle_t				entityHandle;
+	idSoundEmitter *		sound;
+	renderEntity_t			renderEntity;
+} quake4Debris_t;
+
 class idQuake4Effects {
 public:
 							idQuake4Effects();
@@ -157,16 +173,30 @@ public:
 	void					SetColor( int handle, const idVec4 &color );
 	void					Keep( int handle, int msec );
 	void					Aim( int handle );
+	void					Move( int handle, const idVec3 &origin, const idMat3 &axis );
+
+	// a piece that flies off and is of no consequence: a def says what it is
+	// like, and life and gravity are its own if they are not below 0
+	void					Throw( const idDict *def, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin, float life = -1.0f, float gravity = -1.0f );
+	// as the def throws it itself, seen from what throws it
+	void					Eject( const idDict *def, const idVec3 &origin, const idMat3 &view, const idVec3 &velocity );
+	// all an effect needs later on
+	static void				Precache( const char *name );
 	bool					IsPlaying( int handle ) const;
 
 	// what a shot looks like where it hits
-	static const char *		ImpactName( const idDict &dict, const idMaterial *material );
+	static const char *		ImpactName( const idDict &dict, const trace_t &hit );
 
 private:
 	quake4Effect_t			effects[ QUAKE4_MAX_EFFECTS ];
 	int						lastSerial;
 	int						numUsed;		// none is at or after this
 
+	quake4Debris_t			debris[ QUAKE4_MAX_DEBRIS ];
+
+	void					FreeDebris( quake4Debris_t &one );
+	void					ThinkDebris( quake4Debris_t &one );
+	void					PlaceDebris( quake4Debris_t &one );
 	quake4Effect_t *		Get( int handle );
 	int						Start( const char *name, bool loop );
 	void					Free( quake4Effect_t &effect );

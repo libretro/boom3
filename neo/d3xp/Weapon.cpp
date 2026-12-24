@@ -1212,8 +1212,6 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		const idDeclEntityDef *brassDef = gameLocal.FindEntityDef( brassDefName, false );
 		if ( !brassDef ) {
 			gameLocal.Warning( "Unknown brass '%s'", brassDefName );
-		} else if ( com_quake4 && !brassDef->dict.GetString( "spawnclass" )[ 0 ] ) {
-			// not an entity in Quake 4, and there is nothing for it here yet
 		} else {
 			brassDict = brassDef->dict;
 		}
@@ -3603,7 +3601,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		}
 
 		// toss the brass
-		if(brassDelay >= 0)
+		if ( brassDelay >= 0 && !com_quake4 )
 			PostEventMS( &EV_Weapon_EjectBrass, brassDelay );
 	}
 
@@ -3821,7 +3819,7 @@ void idWeapon::Event_LaunchProjectilesEllipse( int num_projectiles, float spread
 		}
 
 		// toss the brass
-		if( brassDelay >= 0 ) {
+		if ( brassDelay >= 0 && !com_quake4 ) {
 			PostEventMS( &EV_Weapon_EjectBrass, brassDelay );
 		}
 	}
@@ -4120,6 +4118,13 @@ void idWeapon::Event_EjectBrass( void ) {
 	idEntity *ent;
 
 	if ( !GetGlobalJointTransform( true, ejectJointView, origin, axis ) ) {
+		return;
+	}
+
+	if ( gameLocal.quake4Effects ) {
+		// the def outlives the weapon, this one's copy may not
+		gameLocal.quake4Effects->Eject( gameLocal.FindEntityDefDict( brassDict.GetString( "classname" ), false ),
+			origin + weaponDef->dict.GetVector( "ejectOffset" ) * playerViewAxis, playerViewAxis, owner->GetPhysics()->GetLinearVelocity() );
 		return;
 	}
 

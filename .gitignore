@@ -49,3 +49,4 @@ tools/d3d_shaders/hlsl/
 /tools/quake4_track/quake4_track_test
 tools/quake4_fx/quake4_fx_test
 /tools/vk_cache/vk_cache_test
+/tools/quake4_debris/quake4_debris_test

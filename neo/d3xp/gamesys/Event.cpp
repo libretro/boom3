@@ -519,6 +519,27 @@ void idEvent::CancelEvents( const idClass *obj, const idEventDef *evdef ) {
 
 /*
 ================
+idEvent::IsPosted
+================
+*/
+bool idEvent::IsPosted( const idClass *obj, const idEventDef *evdef ) {
+	const idEvent *event;
+
+	for ( event = initialized ? EventQueue.Next() : NULL; event != NULL; event = event->eventNode.Next() ) {
+		if ( event->object == obj && event->eventdef == evdef ) {
+			return true;
+		}
+	}
+	for ( event = initialized ? FastEventQueue.Next() : NULL; event != NULL; event = event->eventNode.Next() ) {
+		if ( event->object == obj && event->eventdef == evdef ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+================
 idEvent::ClearEventList
 ================
 */

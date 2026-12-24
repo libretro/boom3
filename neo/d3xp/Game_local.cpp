@@ -2375,7 +2375,7 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 		if ( kv->GetValue().Length() ) {
 			declManager->MediaPrint( "Precaching fx %s\n", kv->GetValue().c_str() );
 			if ( com_quake4 ) {
-				idQuake4Effects::Find( kv->GetValue() );
+				idQuake4Effects::Precache( kv->GetValue() );
 			} else {
 				declManager->FindType( DECL_FX, kv->GetValue() );
 			}
@@ -3063,6 +3063,9 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		// see if a target_sessionCommand has forced a changelevel
 		if ( sessionCommand.Length() ) {
 			idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
+			if ( !sessionCommand.Icmp( "autosave" ) ) {
+				sessionCommand.Clear();		// the level goes on after that one
+			}
 			break;
 		}
 
@@ -3791,6 +3794,12 @@ idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
 		{ "rvAIBecomePassive",		"idQuake4Mood" },
 		{ "rvAITrigger",			"idQuake4AITrigger" },
 		{ "rvTarget_LaunchProjectile",	"idQuake4Launcher" },
+		{ "rvTarget_ExitAreaAlert",	"idQuake4Notice" },
+		{ "rvFuncSaveGame",			"idQuake4Notice" },
+		{ "rvTarget_BossBattle",	"idQuake4BossBattle" },
+		{ "rvObjectiveFailed",		"idQuake4Failure" },
+		{ "rvConveyor",				"idQuake4Conveyor" },
+		{ "rvHealingStation",		"idQuake4HealStation" },
 		{ "rvSpawner",				"idQuake4Spawner" },
 		{ "rvDriftingProjectile",	"idProjectile" },
 		{ "rvDarkMatterProjectile",	"idProjectile" },
@@ -5394,6 +5403,17 @@ void idGameLocal::SelectTimeGroup( int timeGroup ) {
 		fast.Get( time, previousTime, msec, framenum, realClientTime, msecPrecise );
 	} else {
 		slow.Get( time, previousTime, msec, framenum, realClientTime, msecPrecise );
+	}
+}
+
+/*
+============
+idGameLocal::SaveMessage
+============
+*/
+void idGameLocal::SaveMessage( void ) {
+	if ( com_quake4 && GetLocalPlayer() ) {
+		GetLocalPlayer()->HudEvent( "saveMessage" );
 	}
 }
 

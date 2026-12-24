@@ -376,6 +376,7 @@ public:
 	bool					quickSlowmoReset;
 
 	virtual void			SelectTimeGroup( int timeGroup );
+	virtual void			SaveMessage( void );
 	virtual int				GetTimeGroupTime( int timeGroup );
 
 	virtual void			GetBestGameType( const char* map, const char* gametype, char buf[ MAX_STRING_CHARS ] );

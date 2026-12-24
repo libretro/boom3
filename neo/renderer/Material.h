@@ -33,6 +33,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/Lexer.h"
 #include "framework/DeclManager.h"
 
+#include "renderer/quake4_types.h"
+
 /*
 ===============================================================================
 
@@ -526,6 +528,11 @@ public:
 	const char *		GetDescription( void ) const { return desc; }
 	// what Quake 4 says the surface is made of, or ""
 	const char *		GetQuake4Type( void ) const;
+	// the same at a place of its texture, if that differs
+	bool				HasQuake4Map( void ) const { return quake4Map != NULL; }
+	const char *		GetQuake4TypeAt( float s, float t ) const;
+	// the maps of all the materials a level has, once it is known which those are
+	static void			LoadQuake4Maps( void );
 
 						// get sort order
 	const float			GetSort( void ) const { return sort; }
@@ -647,6 +654,8 @@ private:
 	idStr				desc;				// description
 	int					quake4Type;			// what it is made of
 	static int			Quake4TypeFor( const char *name );
+	idStr				quake4Image;		// where the map of that comes from
+	quake4_types_map_t *quake4Map;
 	idStr				renderBump;			// renderbump command options, without the "renderbump" at the start
 
 	idImage	*			lightFalloffImage;

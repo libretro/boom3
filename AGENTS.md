@@ -363,6 +363,16 @@ reference frames stay the same.
   path's targets. The numbers are in `neo/d3xp/quake4_track.c`, tested by
   `tools/quake4_track`. A tram's doors are collision models of its physics,
   out of the way while it pushes.
+- **What flies about** and hurts nobody (casings, chunks, a barrel's lid)
+  is no entity either: a piece's way since its last bounce is worked out in
+  `neo/d3xp/quake4_debris.c`, tested by `tools/quake4_debris`, and there
+  are at most `QUAKE4_MAX_DEBRIS` of them, next to the effects' pool.
+- **What a wall is made of** can differ over a texture (`materialImage`).
+  All that is kept of that picture is a map of at most 64 by 64 numbers
+  (`neo/renderer/quake4_types.c`, same test), read as the level's images
+  are. `idRenderWorld::Trace` says what is drawn where it hits.
+- **Objectives** are shown by the gui of the player's `wristcomm` key,
+  which lies over the hud and stops nothing.
 - **Any rate of frames.** Quake 4 obeys both framerate options as Doom 3
   does. With Fixed the game itself runs at the rate that is set, so
   nothing may be "so much a frame": a step is worked out over

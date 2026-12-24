@@ -1031,7 +1031,13 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 	}
 
 	model = def->parms.hModel;
-	if ( def->parms.callback || !def->parms.hModel || def->parms.hModel->IsDynamicModel() != DM_STATIC ) {
+	if ( com_quake4 && model && model->IsDynamicModel() == DM_CACHED ) {
+		// some of its machines move, and have a screen
+		model = R_EntityDefDynamicModel( def );
+		if ( !model ) {
+			return pt;
+		}
+	} else if ( def->parms.callback || !def->parms.hModel || def->parms.hModel->IsDynamicModel() != DM_STATIC ) {
 		return pt;
 	}
 
@@ -1167,6 +1173,31 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	}
 
 	return ( trace.fraction < 1.0f );
+}
+
+/*
+===================
+R_Quake4TypeOfHit
+
+What a surface that is not all of one kind is made of where it was hit
+===================
+*/
+static const char *R_Quake4TypeOfHit( const idMaterial *shader, const srfTriangles_t *tri, const localTrace_t &hit ) {
+	const idDrawVert &	a = tri->verts[ hit.indexes[ 0 ] ];
+	const idDrawVert &	b = tri->verts[ hit.indexes[ 1 ] ];
+	const idDrawVert &	c = tri->verts[ hit.indexes[ 2 ] ];
+	const idVec3		ab = b.xyz - a.xyz, ac = c.xyz - a.xyz, ap = hit.point - a.xyz;
+	const float			bb = ab * ab, bc = ab * ac, cc = ac * ac;
+	const float			whole = bb * cc - bc * bc;
+
+	if ( whole <= 0.0f ) {
+		return shader->GetQuake4Type();
+	}
+	const float	u = ( cc * ( ap * ab ) - bc * ( ap * ac ) ) / whole;
+	const float	v = ( bb * ( ap * ac ) - bc * ( ap * ab ) ) / whole;
+	const idVec2 st = a.st + ( b.st - a.st ) * u + ( c.st - a.st ) * v;
+
+	return shader->GetQuake4TypeAt( st.x, st.y );
 }
 
 /*
@@ -1307,6 +1338,7 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					trace.material = shader;
 					trace.entity = &def->parms;
 					trace.jointNumber = model->NearestJoint( j, localTrace.indexes[0], localTrace.indexes[1], localTrace.indexes[2] );
+					trace.quake4Type = shader->HasQuake4Map() ? R_Quake4TypeOfHit( shader, tri, localTrace ) : shader->GetQuake4Type();
 
 					traceBounds.Clear();
 					traceBounds.AddPoint( start );

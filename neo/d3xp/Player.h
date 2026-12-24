@@ -370,6 +370,7 @@ public:
 
 	idFuncMountedObject	*	mountedObject;
 	idEntityPtr<class idQuake4Vehicle>	quake4VehicleFocus;	// the one it could get into
+	bool					quake4Wrist;			// its list of objectives is up
 	idEntityPtr<idEntity>	quake4Guard;			// takes what hits this one
 	idMat3					quake4Frame;			// what the view turns with, and before
 	idMat3					quake4FrameBefore;
@@ -560,6 +561,9 @@ public:
 	void					HideTip( void );
 	bool					IsTipVisible( void ) { return tipUp; };
 	void					ShowObjective( const char *obj );
+	void					FailObjective( const char *title, const char *text );
+	// Quake 4: has the computer on the wrist say so, which is there over the hud
+	void					Quake4Objective( const char *event, const char *title, const char *text, const char *screenshot );
 	void					HideObjective( void );
 
 	virtual void			ClientPredictionThink( void );

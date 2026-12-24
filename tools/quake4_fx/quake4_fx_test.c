@@ -201,6 +201,36 @@ int main( void ) {
 	CHECK( quake4fx_begins( def, 5, 1, 0, 1.2f, 1.3f ) == 1.25f );
 
 	quake4fx_free( def );
+
+	/* what it throws: the same pieces, however often it is asked */
+	{
+		static const char text[] = "effect effects/throws.fx { size 32\n"
+			"emitter \"bits\" { duration 1,1 count 10,10 debris { duration 2,2 entityDef \"debris_bit\" gravity 1,1\n"
+			"start { velocity { box 100,-20,50,200,20,90 } } motion { rotate { envelope \\\"linear\\\" } } end { rotate { point 6,0,0 } } } } }";
+		quake4fx_thrown_t once[16], often[16];
+		int               num, at = 0, k;
+
+		def = quake4fx_parse( text, (int)sizeof( text ) - 1, name, sizeof( name ), error, sizeof( error ) );
+		CHECK( def != NULL );
+		if ( def ) {
+			memset( &view, 0, sizeof( view ) );
+			view.def = def;
+			view.table = quake4_fx_table;
+			view.stopped = -1.0f;
+			view.strength = 1.0f;
+			view.seed = 77;
+			view.now.axis[0] = view.now.axis[4] = view.now.axis[8] = 1.0f;
+			num = quake4fx_throws( &view, 0, -1.0f, 2.0f, once, 16 );
+			CHECK( num == 10 && !strcmp( def->segments[0].other, "debris_bit" ) );
+			for ( k = 0; k < 240; k++ )
+				at += quake4fx_throws( &view, 0, (float)( k - 1 ) / 120.0f, (float)k / 120.0f, often + at, 16 - at );
+			CHECK( at == num && !memcmp( once, often, (size_t)num * sizeof( once[0] ) ) );
+			CHECK( once[3].velocity[0] >= 100.0f && once[3].velocity[0] <= 200.0f && once[3].velocity[2] >= 50.0f );
+			CHECK( once[0].life == 2.0f && once[0].gravity == 1.0f && once[0].spin[0] == 3.0f );
+			CHECK( once[9].born > 0.8f );
+			quake4fx_free( def );
+		}
+	}
 	printf( "quake4_fx: %s\n", quake4_fx_failed ? "FAILED" : "ok" );
 	return quake4_fx_failed;
 }

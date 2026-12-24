@@ -1568,6 +1568,56 @@ int quake4fx_draw( const quake4fx_view_t *view, int segment, int trail, int add,
    return c.numQuads;
 }
 
+/* ---------------------------------------------------------- what it throws */
+
+int quake4fx_throws( const quake4fx_view_t *view, int segment, float before, float now,
+      quake4fx_thrown_t *thrown, int most )
+{
+   const quake4fx_def_t     *def = view->def;
+   const quake4fx_segment_t *s   = &def->segments[segment];
+   int                       cycle, last, i, j, num = 0;
+
+   if ( s->particle != QUAKE4FX_DEBRIS || ( s->kind != QUAKE4FX_SPAWNER && s->kind != QUAKE4FX_EMITTER ) || now < 0.0f )
+      return 0;
+   last  = view->loop && def->period > 0.0f ? (int)( now / def->period ) : 0;
+   cycle = view->loop && last > 0 ? last - 1 : 0;
+   for ( ; cycle <= last; cycle++ )
+   {
+      unsigned       state = quake4fx_mix( quake4fx_mix( view->seed, (unsigned)segment ), (unsigned)cycle );
+      const unsigned seed  = state;
+      const float    start = (float)cycle * def->period + quake4fx_between( &state, s->start );
+      const float    count = quake4fx_between( &state, s->count );
+      const float    lasts = quake4fx_between( &state, s->duration );
+      const int      total = (int)( ( s->kind == QUAKE4FX_EMITTER ? count * lasts : count ) + quake4fx_random( &state ) );
+
+      for ( i = 0; i < total && num < most; i++ )
+      {
+         const float        born = s->kind == QUAKE4FX_EMITTER ? start + (float)i / count : start;
+         quake4fx_thrown_t *out  = &thrown[num];
+         quake4fx_one_t     one;
+
+         if ( born <= before )
+            continue;
+         if ( born > now )
+            break;
+         quake4fx_make( view, s, quake4fx_mix( seed, 16u + (unsigned)i ),
+               total > 1 ? (float)i / (float)( total - 1 ) : 0.0f, born, &one );
+         out->born    = born;
+         out->life    = one.life;
+         out->gravity = one.gravity;
+         for ( j = 0; j < 3; j++ )
+         {
+            out->origin[j]   = one.position[j];
+            out->velocity[j] = one.velocity[j];
+            out->spin[j]     = s->envelope[QUAKE4FX_ROTATE].used && one.life > 0.0f
+               ? ( one.to[QUAKE4FX_ROTATE][j] - one.from[QUAKE4FX_ROTATE][j] ) / one.life : 0.0f;
+         }
+         num++;
+      }
+   }
+   return num;
+}
+
 /* ------------------------------------------------------------ the rest */
 
 int quake4fx_state( const quake4fx_view_t *view, int segment, quake4fx_state_t *state )

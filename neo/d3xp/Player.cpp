@@ -1232,6 +1232,7 @@ idPlayer::idPlayer() {
 	hud						= NULL;
 	objectiveSystem			= NULL;
 	objectiveSystemOpen		= false;
+	quake4Wrist				= false;
 
 	mountedObject			= NULL;
 	enviroSuitLight			= NULL;
@@ -1780,7 +1781,12 @@ void idPlayer::Spawn( void ) {
 			cursor->Activate( true, gameLocal.time );
 		}
 
-		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, gameLocal.coop, !gameLocal.coop );
+		objectiveSystem = uiManager->FindGui( com_quake4 ? spawnArgs.GetString( "wristcomm", "guis/wristcomm.gui" ) : "guis/pda.gui",
+			true, gameLocal.coop, !gameLocal.coop );
+		if ( com_quake4 && objectiveSystem ) {
+			objectiveSystem->Activate( true, gameLocal.time );
+		}
+		quake4Wrist = false;
 		objectiveSystemOpen = false;
 	}
 
@@ -2272,6 +2278,7 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadUserInterface( hud );
 	savefile->ReadUserInterface( objectiveSystem );
 	savefile->ReadBool( objectiveSystemOpen );
+	quake4Wrist = false;
 
 	savefile->ReadInt( weapon_soulcube );
 	savefile->ReadInt( weapon_pda );
@@ -3298,6 +3305,9 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 	}
 
 	_hud->Redraw( gameLocal.realClientTime );
+	if ( com_quake4 && objectiveSystem ) {
+		objectiveSystem->Redraw( gameLocal.realClientTime );
+	}
 
 	bool showCrosshair = weapon.GetEntity()->ShowCrosshair();
 #if defined(BOOM3_VR)
@@ -4189,6 +4199,10 @@ void idPlayer::GiveObjective( const char *title, const char *text, const char *s
 	info.text = text;
 	info.screenshot = screenshot;
 	inventory.objectiveNames.Append( info );
+	if ( com_quake4 ) {
+		Quake4Objective( "newObjective", title, text, screenshot );
+		return;
+	}
 	ShowObjective( "newObjective" );
 	if ( hud ) {
 		hud->HandleNamedEvent( "newObjective" );
@@ -4212,6 +4226,10 @@ void idPlayer::CompleteObjective( const char *title ) {
 			inventory.objectiveNames.RemoveIndex( i );
 			break;
 		}
+	}
+	if ( com_quake4 ) {
+		Quake4Objective( "newObjectiveComplete", title, "", "" );
+		return;
 	}
 	ShowObjective( "newObjectiveComplete" );
 
@@ -6535,6 +6553,17 @@ idPlayer::TogglePDA
 */
 void idPlayer::TogglePDA( void ) {
 	if ( objectiveSystem == NULL ) {
+		return;
+	}
+
+	if ( com_quake4 ) {
+		// goes on as it is up
+		quake4Wrist = !quake4Wrist;
+		if ( quake4Wrist ) {
+			UpdateObjectiveInfo();
+		}
+		objectiveSystem->HandleNamedEvent( quake4Wrist ? "wristcommShow" : "wristcommHide" );
+		StartSound( "snd_wristcomm", SND_CHANNEL_ANY, 0, false, NULL );
 		return;
 	}
 
@@ -10648,6 +10677,41 @@ void idPlayer::ShowObjective( const char *obj ) {
 }
 
 /*
+==============
+idPlayer::Quake4Objective
+==============
+*/
+void idPlayer::Quake4Objective( const char *event, const char *title, const char *text, const char *screenshot ) {
+	if ( !objectiveSystem ) {
+		return;
+	}
+	objectiveSystem->SetStateString( "objectivetitle", title );
+	objectiveSystem->SetStateString( "objectivetext", text );
+	objectiveSystem->SetStateString( "screenshot", screenshot );
+	UpdateObjectiveInfo();
+	objectiveSystem->HandleNamedEvent( event );
+	objectiveUp = true;
+}
+
+/*
+==============
+idPlayer::FailObjective
+
+All is over then
+==============
+*/
+void idPlayer::FailObjective( const char *title, const char *text ) {
+	idCoopMirror both( this );
+	if ( both.partner ) {
+		both.partner->FailObjective( title, text );
+	}
+	Quake4Objective( "objectiveFailed", title, text, "" );
+	if ( hud ) {
+		hud->HandleNamedEvent( "fadeout" );
+	}
+}
+
+/*
 ===============
 idPlayer::HideObjective
 ===============
@@ -10658,6 +10722,9 @@ void idPlayer::HideObjective( void ) {
 		both.partner->HideObjective();
 	}
 
+	if ( com_quake4 && objectiveSystem ) {
+		objectiveSystem->HandleNamedEvent( "closeObjective" );
+	}
 	hud->HandleNamedEvent( "closeObjective" );
 	objectiveUp = false;
 }

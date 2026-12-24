@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "SmokeParticles.h"
 #include "Misc.h"
+#include "Moveable.h"
 
 #include "Fx.h"
 #include "Projectile.h"
@@ -647,7 +648,7 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 	// if the projectile causes a damage effect
 	if ( spawnArgs.GetBool( "impact_damage_effect" ) ) {
 		// if the hit entity has a special damage effect
-		if ( ent->spawnArgs.GetBool( "bleed" ) ) {
+		if ( ent->spawnArgs.GetBool( "bleed" ) || ( com_quake4 && ent->IsType( idMoveable::Type ) ) ) {
 			ent->AddDamageEffect( collision, velocity, damageDefName );
 		} else {
 			AddDefaultDamageEffect( collision, velocity );
@@ -782,7 +783,7 @@ idProjectile::Quake4Impact
 ================
 */
 void idProjectile::Quake4Impact( const trace_t &collision, const idVec3 &velocity ) {
-	const char *hits = idQuake4Effects::ImpactName( spawnArgs, collision.c.material );
+	const char *hits = idQuake4Effects::ImpactName( spawnArgs, collision );
 	const char *path = spawnArgs.GetString( "fx_path" );
 
 	Quake4StopFly( "" );

@@ -1419,6 +1419,9 @@ The picture that goes with the objective
 ================
 */
 idStr idObjective::ShotName( void ) const {
+	if ( com_quake4 ) {
+		return idStr( "gfx/objectives/" ) + spawnArgs.GetString( "screenshot" );
+	}
 	idStr shotName = gameLocal.GetMapName();
 	shotName.StripFileExtension();
 	shotName += "/";
@@ -1531,7 +1534,7 @@ void idObjective::Event_GetPlayerPos() {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		playerPos = player->GetPhysics()->GetOrigin();
-		PostEventMS( &EV_HideObjective, 100, player );
+		PostEventMS( &EV_HideObjective, com_quake4 ? 4000 : 100, player );
 	}
 }
 
@@ -1544,7 +1547,7 @@ void idObjective::Event_HideObjective(idEntity *e) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
-		if ( v.Length() > 64.0f ) {
+		if ( com_quake4 || v.Length() > 64.0f ) {
 			player->HideObjective();
 			PostEventMS( &EV_Remove, 0 );
 		} else {
@@ -2139,7 +2142,7 @@ void idObjectiveComplete::Event_GetPlayerPos() {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		playerPos = player->GetPhysics()->GetOrigin();
-		PostEventMS( &EV_HideObjective, 100, player );
+		PostEventMS( &EV_HideObjective, com_quake4 ? 4000 : 100, player );
 	}
 }
 
@@ -2153,7 +2156,7 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
 	if ( player ) {
 		idVec3 v = player->GetPhysics()->GetOrigin();
 		v -= playerPos;
-		if ( v.Length() > 64.0f ) {
+		if ( com_quake4 || v.Length() > 64.0f ) {
 			player->HudEvent( "closeObjective" );
 			PostEventMS( &EV_Remove, 0 );
 		} else {

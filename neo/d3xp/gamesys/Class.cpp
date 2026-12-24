@@ -571,6 +571,15 @@ void idClass::CancelEvents( const idEventDef *ev ) {
 
 /*
 ================
+idClass::EventIsPosted
+================
+*/
+bool idClass::EventIsPosted( const idEventDef *ev ) const {
+	return idEvent::IsPosted( this, ev );
+}
+
+/*
+================
 idClass::PostEventArgs
 ================
 */

@@ -229,6 +229,7 @@ public:
 
 	bool						ProcessEventArgPtr( const idEventDef *ev, intptr_t *data );
 	void						CancelEvents( const idEventDef *ev );
+	bool						EventIsPosted( const idEventDef *ev ) const;
 
 	void						Event_Remove( void );
 

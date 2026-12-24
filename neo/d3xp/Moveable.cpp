@@ -48,12 +48,15 @@ const idEventDef EV_SetOwnerFromSpawnArgs( "<setOwnerFromSpawnArgs>" );
 const idEventDef EV_IsAtRest( "isAtRest", NULL, 'd' );
 const idEventDef EV_EnableDamage( "enableDamage", "f" );
 
+const idEventDef EV_Quake4NextStage( "<quake4NextStage>", NULL );
+
 CLASS_DECLARATION( idEntity, idMoveable )
 	EVENT( EV_Activate,					idMoveable::Event_Activate )
 	EVENT( EV_BecomeNonSolid,			idMoveable::Event_BecomeNonSolid )
 	EVENT( EV_SetOwnerFromSpawnArgs,	idMoveable::Event_SetOwnerFromSpawnArgs )
 	EVENT( EV_IsAtRest,					idMoveable::Event_IsAtRest )
 	EVENT( EV_EnableDamage,				idMoveable::Event_EnableDamage )
+	EVENT( EV_Quake4NextStage,	idMoveable::Event_Quake4NextStage )
 END_CLASS
 
 
@@ -66,6 +69,9 @@ idMoveable::idMoveable
 ================
 */
 idMoveable::idMoveable( void ) {
+	quake4Stage = 0;
+	quake4Holes = 0;
+	quake4Loop = 0;
 	minDamageVelocity	= 100.0f;
 	maxDamageVelocity	= 200.0f;
 	nextCollideFxTime	= 0;
@@ -212,6 +218,11 @@ void idMoveable::Save( idSaveGame *savefile ) const {
 	savefile->WriteVec3( initialSplineDir );
 
 	savefile->WriteStaticObject( physicsObj );
+	if ( com_quake4 ) {
+		savefile->WriteInt( quake4Stage );
+		savefile->WriteInt( quake4Holes );
+		savefile->WriteInt( quake4Loop );
+	}
 }
 
 /*
@@ -247,6 +258,11 @@ void idMoveable::Restore( idRestoreGame *savefile ) {
 
 	savefile->ReadStaticObject( physicsObj );
 	RestorePhysics( &physicsObj );
+	if ( com_quake4 ) {
+		savefile->ReadInt( quake4Stage );
+		savefile->ReadInt( quake4Holes );
+		savefile->ReadInt( quake4Loop );
+	}
 }
 
 /*
@@ -277,6 +293,13 @@ idMoveable::Collide
 =================
 */
 bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
+	if ( com_quake4 && quake4Stage && collision.c.normal.z > 0.7f && !EventIsPosted( &EV_Quake4NextStage ) ) {
+		const idDict *def = Quake4StageDef( quake4Stage );
+		if ( def && def->GetBool( "end_onground" ) ) {
+			PostEventMS( &EV_Quake4NextStage, 0 );
+		}
+	}
+
 	float v, f;
 	idVec3 dir;
 	idEntity *ent;
@@ -343,11 +366,176 @@ bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
 }
 
 /*
+================
+Quake 4's stages
+
+def_stage1, 2 and so on say what becomes of it from the first hit on: how it
+burns, that it flies off, when it bursts. Each lasts for a time, or until
+there is no more of its health than it says.
+================
+*/
+const idDict *idMoveable::Quake4StageDef( int stage ) const {
+	const char *name = spawnArgs.GetString( va( "def_stage%d", stage ) );
+
+	return name[ 0 ] ? gameLocal.FindEntityDefDict( name, false ) : NULL;
+}
+
+void idMoveable::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location ) {
+	const idDict *def;
+
+	idEntity::Damage( inflictor, attacker, dir, damageDefName, damageScale, location );
+	if ( !com_quake4 || !fl.takedamage || !Quake4StageDef( 1 ) ) {
+		return;
+	}
+	if ( attacker ) {
+		SetAttacker( attacker );
+	}
+	if ( !quake4Stage ) {
+		Quake4EnterStage( 1 );
+	}
+	def = Quake4StageDef( quake4Stage );
+	if ( def && def->FindKey( "end_health" ) && health <= def->GetInt( "end_health" ) ) {
+		CancelEvents( &EV_Quake4NextStage );
+		PostEventMS( &EV_Quake4NextStage, 0 );
+	}
+}
+
+void idMoveable::AddDamageEffect( const trace_t &collision, const idVec3 &velocity, const char *damageDefName ) {
+	const idDict *def = com_quake4 && quake4Stage ? Quake4StageDef( quake4Stage ) : NULL;
+	const char *name = def ? def->GetString( "fx_impact" ) : "";
+
+	if ( !def ) {
+		idEntity::AddDamageEffect( collision, velocity, damageDefName );
+		return;
+	}
+	if ( name[ 0 ] && quake4Holes < 4 && gameLocal.quake4Effects ) {
+		// out of the hole
+		const idMat3 back = GetPhysics()->GetAxis().Transpose();
+		quake4Holes++;
+		gameLocal.quake4Effects->PlayBound( name, this, INVALID_JOINT, ( collision.c.point - GetPhysics()->GetOrigin() ) * back,
+			( collision.c.normal * back ).ToMat3() );
+	}
+}
+
+void idMoveable::Event_Quake4NextStage( void ) {
+	Quake4EnterStage( quake4Stage + 1 );
+}
+
+void idMoveable::Quake4EnterStage( int stage ) {
+	const idDict *def = Quake4StageDef( stage );
+	idQuake4Effects *effects = gameLocal.quake4Effects;
+	const idVec3 center = GetPhysics()->GetAbsBounds().GetCenter();
+	const idMat3 axis = GetPhysics()->GetAxis();
+	const char *splash;
+	idVec3 low, high, local, world;
+
+	if ( !effects ) {
+		return;
+	}
+	effects->Stop( quake4Loop );
+	quake4Loop = 0;
+	if ( !def ) {
+		return;
+	}
+	quake4Stage = stage;
+
+	if ( def->GetBool( "unbindtargets" ) ) {
+		Unbind();
+	}
+	if ( def->GetString( "skin" )[ 0 ] ) {
+		SetSkin( declManager->FindSkin( def->GetString( "skin" ) ) );
+	}
+	if ( def->GetString( "fx_explode" )[ 0 ] ) {
+		effects->Play( def->GetString( "fx_explode" ), center + spawnArgs.GetVector( "offset_fx_explode" ) * axis, idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
+	}
+	if ( def->GetString( "fx_loop" )[ 0 ] ) {
+		idVec3 dir = def->GetVector( "dir_fx_loop", "0 0 1" );
+		dir.Normalize();
+		quake4Loop = effects->PlayBound( def->GetString( "fx_loop" ), this, INVALID_JOINT, spawnArgs.GetVector( "offset_fx_loop" ), dir.ToMat3(), true );
+	}
+	for ( int i = 1; i <= 9; i++ ) {
+		const char *name = def->GetString( va( "def_debris%d", i ) );
+		if ( !name[ 0 ] ) {
+			break;
+		}
+		const idDict *piece = gameLocal.FindEntityDefDict( name, false );
+		const char *velocity = def->GetString( va( "vel_def_debris%d", i ), "0 0 0" );
+		low = def->GetVector( va( "vel_def_debris%d_min", i ), velocity );
+		high = def->GetVector( va( "vel_def_debris%d_max", i ), velocity );
+		for ( int j = 0; j < 3; j++ ) {
+			local[ j ] = low[ j ] + ( high[ j ] - low[ j ] ) * gameLocal.random.RandomFloat();
+			world[ j ] = 12.0f * gameLocal.random.CRandomFloat();
+		}
+		effects->Throw( piece, GetPhysics()->GetOrigin() + def->GetVector( va( "offset_def_debris%d", i ) ) * axis, axis, local * axis, world );
+	}
+
+	// off it goes
+	low = def->GetVector( "vel_local_min", def->GetString( "vel_local", "0 0 0" ) );
+	high = def->GetVector( "vel_local_max", def->GetString( "vel_local", "0 0 0" ) );
+	for ( int j = 0; j < 3; j++ ) {
+		local[ j ] = low[ j ] + ( high[ j ] - low[ j ] ) * gameLocal.random.RandomFloat();
+	}
+	low = def->GetVector( "vel_world_min", def->GetString( "vel_world", "0 0 0" ) );
+	high = def->GetVector( "vel_world_max", def->GetString( "vel_world", "0 0 0" ) );
+	for ( int j = 0; j < 3; j++ ) {
+		world[ j ] = low[ j ] + ( high[ j ] - low[ j ] ) * gameLocal.random.RandomFloat();
+	}
+	if ( local != vec3_origin || world != vec3_origin ) {
+		physicsObj.Activate();
+		physicsObj.SetLinearVelocity( physicsObj.GetLinearVelocity() + local * axis + world );
+		physicsObj.SetAngularVelocity( physicsObj.GetAngularVelocity() + idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), 0.0f ) * 3.0f );
+	}
+
+	splash = def->GetString( "def_splash_damage" );
+	if ( def->GetBool( "remove" ) ) {
+		fl.takedamage = false;
+		Hide();
+		physicsObj.SetContents( 0 );
+		physicsObj.PutToRest();
+		PostEventMS( &EV_Remove, 0 );
+	}
+	if ( splash[ 0 ] ) {
+		gameLocal.RadiusDamage( center, this, attacker, this, this, splash );
+	}
+	if ( def->GetBool( "triggertargets" ) ) {
+		ActivateTargets( attacker ? attacker : this );
+	}
+	if ( def->GetBool( "remove" ) ) {
+		return;
+	}
+
+	low.x = def->GetFloat( "end_time_min", def->GetString( "end_time", "0" ) );
+	high.x = def->GetFloat( "end_time_max", def->GetString( "end_time", "0" ) );
+	if ( high.x > 0.0f ) {
+		PostEventSec( &EV_Quake4NextStage, low.x + ( high.x - low.x ) * gameLocal.random.RandomFloat() );
+	} else if ( !def->FindKey( "end_health" ) && !def->GetBool( "end_onground" ) ) {
+		PostEventMS( &EV_Quake4NextStage, 0 );
+	}
+}
+
+/*
 ============
 idMoveable::Killed
 ============
 */
 void idMoveable::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location ) {
+	if ( com_quake4 ) {
+		if ( Quake4StageDef( 1 ) ) {
+			return;		// its stages see to that
+		}
+		if ( explode && gameLocal.quake4Effects ) {
+			const char *splash = spawnArgs.GetString( "def_splash_damage" );
+			if ( spawnArgs.GetString( "fx_explode" )[ 0 ] ) {
+				gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_explode" ), GetPhysics()->GetAbsBounds().GetCenter(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
+			}
+			fl.takedamage = false;
+			if ( splash[ 0 ] ) {
+				gameLocal.RadiusDamage( GetPhysics()->GetAbsBounds().GetCenter(), this, attacker, this, this, splash );
+			}
+			Hide();
+		}
+	}
+
 	if ( unbindOnDeath ) {
 		Unbind();
 	}

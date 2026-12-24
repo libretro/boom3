@@ -253,6 +253,21 @@ void quake4fx_free( quake4fx_def_t *def );
 int quake4fx_draw( const quake4fx_view_t *view, int segment, int trail, int add,
       quake4fx_vertex_t *verts, int maxQuads );
 
+/* a piece of debris, as it is thrown: in the effect's space */
+typedef struct quake4fx_thrown_s
+{
+   float origin[3];
+   float velocity[3];
+   float spin[3];                               /* turns in a second */
+   float born;
+   float life;
+   float gravity;                               /* times the world's */
+} quake4fx_thrown_t;
+
+/* what a segment throws after one time and until another; how many */
+int quake4fx_throws( const quake4fx_view_t *view, int segment, float before, float now,
+      quake4fx_thrown_t *thrown, int most );
+
 /* 0 if there is none at this time */
 int quake4fx_state( const quake4fx_view_t *view, int segment, quake4fx_state_t *state );
 

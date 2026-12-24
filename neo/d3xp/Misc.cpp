@@ -3841,3 +3841,128 @@ idPortalSky::Event_Activate
 void idPortalSky::Event_Activate( idEntity *activator ) {
 	gameLocal.SetPortalSkyEnt( this );
 }
+
+/*
+===============================================================================
+
+  idQuake4HealStation
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idAnimated, idQuake4HealStation )
+END_CLASS
+
+idQuake4HealStation::idQuake4HealStation() {
+	left = 0;
+	nextTime = 0;
+}
+
+void idQuake4HealStation::Spawn( void ) {
+	const int idle = animator.GetAnim( "idle" );
+
+	left = spawnArgs.GetInt( "max_health", "80" );
+	if ( idle ) {
+		animator.CycleAnim( ANIMCHANNEL_ALL, idle, gameLocal.time, 0 );
+	}
+	ShowLeft();
+}
+
+void idQuake4HealStation::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( left );
+	savefile->WriteInt( nextTime );
+	user.Save( savefile );
+}
+
+void idQuake4HealStation::Restore( idRestoreGame *savefile ) {
+	savefile->ReadInt( left );
+	savefile->ReadInt( nextTime );
+	user.Restore( savefile );
+}
+
+void idQuake4HealStation::ShowLeft( void ) {
+	const int most = Max( 1, spawnArgs.GetInt( "max_health", "80" ) );
+
+	for ( int i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
+		if ( renderEntity.gui[ i ] ) {
+			renderEntity.gui[ i ]->SetStateFloat( "station_health", (float)left / most );
+			renderEntity.gui[ i ]->StateChanged( gameLocal.time, true );
+		}
+	}
+}
+
+void idQuake4HealStation::Begin( idEntity *who ) {
+	const int anim = animator.GetAnim( spawnArgs.GetString( "dispense_anim", "dispense" ) );
+
+	if ( user.GetEntity() || !who || left <= 0 || who->health <= 0 || !who->IsType( idPlayer::Type )
+			|| who->health >= static_cast<idPlayer *>( who )->inventory.maxHealth ) {
+		return;
+	}
+	user = who;
+	nextTime = gameLocal.time;
+	if ( anim ) {
+		animator.PlayAnim( ANIMCHANNEL_ALL, anim, gameLocal.time, 200 );
+	}
+	StartSound( "snd_start", SND_CHANNEL_ANY, 0, false, NULL );
+	StartSound( "snd_loop", SND_CHANNEL_BODY, 0, false, NULL );
+	BecomeActive( TH_THINK );
+}
+
+void idQuake4HealStation::End( void ) {
+	const int idle = animator.GetAnim( "idle" );
+
+	if ( !user.IsValid() && nextTime == 0 ) {
+		return;
+	}
+	user = NULL;
+	nextTime = 0;
+	if ( idle ) {
+		animator.CycleAnim( ANIMCHANNEL_ALL, idle, gameLocal.time, 400 );
+	}
+	StopSound( SND_CHANNEL_BODY, false );
+	StartSound( "snd_stop", SND_CHANNEL_ANY, 0, false, NULL );
+	BecomeInactive( TH_THINK );
+}
+
+void idQuake4HealStation::Think( void ) {
+	if ( thinkFlags & TH_THINK ) {
+		// so many, each so many milliseconds
+		const int each = Max( 1, spawnArgs.GetInt( "heal_frequency", "60" ) );
+		const int amount = Max( 1, spawnArgs.GetInt( "heal_amount", "1" ) );
+		idPlayer *player = static_cast<idPlayer *>( user.GetEntity() );
+		const int had = left;
+
+		while ( player && left > 0 && player->health > 0 && player->health < player->inventory.maxHealth && nextTime <= gameLocal.time ) {
+			const int given = Min( amount, Min( left, player->inventory.maxHealth - player->health ) );
+			player->health += given;
+			left -= given;
+			nextTime += each;
+		}
+		if ( left != had ) {
+			ShowLeft();
+		}
+		if ( !player || left <= 0 || player->health <= 0 || player->health >= player->inventory.maxHealth
+				|| ( player->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin() ).LengthSqr() > Square( 160.0f ) ) {
+			End();
+		}
+	}
+	idAnimated::Think();
+}
+
+bool idQuake4HealStation::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
+	idToken token;
+
+	if ( !src->ReadToken( &token ) ) {
+		return false;
+	}
+	if ( token.Icmp( "heal" ) ) {
+		src->UnreadToken( &token );
+		return false;
+	}
+	if ( src->ReadToken( &token ) && !token.Icmp( "begin" ) ) {
+		Begin( gameLocal.GetLocalPlayer() );
+	} else {
+		End();
+	}
+	return true;
+}

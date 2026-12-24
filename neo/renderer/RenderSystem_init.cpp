@@ -2751,6 +2751,7 @@ then driven by EndLevelLoadStep() so it can be spread across frames.
 */
 void idRenderSystemLocal::EndLevelLoadStart( void ) {
 	renderModelManager->EndLevelLoad();
+	idMaterial::LoadQuake4Maps();
 	globalImages->EndLevelLoadStart();
 }
 

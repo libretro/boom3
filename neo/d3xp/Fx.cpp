@@ -834,6 +834,9 @@ idQuake4Effects::idQuake4Effects() {
 	for ( int i = 0; i < QUAKE4_MAX_EFFECTS; i++ ) {
 		effects[ i ].serial = 0;
 	}
+	for ( int i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		debris[ i ].def = NULL;
+	}
 	lastSerial = 0;
 	numUsed = 0;
 }
@@ -843,6 +846,9 @@ void idQuake4Effects::Clear( void ) {
 		if ( effects[ i ].serial ) {
 			Free( effects[ i ] );
 		}
+	}
+	for ( int i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		FreeDebris( debris[ i ] );
 	}
 	numUsed = 0;
 }
@@ -875,9 +881,18 @@ idRenderModel *idQuake4Effects::Find( const char *name ) {
 	return model && model->Quake4Effect() ? model : NULL;
 }
 
-const char *idQuake4Effects::ImpactName( const idDict &dict, const idMaterial *material ) {
+const char *idQuake4Effects::ImpactName( const idDict &dict, const trace_t &hit ) {
+	const idMaterial *material = hit.c.material;
+
 	if ( material ) {
 		const char *type = material->GetQuake4Type();
+		if ( material->HasQuake4Map() ) {
+			// it is not all of one: what is drawn there says which
+			modelTrace_t drawn;
+			if ( gameRenderWorld->Trace( drawn, hit.c.point + hit.c.normal * 8.0f, hit.c.point - hit.c.normal * 8.0f, 0.0f, false, true ) ) {
+				type = drawn.quake4Type;
+			}
+		}
 		if ( type[ 0 ] ) {
 			if ( !idStr::Icmp( type, "none" ) ) {
 				return "";
@@ -889,6 +904,207 @@ const char *idQuake4Effects::ImpactName( const idDict &dict, const idMaterial *m
 		}
 	}
 	return dict.GetString( "fx_impact" );
+}
+
+/*
+================
+idQuake4Effects::Precache
+================
+*/
+void idQuake4Effects::Precache( const char *name ) {
+	const idRenderModel *model = Find( name );
+
+	if ( !model ) {
+		return;
+	}
+	const quake4fx_def_t *def = model->Quake4Effect();
+	for ( int i = 0; i < def->numSegments; i++ ) {
+		const quake4fx_segment_t &segment = def->segments[ i ];
+
+		if ( segment.particle == QUAKE4FX_DEBRIS && segment.other[ 0 ] ) {
+			gameLocal.FindEntityDef( segment.other, false );
+		} else if ( segment.kind == QUAKE4FX_EFFECT && segment.other[ 0 ] && idStr::Icmp( segment.other, name ) ) {
+			const idRenderModel *other = Find( segment.other );
+			if ( other && other != model ) {
+				const quake4fx_def_t *then = other->Quake4Effect();
+				for ( int j = 0; j < then->numSegments; j++ ) {
+					if ( then->segments[ j ].particle == QUAKE4FX_DEBRIS && then->segments[ j ].other[ 0 ] ) {
+						gameLocal.FindEntityDef( then->segments[ j ].other, false );
+					}
+				}
+			}
+		}
+	}
+}
+
+/*
+================
+Debris
+
+A piece is no entity: it has a model, a way to go until it hits something,
+and perhaps smoke behind it. The number of them is fixed, the one that would
+be gone first makes room.
+================
+*/
+void idQuake4Effects::Throw( const idDict *def, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin, float life, float gravity ) {
+	const float now = MS2SEC( gameLocal.time );
+	const float world = gameLocal.GetGravity().Length();
+	int place = 0;
+
+	if ( !def || !def->GetString( "model" )[ 0 ] ) {
+		return;
+	}
+	idRenderModel *model = renderModelManager->FindModel( def->GetString( "model" ) );
+	if ( !model || model->IsDefaultModel() ) {
+		return;
+	}
+	for ( int i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		if ( !debris[ i ].def ) {
+			place = i;
+			break;
+		}
+		if ( debris[ i ].piece.piece_ends < debris[ place ].piece.piece_ends ) {
+			place = i;
+		}
+	}
+
+	quake4Debris_t &one = debris[ place ];
+	quake4_debris_piece_t &piece = one.piece;
+
+	FreeDebris( one );
+	one.def = def;
+	one.scale = def->GetFloat( "scale", "1" );
+	one.passes = def->GetBool( "nonsolid" );
+	one.sounded = false;
+	one.seenTime = gameLocal.time;
+	one.trail = def->GetString( "fx_trail" )[ 0 ] ? Play( def->GetString( "fx_trail" ), origin, axis, true ) : 0;
+	one.entityHandle = -1;
+	one.sound = NULL;
+
+	memset( &piece, 0, sizeof( piece ) );
+	memcpy( piece.piece_pos, origin.ToFloatPtr(), sizeof( piece.piece_pos ) );
+	memcpy( piece.piece_vel, velocity.ToFloatPtr(), sizeof( piece.piece_vel ) );
+	memcpy( piece.piece_axis, axis.ToFloatPtr(), sizeof( piece.piece_axis ) );
+	memcpy( piece.piece_spin, spin.ToFloatPtr(), sizeof( piece.piece_spin ) );
+	piece.piece_began = now;
+	piece.piece_ends = now + ( life > 0.0f ? life : def->GetFloat( "duration", "5" ) );
+	piece.piece_gravity = gravity >= 0.0f ? world * gravity : ( def->GetFloat( "density", "1" ) > 0.0f ? world : 0.0f );
+	piece.piece_drag = def->GetFloat( "linear_friction", "0.1" );
+	piece.piece_bounce = idMath::ClampFloat( 0.3f, 0.6f, def->GetFloat( "bouncyness" ) );
+	piece.piece_rub = idMath::ClampFloat( 0.0f, 0.9f, def->GetFloat( "friction", "0.2" ) );
+	PlaceDebris( one );
+}
+
+void idQuake4Effects::Eject( const idDict *def, const idVec3 &origin, const idMat3 &view, const idVec3 &velocity ) {
+	idVec3 linear, angular;
+
+	if ( !def ) {
+		return;
+	}
+	linear = def->GetVector( "linear_velocity" );
+	angular = def->GetVector( "angular_velocity" );
+	const idVec3 linearRange = def->GetVector( "linear_velocity_range" );
+	const idVec3 angularRange = def->GetVector( "angular_velocity_range" );
+	for ( int i = 0; i < 3; i++ ) {
+		linear[ i ] *= 1.0f + linearRange[ i ] * gameLocal.random.CRandomFloat();
+		angular[ i ] = DEG2RAD( angular[ i ] ) * ( 1.0f + angularRange[ i ] * gameLocal.random.CRandomFloat() );
+	}
+	Throw( def, origin, view, velocity + linear * view, angular * view );
+}
+
+void idQuake4Effects::FreeDebris( quake4Debris_t &one ) {
+	if ( !one.def ) {
+		return;
+	}
+	if ( one.entityHandle != -1 ) {
+		gameRenderWorld->FreeEntityDef( one.entityHandle );
+	}
+	if ( one.sound ) {
+		one.sound->Free( false );
+	}
+	Stop( one.trail );
+	one.def = NULL;
+}
+
+void idQuake4Effects::PlaceDebris( quake4Debris_t &one ) {
+	const float now = MS2SEC( gameLocal.time );
+	const float size = one.scale * quake4_debris_size( &one.piece, now );
+	renderEntity_t &renderEntity = one.renderEntity;
+	idVec3 origin, velocity;
+	idMat3 axis;
+
+	quake4_debris_at( &one.piece, now, origin.ToFloatPtr(), velocity.ToFloatPtr(), &axis[ 0 ][ 0 ] );
+	if ( one.entityHandle == -1 ) {
+		memset( &renderEntity, 0, sizeof( renderEntity ) );
+		renderEntity.hModel = renderModelManager->FindModel( one.def->GetString( "model" ) );
+		renderEntity.noShadow = true;
+		for ( int i = 0; i < 4; i++ ) {
+			renderEntity.shaderParms[ i ] = 1.0f;
+		}
+	} else if ( renderEntity.origin == origin && renderEntity.axis == axis * size ) {
+		return;
+	}
+	renderEntity.origin = origin;
+	renderEntity.axis = axis * size;
+	renderEntity.bounds = renderEntity.hModel->Bounds( &renderEntity );
+	if ( one.entityHandle == -1 ) {
+		one.entityHandle = gameRenderWorld->AddEntityDef( &renderEntity );
+	} else {
+		gameRenderWorld->UpdateEntityDef( one.entityHandle, &renderEntity );
+	}
+	if ( one.trail ) {
+		const float whole = one.def->GetFloat( "trailAttenuateSpeed", "200" );
+		const float fast = velocity.Length();
+		Move( one.trail, origin, fast > 1.0f ? velocity.ToMat3() : axis );
+		SetStrength( one.trail, whole > 0.0f ? Min( 1.0f, fast / whole ) : 1.0f );
+		if ( one.piece.piece_rests ) {
+			Stop( one.trail );
+			one.trail = 0;
+		}
+	}
+}
+
+void idQuake4Effects::ThinkDebris( quake4Debris_t &one ) {
+	const float before = MS2SEC( one.seenTime );
+	const float now = MS2SEC( gameLocal.time );
+
+	one.seenTime = gameLocal.time;
+	if ( now >= one.piece.piece_ends ) {
+		FreeDebris( one );
+		return;
+	}
+	if ( !one.piece.piece_rests && !one.passes && now > before ) {
+		idVec3 from, to;
+		trace_t tr;
+
+		quake4_debris_at( &one.piece, before, from.ToFloatPtr(), NULL, NULL );
+		quake4_debris_at( &one.piece, now, to.ToFloatPtr(), NULL, NULL );
+		gameLocal.clip.TracePoint( tr, from, to, CONTENTS_SOLID, NULL );
+		if ( tr.fraction < 1.0f ) {
+			const idVec3 at = tr.endpos + tr.c.normal * 0.25f;
+			const float hard = quake4_debris_hit( &one.piece, before + ( now - before ) * tr.fraction, at.ToFloatPtr(), tr.c.normal.ToFloatPtr() );
+			const char *name = one.def->GetString( "snd_bounce" );
+
+			if ( name[ 0 ] && hard > 40.0f && !( one.sounded && one.def->GetBool( "bounce_sound_once" ) ) ) {
+				if ( !one.sound ) {
+					one.sound = gameSoundWorld->AllocSoundEmitter();
+				}
+				one.sound->UpdateEmitter( at, 0, &quake4FxSound );
+				one.sound->StartSound( declManager->FindSound( name ), SND_CHANNEL_ANY, gameLocal.random.RandomFloat() );
+				one.sounded = true;
+			}
+		}
+	}
+	PlaceDebris( one );
+}
+
+void idQuake4Effects::Move( int handle, const idVec3 &origin, const idMat3 &axis ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect && !effect->bound ) {
+		effect->offset = origin;
+		effect->axis = axis;
+	}
 }
 
 int idQuake4Effects::Start( const char *name, bool loop ) {
@@ -1155,6 +1371,36 @@ void idQuake4Effects::Happen( quake4Effect_t &effect ) {
 	for ( int i = 0; i < def->numSegments && effect.serial == serial; i++ ) {
 		const quake4fx_segment_t &segment = def->segments[ i ];
 
+		if ( segment.particle == QUAKE4FX_DEBRIS ) {
+			const idDict *what = gameLocal.FindEntityDefDict( segment.other, false );
+			quake4fx_thrown_t thrown[ 8 ];
+			quake4fx_view_t view;
+
+			if ( !what ) {
+				continue;
+			}
+			memset( &view, 0, sizeof( view ) );
+			view.def = def;
+			view.age = now;
+			view.stopped = -1.0f;
+			view.strength = effect.run.strength;
+			view.seed = effect.run.seed;
+			view.loop = effect.run.loop;
+			view.now.axis[ 0 ] = view.now.axis[ 4 ] = view.now.axis[ 8 ] = 1.0f;
+			const int num = quake4fx_throws( &view, i, before, now, thrown, 8 );
+			for ( int j = 0; j < num; j++ ) {
+				const quake4fx_thrown_t &one = thrown[ j ];
+				const idVec3 at( one.origin[ 0 ], one.origin[ 1 ], one.origin[ 2 ] );
+				const idVec3 way( one.velocity[ 0 ], one.velocity[ 1 ], one.velocity[ 2 ] );
+				const idVec3 spin( one.spin[ 0 ], one.spin[ 1 ], one.spin[ 2 ] );
+				trace_t tr;
+				// not from the other side of a wall
+				gameLocal.clip.TracePoint( tr, origin, origin + at * axis, CONTENTS_SOLID, NULL );
+				Throw( what, tr.fraction < 1.0f ? tr.endpos + tr.c.normal : tr.endpos, axis, way * axis, spin * axis * idMath::TWO_PI, what->FindKey( "duration" ) ? -1.0f : Max( one.life, 3.0f ),
+					one.gravity > 0.0f ? one.gravity : -1.0f );
+			}
+			continue;
+		}
 		if ( segment.kind != QUAKE4FX_SOUND && segment.kind != QUAKE4FX_DECAL_SEGMENT && segment.kind != QUAKE4FX_SHAKE
 				&& segment.kind != QUAKE4FX_DOUBLE_VISION && segment.kind != QUAKE4FX_EFFECT ) {
 			continue;
@@ -1321,6 +1567,11 @@ float idQuake4Effects::Table( const void *table, float x ) {
 }
 
 void idQuake4Effects::Think( void ) {
+	for ( int i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		if ( debris[ i ].def ) {
+			ThinkDebris( debris[ i ] );
+		}
+	}
 	for ( int i = 0; i < numUsed; i++ ) {
 		quake4Effect_t &effect = effects[ i ];
 
@@ -1391,6 +1642,28 @@ void idQuake4Effects::Save( idSaveGame *savefile ) const {
 				savefile->WriteFloat( effect.places[ j ].axis[ k ] );
 			}
 		}
+	}
+
+	int num = 0;
+	for ( int i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		num += debris[ i ].def != NULL;
+	}
+	savefile->WriteInt( num );
+	for ( int i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		const quake4Debris_t &one = debris[ i ];
+
+		if ( !one.def ) {
+			continue;
+		}
+		savefile->WriteInt( i );
+		savefile->WriteString( one.def->GetString( "classname" ) );
+		savefile->Write( &one.piece, sizeof( one.piece ) );
+		savefile->WriteFloat( one.scale );
+		savefile->WriteInt( one.trail );
+		savefile->WriteInt( one.seenTime );
+		savefile->WriteBool( one.passes );
+		savefile->WriteBool( one.sounded );
+		savefile->WriteInt( one.sound ? one.sound->Index() : 0 );
 	}
 }
 
@@ -1472,6 +1745,33 @@ void idQuake4Effects::Restore( idRestoreGame *savefile ) {
 	}
 	numUsed = used;
 	lastSerial = serial;
+
+	savefile->ReadInt( number );
+	for ( int i = 0; i < number; i++ ) {
+		idStr name;
+		int place, index;
+
+		savefile->ReadInt( place );
+		savefile->ReadString( name );
+		if ( place < 0 || place >= QUAKE4_MAX_DEBRIS ) {
+			savefile->Error( "idQuake4Effects::Restore: bad save" );
+		}
+		quake4Debris_t &one = debris[ place ];
+		one.def = gameLocal.FindEntityDefDict( name, false );
+		if ( !one.def ) {
+			savefile->Error( "idQuake4Effects::Restore: no debris '%s'", name.c_str() );
+		}
+		savefile->Read( &one.piece, sizeof( one.piece ) );
+		savefile->ReadFloat( one.scale );
+		savefile->ReadInt( one.trail );
+		savefile->ReadInt( one.seenTime );
+		savefile->ReadBool( one.passes );
+		savefile->ReadBool( one.sounded );
+		savefile->ReadInt( index );
+		one.sound = index > 0 ? gameSoundWorld->EmitterForIndex( index ) : NULL;
+		one.entityHandle = -1;
+		PlaceDebris( one );
+	}
 }
 
 /*
