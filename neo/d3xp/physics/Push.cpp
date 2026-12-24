@@ -1013,6 +1013,11 @@ int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags,
 			continue;
 		}
 
+		// who sits in one of Quake 4's vehicles is carried by it
+		if ( check->IsType( idActor::Type ) && static_cast<idActor *>( check )->quake4Riding.GetEntity() ) {
+			continue;
+		}
+
 		// if we should only push idMoveable entities
 		if ( ( flags & PUSHFL_ONLYMOVEABLE ) && !check->IsType( idMoveable::Type ) ) {
 			continue;

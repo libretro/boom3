@@ -204,6 +204,7 @@ idGameLocal::Clear
 void idGameLocal::Clear( void ) {
 	int i;
 
+	quake4AnyFilter = false;
 	serverInfo.Clear();
 	numClients = 0;
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
@@ -558,6 +559,9 @@ void idGameLocal::SaveGame( idFile *f ) {
 
 	savegame.WriteInt( g_skill.GetInteger() );
 
+	if ( com_quake4 ) {
+		serverInfo.Set( "si_entityFilter", si_entityFilter.GetString() );
+	}
 	savegame.WriteDict( &serverInfo );
 
 	savegame.WriteInt( numClients );
@@ -1775,6 +1779,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	FindEntityDef( com_quake4 ? "player_marine" : "player_doommarine", false );
 
 	// precache any media specified in the map
+	quake4AnyFilter = true;
 	for ( i = 0; i < mapFile->GetNumEntities(); i++ ) {
 		idMapEntity *mapEnt = mapFile->GetEntity( i );
 
@@ -1787,8 +1792,13 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		}
 	}
 
+	quake4AnyFilter = false;
+
 	savegame.ReadDict( &si );
 	SetServerInfo( si );
+	if ( com_quake4 ) {
+		si_entityFilter.SetString( si.GetString( "si_entityFilter" ) );
+	}
 
 	savegame.ReadInt( numClients );
 	for( i = 0; i < numClients; i++ ) {
@@ -3768,6 +3778,11 @@ idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
 		{ "rvVehicleDropPod",		"idQuake4Vehicle" },
 		{ "rvVehicleSpline",		"idQuake4Vehicle" },
 		{ "rvVehicleDriver",		"idQuake4Driver" },
+		{ "rvSplineMover",			"idQuake4Rider" },
+		{ "rvTramCar",				"idQuake4Tram" },
+		{ "rvTramCar_Marine",		"idQuake4Tram" },
+		{ "rvTramCar_Strogg",		"idQuake4Tram" },
+		{ "rvTramGate",				"idQuake4TramGate" },
 		{ "rvEffect",				"idQuake4FxEntity" },
 		{ "rvAITetherRadius",		"idQuake4Tether" },
 		{ "rvAITetherBehind",		"idQuake4Tether" },
@@ -3971,6 +3986,12 @@ bool idGameLocal::InhibitEntitySpawn( idDict &spawnArgs ) {
 
 
 	const char *name;
+	if ( com_quake4 && !result && spawnArgs.MatchPrefix( "filter_" ) ) {
+		// it is there the first or the second time the player comes here, or
+		// both; a savegame may be of either
+		const bool first = !idStr::Icmp( si_entityFilter.GetString(), "first" );
+		result = !quake4AnyFilter && !spawnArgs.GetBool( first ? "filter_first" : "filter_second" );
+	}
 	if ( g_skill.GetInteger() == 3 ) {
 		name = spawnArgs.GetString( "classname" );
 		if ( idStr::Icmp( name, "item_medkit" ) == 0 || idStr::Icmp( name, "item_medkit_small" ) == 0 ||

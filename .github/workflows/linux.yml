@@ -49,6 +49,7 @@ jobs:
         make -C tools/quake4_ai check
         make -C tools/quake4_fx check
         make -C tools/quake4_vehicle check
+        make -C tools/quake4_track check
     - name: Bump allocator alignment tests
       run: |
         make -C tools/alignment check

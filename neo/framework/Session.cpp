@@ -135,6 +135,9 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		break;
 	}
 
+	if ( args.Argc() > 2 ) {
+		cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );
+	}
 	cvarSystem->SetCVarBool( "developer", false );
 	sessLocal.StartNewGame( map, true );
 }
@@ -176,6 +179,9 @@ static void Session_DevMap_f( const idCmdArgs &args ) {
 		break;
 	}
 
+	if ( args.Argc() > 2 ) {
+		cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );
+	}
 	cvarSystem->SetCVarBool( "developer", true );
 	sessLocal.StartNewGame( map, true );
 }
@@ -1133,6 +1139,10 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap ) {
 	if ( idAsyncNetwork::client.IsActive() ) {
 		common->Printf("Client running, disconnect from server first\n");
 		return;
+	}
+
+	if ( !devmap ) {
+		cvarSystem->SetCVarString( "si_entityFilter", "" );
 	}
 
 	// clear the userInfo so the player starts out with the defaults
@@ -3558,10 +3568,13 @@ void idSessionLocal::RunGameTic() {
 			// won't get the map testing items
 			mapSpawnData.serverInfo.Delete( "devmap" );
 
-			// go to the next map
+			// go to the next map; Quake 4 comes to some of them twice, and says
+			// after the name which time it is
+			cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );
 			MoveToNewMap( args.Argv(1) );
 		} else if ( !idStr::Icmp( args.Argv(0), "devmap" ) ) {
 			mapSpawnData.serverInfo.Set( "devmap", "1" );
+			cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );
 			MoveToNewMap( args.Argv(1) );
 		} else if ( !idStr::Icmp( args.Argv(0), "died" ) ) {
 			// restart on the same map

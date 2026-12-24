@@ -370,6 +370,9 @@ public:
 
 	idFuncMountedObject	*	mountedObject;
 	idEntityPtr<class idQuake4Vehicle>	quake4VehicleFocus;	// the one it could get into
+	idEntityPtr<idEntity>	quake4Guard;			// takes what hits this one
+	idMat3					quake4Frame;			// what the view turns with, and before
+	idMat3					quake4FrameBefore;
 	idEntityPtr<idLight>	enviroSuitLight;
 
 	bool					healthRecharge;

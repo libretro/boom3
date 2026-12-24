@@ -43,7 +43,7 @@ static void quake4_vehicle_test_guns( void ) {
 		const int barrel = quake4_vehicle_gun_fire( &rockets, &state, time, &reload );
 		if ( barrel >= 0 ) {
 			CHECK( barrel == shots % 6 );
-			CHECK( last < 0 || time - last >= 300 );
+			CHECK( last < 0 || time - last >= 300 - 16 );
 			last = time;
 			shots++;
 		}
@@ -61,6 +61,22 @@ static void quake4_vehicle_test_guns( void ) {
 	CHECK( quake4_vehicle_gun_fire( &bullets, &state, 50, &reload ) == -1 );
 	CHECK( quake4_vehicle_gun_fire( &bullets, &state, 100, &reload ) == 1 && !reload );
 	CHECK( quake4_vehicle_gun_charge( &bullets, &state, 100 ) == 1.0f );
+
+	/* as fast at any rate of frames */
+	{
+		static const int rates[] = { 50, 60, 72, 90, 120, 144, 165, 240 };
+		const quake4_vehicle_gun_t fast = { 80, 0, 0, 1 };
+		int i, frame;
+
+		for ( i = 0; i < (int)( sizeof( rates ) / sizeof( rates[0] ) ); i++ ) {
+			quake4_vehicle_gun_init( &fast, &state );
+			shots = 0;
+			for ( frame = 0; frame < 20 * rates[i]; frame++ ) {
+				shots += quake4_vehicle_gun_fire( &fast, &state, frame * 1000 / rates[i], &reload ) >= 0;
+			}
+			CHECK( shots == 250 );
+		}
+	}
 }
 
 static void quake4_vehicle_test_hull( void ) {

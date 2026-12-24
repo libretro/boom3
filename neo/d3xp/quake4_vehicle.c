@@ -56,6 +56,8 @@ float quake4_vehicle_limit( float angle, float least, float most ) {
 Guns
 ================
 */
+#define QUAKE4_VEHICLE_LATE	21		/* a frame, at no less than 50 of them a second */
+
 void quake4_vehicle_gun_init( const quake4_vehicle_gun_t *gun, quake4_vehicle_gun_state_t *state ) {
 	memset( state, 0, sizeof( *state ) );
 	state->gun_left = gun->gun_loads;
@@ -76,7 +78,9 @@ int quake4_vehicle_gun_fire( const quake4_vehicle_gun_t *gun, quake4_vehicle_gun
 	if ( time < state->gun_next || ( gun->gun_loads > 0 && state->gun_left <= 0 ) ) {
 		return -1;
 	}
-	state->gun_next = time + gun->gun_delay;
+	/* what a frame was late for this shot is not added to the next, or the
+	 * gun would be slower at some rates of frames than at others */
+	state->gun_next = ( time - state->gun_next < QUAKE4_VEHICLE_LATE ? state->gun_next : time ) + gun->gun_delay;
 	if ( gun->gun_loads > 0 && --state->gun_left <= 0 ) {
 		state->gun_charged = time + gun->gun_charge_time;
 		*reload = 1;

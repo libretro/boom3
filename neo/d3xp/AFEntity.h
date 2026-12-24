@@ -643,6 +643,7 @@ typedef struct {
 	idEntityPtr<idActor>	rider;
 	idVec3					entered;		// where the rider came from, as the hull sees it
 	jointHandle_t			eyeJoint;
+	idMat3					base;			// how a seat that does not drive looks out
 	jointHandle_t			driverJoint;
 	jointHandle_t			yawJoint;
 	jointHandle_t			pitchJoint;
@@ -651,6 +652,8 @@ typedef struct {
 	const idDict *			scripts;
 	float					yaw;			// of the turret, from the hull
 	float					pitch;
+	float					yawBefore;		// a frame ago, for the pictures between
+	float					pitchBefore;
 	idAngles				aim;			// what the rider looks at
 	int						numGuns;
 	int						gun;			// the one in use
@@ -694,6 +697,9 @@ public:
 	float					EnterDistance( void ) const;
 	void					Drive( idPlayer *player );
 	void					RiderView( const idActor *who, idVec3 &origin, idMat3 &axis );
+	idMat3					RiderFrame( const idActor *who ) const;
+	void					Between( float frac, int time );
+	virtual bool			UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView );
 	void					LimitAim( const idActor *who, idAngles &aim ) const;
 	void					Impulse( idPlayer *player, int impulse );
 	bool					OwnHud( void ) const { return hud != NULL; }
@@ -723,6 +729,7 @@ private:
 	bool					powered;
 	int						leaveTime;
 	int						steppedFrame;
+	int						drawTime;		// of a picture between two frames, or -1
 	int						crushTime;
 	int						crashTime;
 	int						hitFrame;		// the last that hit it, so none does twice
@@ -754,6 +761,7 @@ private:
 
 	void					Step( void );
 	void					Command( int seat, quake4VehicleCommand_t &command );
+	void					Pose( const quake4VehicleSeat_t &seat, float yawAngle, float pitchAngle );
 	void					Turn( quake4VehicleSeat_t &seat, const quake4VehicleCommand_t &command );
 	void					Fire( quake4VehicleSeat_t &seat, int gunNum );
 	void					Hover( const quake4VehicleCommand_t &command );

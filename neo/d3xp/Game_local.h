@@ -637,6 +637,7 @@ private:
 
 	void					Clear( void );
 							// returns true if the entity shouldn't be spawned at all in this game type or difficulty level
+	bool					quake4AnyFilter;		// while it looks at a level for what to load
 	bool					InhibitEntitySpawn( idDict &spawnArgs );
 							// spawn entities from the map file
 	void					SpawnMapEntities( void );

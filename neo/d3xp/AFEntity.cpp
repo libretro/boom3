@@ -3722,13 +3722,15 @@ idQuake4Vehicle::idQuake4Vehicle() {
 		seat.eyeJoint = seat.driverJoint = seat.yawJoint = seat.pitchJoint = seat.lampJoint = INVALID_JOINT;
 		seat.entered.Zero();
 		seat.aim.Zero();
-		seat.yaw = seat.pitch = 0.0f;
+		seat.base.Identity();
+		seat.yaw = seat.pitch = seat.yawBefore = seat.pitchBefore = 0.0f;
 		seat.numGuns = seat.gun = 0;
 		seat.pressed = 0;
 	}
 	locked = noWeapons = noMovement = powered = false;
 	leaveTime = 0;
 	steppedFrame = -1;
+	drawTime = -1;
 	crushTime = crashTime = 0;
 	hitFrame = -1;
 	hitDef = NULL;
@@ -3793,6 +3795,17 @@ void idQuake4Vehicle::LoadSeat( quake4VehicleSeat_t &seat, const idDict *def ) {
 	seat.eyeJoint = animator.GetJointHandle( def->GetString( "eyeJoint", spawnArgs.GetString( "joint_eyeOffset" ) ) );
 	seat.driverJoint = animator.GetJointHandle( def->GetString( "driverJoint" ) );
 	seat.numGuns = 0;
+
+	// it looks that far from the way the eye's joint lies in the model
+	idAngles base = def->GetAngles( "angles_offset" );
+	const int anim = animator.GetAnim( spawnArgs.GetString( "anim", "idle" ) );
+	idVec3 offset;
+	idMat3 axis;
+	if ( anim && seat.eyeJoint != INVALID_JOINT && def->FindKey( "angles_offset" )
+			&& GetJointTransformForAnim( seat.eyeJoint, anim, 0, offset, axis ) && idMath::Fabs( axis[ 0 ].z ) < 0.5f ) {
+		base.yaw += axis[ 0 ].ToYaw();
+	}
+	seat.base = base.ToMat3();
 
 	for ( const idKeyValue *kv = def->MatchPrefix( "def_part" ); kv; kv = def->MatchPrefix( "def_part", kv ) ) {
 		const idDict *part = gameLocal.FindEntityDefDict( kv->GetValue(), false );
@@ -4041,6 +4054,8 @@ void idQuake4Vehicle::Restore( idRestoreGame *savefile ) {
 		savefile->ReadVec3( seat.entered );
 		savefile->ReadFloat( seat.yaw );
 		savefile->ReadFloat( seat.pitch );
+		seat.yawBefore = seat.yaw;
+		seat.pitchBefore = seat.pitch;
 		savefile->ReadAngles( seat.aim );
 		savefile->ReadInt( seat.gun );
 		savefile->ReadInt( seat.pressed );
@@ -4094,7 +4109,7 @@ idMat3 idQuake4Vehicle::Frame( const quake4VehicleSeat_t &seat ) const {
 	if ( kind != VEHICLE_STATIC ) {
 		return mat3_identity;
 	}
-	return seat.def->GetAngles( "angles_offset" ).ToMat3() * GetPhysics()->GetAxis();
+	return seat.base * GetPhysics()->GetAxis();
 }
 
 quake4VehicleSeat_t *idQuake4Vehicle::SeatOf( const idActor *who ) {
@@ -4108,6 +4123,46 @@ quake4VehicleSeat_t *idQuake4Vehicle::SeatOf( const idActor *who ) {
 
 const quake4VehicleSeat_t *idQuake4Vehicle::SeatOf( const idActor *who ) const {
 	return const_cast<idQuake4Vehicle *>( this )->SeatOf( who );
+}
+
+/*
+================
+idQuake4Vehicle::Between
+
+A picture between two frames of the game: what the player sits in is drawn
+as far on as the player's eye is, its guns and its steps too. The next frame
+of the game poses it as it is there.
+================
+*/
+void idQuake4Vehicle::Between( float frac, int time ) {
+	if ( frac >= 1.0f && drawTime < 0 ) {
+		return;
+	}
+	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
+		const quake4VehicleSeat_t &seat = seats[ i ];
+		if ( !seat.def ) {
+			continue;
+		}
+		Pose( seat, seat.yaw - ( 1.0f - frac ) * idMath::AngleNormalize180( seat.yaw - seat.yawBefore ),
+			seat.pitch - ( 1.0f - frac ) * idMath::AngleNormalize180( seat.pitch - seat.pitchBefore ) );
+	}
+	drawTime = frac < 1.0f ? time : -1;
+	if ( modelDefHandle != -1 && !fl.hidden ) {
+		gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
+	}
+}
+
+bool idQuake4Vehicle::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) {
+	if ( drawTime < 0 ) {
+		return idAnimatedEntity::UpdateRenderEntity( renderEntity, renderView );
+	}
+	return animator.CreateFrame( drawTime, false );
+}
+
+// How what the view turns with lies in the world
+idMat3 idQuake4Vehicle::RiderFrame( const idActor *who ) const {
+	const quake4VehicleSeat_t *seat = SeatOf( who );
+	return seat ? Frame( *seat ) : mat3_identity;
 }
 
 void idQuake4Vehicle::RiderView( const idActor *who, idVec3 &origin, idMat3 &axis ) {
@@ -4142,11 +4197,11 @@ void idQuake4Vehicle::LimitAim( const idActor *who, idAngles &aim ) const {
 	if ( seat->yawDef ) {
 		aim.yaw = quake4_vehicle_limit( aim.yaw, seat->yawDef->GetFloat( "minyaw" ), seat->yawDef->GetFloat( "maxyaw" ) );
 		// one that is heavy to turn takes the eyes with it
-		const float rate = seat->yawDef->GetFloat( "turnrate", "360" ) * MS2SEC( gameLocal.msec );
+		const float rate = seat->yawDef->GetFloat( "turnrate", "360" ) * MS2SEC( gameLocal.msecPrecise );
 		aim.yaw = idMath::AngleNormalize180( seat->aim.yaw + quake4_vehicle_turn( seat->aim.yaw, aim.yaw, rate ) );
 	}
 	if ( seat->pitchDef ) {
-		const float rate = seat->pitchDef->GetFloat( "turnrate", "360" ) * MS2SEC( gameLocal.msec );
+		const float rate = seat->pitchDef->GetFloat( "turnrate", "360" ) * MS2SEC( gameLocal.msecPrecise );
 		aim.pitch = seat->aim.pitch + quake4_vehicle_turn( seat->aim.pitch, aim.pitch, rate );
 	}
 }
@@ -4473,11 +4528,12 @@ The turret's joints, for where a seat aims
 ================
 */
 void idQuake4Vehicle::Turn( quake4VehicleSeat_t &seat, const quake4VehicleCommand_t &command ) {
-	const float seconds = MS2SEC( gameLocal.msec );
-	const idMat3 offset = kind == VEHICLE_STATIC ? seat.def->GetAngles( "angles_offset" ).ToMat3() : mat3_identity;
+	const float seconds = MS2SEC( gameLocal.msecPrecise );
 	idAngles want = command.aim;
 
 	seat.aim = command.aim;
+	seat.yawBefore = seat.yaw;
+	seat.pitchBefore = seat.pitch;
 	if ( kind != VEHICLE_STATIC ) {
 		// it says where in the world: here it is from the hull
 		want = ( command.aim.ToMat3() * HullAxis().Transpose() )[ 0 ].ToAngles();
@@ -4499,8 +4555,13 @@ void idQuake4Vehicle::Turn( quake4VehicleSeat_t &seat, const quake4VehicleComman
 		}
 	}
 
-	const idMat3 yaw = offset.Transpose() * idAngles( 0.0f, seat.yaw, 0.0f ).ToMat3() * offset;
-	const idMat3 pitch = offset.Transpose() * idAngles( seat.pitch, 0.0f, 0.0f ).ToMat3() * offset;
+	Pose( seat, seat.yaw, seat.pitch );
+}
+
+void idQuake4Vehicle::Pose( const quake4VehicleSeat_t &seat, float yawAngle, float pitchAngle ) {
+	const idMat3 offset = kind == VEHICLE_STATIC ? seat.base : mat3_identity;
+	const idMat3 yaw = offset.Transpose() * idAngles( 0.0f, yawAngle, 0.0f ).ToMat3() * offset;
+	const idMat3 pitch = offset.Transpose() * idAngles( pitchAngle, 0.0f, 0.0f ).ToMat3() * offset;
 	if ( seat.yawJoint != INVALID_JOINT ) {
 		animator.SetJointAxis( seat.yawJoint, JOINTMOD_WORLD, yaw );
 		if ( seat.pitchJoint != INVALID_JOINT ) {
@@ -4571,7 +4632,9 @@ void idQuake4Vehicle::Fire( quake4VehicleSeat_t &seat, int gunNum ) {
 				shot->Create( owner, muzzle, dir );
 				// it comes out of the hull, and is the rider's
 				shot->GetPhysics()->GetClipModel()->SetOwner( this );
-				shot->Launch( muzzle, dir, vec3_origin );
+				// with the speed of what the gun is on
+				const idEntity *base = GetTeamMaster();
+				shot->Launch( muzzle, dir, base && base != this ? base->GetPhysics()->GetLinearVelocity() : vec3_origin );
 				if ( shot->IsType( idGuidedProjectile::Type ) && gun.def->GetBool( "lockScanning" )
 						&& seen && seen->IsType( idActor::Type ) ) {
 					static_cast<idGuidedProjectile *>( shot )->SetEnemy( seen );
@@ -4619,7 +4682,7 @@ the hull is moved from here, on its pads and along what it touches.
 ================
 */
 void idQuake4Vehicle::Hover( const quake4VehicleCommand_t &command ) {
-	const float seconds = MS2SEC( gameLocal.msec );
+	const float seconds = MS2SEC( gameLocal.msecPrecise );
 	const float gravity = -gameLocal.GetGravity().z;
 	const idVec3 up( 0.0f, 0.0f, 1.0f );
 	const float inside = 32.0f;
@@ -4686,22 +4749,31 @@ void idQuake4Vehicle::Hover( const quake4VehicleCommand_t &command ) {
 	top = axis[ 2 ] + ( top - axis[ 2 ] ) * Min( 1.0f, ( touching ? 7.0f : 1.5f ) * seconds );
 	top.Normalize();
 	idMat3 next;
+	// up or down that slope, and still the same way seen from above: the least
+	// turn here would add up with every frame
 	next[ 0 ] = idAngles( 0.0f, yaw + turning * seconds, 0.0f ).ToForward();
-	next[ 0 ] -= top * ( next[ 0 ] * top );
+	next[ 0 ].z = -( next[ 0 ].x * top.x + next[ 0 ].y * top.y ) / Max( 0.1f, top.z );
 	next[ 0 ].Normalize();
 	next[ 2 ] = top;
 	next[ 1 ] = next[ 2 ].Cross( next[ 0 ] );
 
 	hoverPhysics.UnlinkClip();
 	const idClipModel *model = hoverPhysics.GetClipModel();
-	// a level may have it stand a little into the floor, and what is in
-	// something would go through it
+	// a level may have it stand a little into the floor, and a corner may
+	// squeeze it by less than is seen: to where it is free, up or beside, by
+	// as little as there is
 	bool stuck = gameLocal.clip.Contents( origin, model, axis, QUAKE4_VEHICLE_MASK, this ) != 0;
-	for ( float higher = 1.0f; stuck && higher <= 64.0f; higher *= 2.0f ) {
-		if ( !gameLocal.clip.Contents( origin + up * higher, model, axis, QUAKE4_VEHICLE_MASK, this ) ) {
-			origin += up * higher;
-			velocity.z = Max( velocity.z, 0.0f );
-			stuck = false;
+	for ( float off = 0.25f; stuck && off <= 64.0f; off *= 2.0f ) {
+		for ( int i = -1; stuck && i < ( off <= 16.0f ? 8 : 0 ); i++ ) {
+			const idVec3 to = origin + ( i < 0 ? up : idAngles( 0.0f, 45.0f * i, 0.0f ).ToForward() ) * off;
+
+			if ( !gameLocal.clip.Contents( to, model, axis, QUAKE4_VEHICLE_MASK, this ) ) {
+				origin = to;
+				stuck = false;
+				if ( i < 0 ) {
+					velocity.z = Max( velocity.z, 0.0f );
+				}
+			}
 		}
 	}
 	if ( gameLocal.clip.Contents( origin, model, next, QUAKE4_VEHICLE_MASK, this ) ) {
@@ -4719,7 +4791,7 @@ void idQuake4Vehicle::Hover( const quake4VehicleCommand_t &command ) {
 	}
 
 	// and goes along what it touches
-	idVec3 rest = stuck ? up * seconds * 60.0f : velocity * seconds;
+	idVec3 rest = velocity * seconds;
 	for ( int i = 0; i < 5 && rest.LengthSqr() > Square( 0.01f ); i++ ) {
 		trace_t tr;
 
@@ -4754,7 +4826,7 @@ idQuake4Vehicle::Walk
 ================
 */
 void idQuake4Vehicle::Walk( const quake4VehicleCommand_t &command ) {
-	const float seconds = MS2SEC( gameLocal.msec );
+	const float seconds = MS2SEC( gameLocal.msecPrecise );
 	const int forward = noMovement ? 0 : ( command.forward > 0.25f ? 1 : ( command.forward < -0.25f ? -1 : 0 ) );
 	const int left = noMovement ? 0 : ( command.left > 0.25f ? 1 : ( command.left < -0.25f ? -1 : 0 ) );
 	const bool stands = walkState.walk_state != QUAKE4_WALK_OFFLINE && walkState.walk_state != QUAKE4_WALK_POWER_UP
@@ -4796,7 +4868,8 @@ void idQuake4Vehicle::Walk( const quake4VehicleCommand_t &command ) {
 
 	animator.GetDelta( gameLocal.time - gameLocal.msec, gameLocal.time, delta );
 	if ( !scriptedAnim && ( walkState.walk_state == QUAKE4_WALK_LEFT || walkState.walk_state == QUAKE4_WALK_RIGHT ) ) {
-		const float side = spawnArgs.GetVector( "strafe_delta", "0 0 2.8" ).z;
+		// the def has it for a frame of a sixtieth of a second
+		const float side = spawnArgs.GetVector( "strafe_delta", "0 0 2.8" ).z * 60.0f * seconds;
 		delta.Set( 0.0f, walkState.walk_state == QUAKE4_WALK_LEFT ? side : -side, 0.0f );
 	}
 	if ( GetBindMaster() ) {
@@ -4815,7 +4888,7 @@ One that goes to and fro along a spline
 */
 void idQuake4Vehicle::Rail( const quake4VehicleCommand_t &command ) {
 	const idEntity *path = gameLocal.FindEntity( spawnArgs.GetString( "spline_path" ) );
-	const float seconds = MS2SEC( gameLocal.msec );
+	const float seconds = MS2SEC( gameLocal.msecPrecise );
 
 	if ( !path || !powered || GetBindMaster() ) {
 		return;
@@ -4824,10 +4897,16 @@ void idQuake4Vehicle::Rail( const quake4VehicleCommand_t &command ) {
 	if ( !spline ) {
 		return;
 	}
-	const float want = noMovement ? 0.0f : command.forward * spawnArgs.GetFloat( "speed", "200" );
+	// the way the rider wants to go, as far as that is along the rail
+	const idVec3 out = spline->GetCurrentFirstDerivative( railPlace );
+	const idMat3 view = idAngles( 0.0f, ( seats[ 0 ].aim.ToMat3() * Frame( seats[ 0 ] ) )[ 0 ].ToYaw(), 0.0f ).ToMat3();
+	idVec3 rail = out;
+	rail.Normalize();
+	const float along = command.forward * ( view[ 0 ] * rail ) + command.left * ( view[ 1 ] * rail );
+	const float want = noMovement ? 0.0f : idMath::ClampFloat( -1.0f, 1.0f, along ) * spawnArgs.GetFloat( "speed", "200" );
 	const float most = ( want == 0.0f ? spawnArgs.GetFloat( "decel", "200" ) : spawnArgs.GetFloat( "accel", "100" ) ) * seconds;
 	const float length = spline->GetTime( spline->GetNumValues() - 1 );
-	const float each = spline->GetCurrentFirstDerivative( railPlace ).Length();
+	const float each = out.Length();
 
 	railSpeed += idMath::ClampFloat( -most, most, want - railSpeed );
 	if ( railSpeed != 0.0f && each > 0.0f ) {
@@ -4923,6 +5002,7 @@ void idQuake4Vehicle::Step( void ) {
 		return;
 	}
 	steppedFrame = gameLocal.framenum;
+	drawTime = -1;
 	memset( &first, 0, sizeof( first ) );
 
 	for ( int i = 0; i < QUAKE4_VEHICLE_SEATS; i++ ) {
@@ -4954,7 +5034,7 @@ void idQuake4Vehicle::Step( void ) {
 	if ( kind == VEHICLE_WALKER && walkPhysics.GetSlideMoveEntity() ) {
 		Crush( walkPhysics.GetSlideMoveEntity(), spawnArgs.GetString( "def_stompDamage" ) );
 	}
-	if ( quake4_vehicle_hull_mend( &hull, &hullState, gameLocal.time, MS2SEC( gameLocal.msec ) ) ) {
+	if ( quake4_vehicle_hull_mend( &hull, &hullState, gameLocal.time, MS2SEC( gameLocal.msecPrecise ) ) ) {
 		StartSound( "snd_shieldRecharge", SND_CHANNEL_ITEM, 0, false, NULL );
 	}
 	if ( fl.takedamage ) {
@@ -5179,7 +5259,8 @@ void idQuake4Vehicle::DrawHud( idPlayer *player ) {
 		return;
 	}
 	const bool lasts = hull.hull_max <= 0.0f || !fl.takedamage;
-	hud->SetStateFloat( "vehicle_health", lasts ? 1.0f : idMath::ClampFloat( 0.0f, 1.0f, hullState.hull_health / hull.hull_max ) );
+	const idEntity *guard = player->quake4Guard.GetEntity();
+	hud->SetStateFloat( "vehicle_health", guard ? idMath::ClampFloat( 0.0f, 1.0f, (float)guard->health / Max( 1, guard->spawnArgs.GetInt( "health" ) ) ) : lasts ? 1.0f : idMath::ClampFloat( 0.0f, 1.0f, hullState.hull_health / hull.hull_max ) );
 	hud->SetStateFloat( "vehicle_shield", hull.shield_max > 0.0f ? idMath::ClampFloat( 0.0f, 1.0f, hullState.hull_shield / hull.shield_max ) : 1.0f );
 	hud->SetStateFloat( "vehicle_rotate", idMath::AngleNormalize180( HullAxis()[ 0 ].ToYaw() - seat->aim.yaw ) );
 	hud->SetStateInt( "vehicle_weapon", seat->gun + ( kind == VEHICLE_WALKER ? 2 : 0 ) );

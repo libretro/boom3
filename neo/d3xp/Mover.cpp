@@ -30,6 +30,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
 #include "Player.h"
+#include "AFEntity.h"
+#include "Fx.h"
+#include "ai/AI.h"
 
 #include "Mover.h"
 
@@ -1544,6 +1547,7 @@ void idMover::SetPortalState( bool open ) {
 */
 
 CLASS_DECLARATION( idEntity, idSplinePath )
+	EVENT( EV_Activate,			idSplinePath::Event_Activate )
 END_CLASS
 
 /*
@@ -1552,6 +1556,8 @@ idSplinePath::idSplinePath
 ================
 */
 idSplinePath::idSplinePath() {
+	trackLength = 0.0f;
+	trackOpen = true;
 }
 
 /*
@@ -1560,8 +1566,1135 @@ idSplinePath::Spawn
 ================
 */
 void idSplinePath::Spawn( void ) {
+	if ( com_quake4 ) {
+		trackOpen = spawnArgs.GetBool( "start_active", "1" );
+		MakeTrack();
+	}
 }
 
+void idSplinePath::Save( idSaveGame *savefile ) const {
+	if ( com_quake4 ) {
+		savefile->WriteBool( trackOpen );
+	}
+}
+
+void idSplinePath::Restore( idRestoreGame *savefile ) {
+	if ( com_quake4 ) {
+		savefile->ReadBool( trackOpen );
+		MakeTrack();
+	}
+}
+
+/*
+================
+idSplinePath::MakeTrack
+
+Points close enough along the curve, so that nothing has to work the curve
+out again as it goes along it
+================
+*/
+void idSplinePath::MakeTrack( void ) {
+	idCurve_Spline<idVec3> *spline = GetSpline();
+
+	trackPoints.Clear();
+	trackLength = 0.0f;
+	if ( !spline ) {
+		return;
+	}
+	if ( spline->GetNumValues() > 1 ) {
+		const float first = spline->GetTime( 0 );
+		const float all = spline->GetTime( spline->GetNumValues() - 1 ) - first;
+		const int num = ( spline->GetNumValues() - 1 ) * 8 + 1;
+
+		trackPoints.SetNum( num );
+		for ( int i = 0; i < num; i++ ) {
+			const idVec3 pos = spline->GetCurrentValue( first + all * i / ( num - 1 ) );
+			for ( int j = 0; j < 3; j++ ) {
+				trackPoints[ i ].point_pos[ j ] = pos[ j ];
+			}
+		}
+		trackLength = quake4_track_measure( trackPoints.Ptr(), num );
+	}
+	delete spline;
+}
+
+void idSplinePath::TrackAt( float at, idVec3 &pos, idVec3 &dir ) const {
+	quake4_track_at( trackPoints.Ptr(), trackPoints.Num(), at, pos.ToFloatPtr(), dir.ToFloatPtr() );
+}
+
+/*
+================
+idSplinePath::TrackNext
+
+What comes after it, on the way to a track of that name if it can
+================
+*/
+idSplinePath *idSplinePath::TrackNext( const char *ideal ) const {
+	const idSplinePath *paths[ QUAKE4_TRACK_MOST ];
+	quake4_track_node_t nodes[ QUAKE4_TRACK_MOST ];
+	int num = 1;
+
+	paths[ 0 ] = this;
+	for ( int i = 0; i < num; i++ ) {
+		int ways = 0;
+
+		nodes[ i ].node_open = paths[ i ]->trackOpen;
+		nodes[ i ].node_goal = quake4_track_named( paths[ i ]->name, ideal );
+		for ( int j = 0; j < QUAKE4_TRACK_WAYS; j++ ) {
+			nodes[ i ].node_way[ j ] = -1;
+		}
+		for ( int j = 0; j < paths[ i ]->targets.Num() && ways < QUAKE4_TRACK_WAYS; j++ ) {
+			const idEntity *ent = paths[ i ]->targets[ j ].GetEntity();
+			int k;
+
+			if ( !ent || !ent->IsType( idSplinePath::Type ) ) {
+				continue;
+			}
+			for ( k = 0; k < num && paths[ k ] != ent; k++ ) {
+			}
+			if ( k == num ) {
+				if ( num == QUAKE4_TRACK_MOST ) {
+					continue;
+				}
+				paths[ num++ ] = static_cast<const idSplinePath *>( ent );
+			}
+			nodes[ i ].node_way[ ways++ ] = k;
+		}
+		if ( !ideal[ 0 ] ) {
+			// any will do
+			break;
+		}
+	}
+	if ( !ideal[ 0 ] ) {
+		for ( int i = 1; i < num; i++ ) {
+			nodes[ i ].node_open = paths[ i ]->trackOpen;
+			nodes[ i ].node_goal = 0;
+			for ( int j = 0; j < QUAKE4_TRACK_WAYS; j++ ) {
+				nodes[ i ].node_way[ j ] = -1;
+			}
+		}
+	}
+	const int next = quake4_track_next( nodes, num, 0 );
+	return next < 0 ? NULL : const_cast<idSplinePath *>( paths[ next ] );
+}
+
+/*
+================
+idSplinePath::Event_Activate
+
+Quake 4's tracks are opened and closed that way
+================
+*/
+void idSplinePath::Event_Activate( idEntity *activator ) {
+	trackOpen = !trackOpen;
+}
+
+/*
+===============================================================================
+
+	idPhysics_Quake4Tram
+
+===============================================================================
+*/
+CLASS_DECLARATION( idPhysics_Parametric, idPhysics_Quake4Tram )
+END_CLASS
+
+idPhysics_Quake4Tram::idPhysics_Quake4Tram( void ) {
+	for ( int i = 0; i < DOORS; i++ ) {
+		doors[ i ] = NULL;
+		doorOrigin[ i ].Zero();
+		doorAxis[ i ].Identity();
+	}
+	touch = NULL;
+}
+
+idPhysics_Quake4Tram::~idPhysics_Quake4Tram( void ) {
+	for ( int i = 0; i < DOORS; i++ ) {
+		delete doors[ i ];
+	}
+	delete touch;
+}
+
+// The doors are out of the way while it moves those who stand in it, and
+// then where it is
+void idPhysics_Quake4Tram::DisableClip( void ) {
+	idPhysics_Parametric::DisableClip();
+	for ( int i = 0; i < DOORS; i++ ) {
+		if ( doors[ i ] ) {
+			doors[ i ]->Disable();
+		}
+	}
+}
+
+void idPhysics_Quake4Tram::EnableClip( void ) {
+	idPhysics_Parametric::EnableClip();
+	PlaceDoors( true );
+}
+
+void idPhysics_Quake4Tram::PlaceDoors( bool there ) {
+	for ( int i = 0; i < DOORS; i++ ) {
+		if ( !doors[ i ] ) {
+			continue;
+		}
+		if ( there && GetContents() ) {
+			doors[ i ]->Enable();
+			doors[ i ]->Link( gameLocal.clip, self, i + 1, GetOrigin() + doorOrigin[ i ] * GetAxis(), doorAxis[ i ] * GetAxis() );
+		} else {
+			doors[ i ]->Unlink();
+		}
+	}
+}
+
+/*
+===============================================================================
+
+	idQuake4Rider
+
+	Goes along a track (idSplinePath) at a speed, and from its end into the
+	next. All of it is worked out over the time a frame is, so it is the same
+	place after a second at any rate of frames.
+
+===============================================================================
+*/
+static const idEventDef EV_Rider_Start( "<quake4_start>", NULL );
+static const idEventDef EV_Rider_SetSpline( "setSpline", "E" );
+static const idEventDef EV_Rider_GetSpline( "getSplineEntity", NULL, 'e' );
+static const idEventDef EV_Rider_SetAccel( "setAccel", "f" );
+static const idEventDef EV_Rider_SetDecel( "setDecel", "f" );
+static const idEventDef EV_Rider_SetSpeed( "setSpeed", "f" );
+static const idEventDef EV_Rider_GetSpeed( "getSpeed", NULL, 'f' );
+static const idEventDef EV_Rider_SetIdealSpeed( "setIdealSpeed", "f" );
+static const idEventDef EV_Rider_GetIdealSpeed( "getIdealSpeed", NULL, 'f' );
+static const idEventDef EV_Rider_SpeedScale( "applySpeedScale", "f" );
+static const idEventDef EV_Rider_TrackInfo( "getCurrentTrackInfo", NULL, 's' );
+static const idEventDef EV_Rider_TrackInfoOf( "getTrackInfo", "e", 's' );
+
+CLASS_DECLARATION( idAnimatedEntity, idQuake4Rider )
+	EVENT( EV_Activate,				idQuake4Rider::Event_Activate )
+	EVENT( EV_Thread_SetCallback,	idQuake4Rider::Event_SetCallback )
+	EVENT( EV_TeamBlocked,			idQuake4Rider::Event_Blocked )
+	EVENT( EV_Rider_Start,			idQuake4Rider::Event_Start )
+	EVENT( EV_Rider_SetSpline,		idQuake4Rider::Event_SetSpline )
+	EVENT( EV_Rider_GetSpline,		idQuake4Rider::Event_GetSpline )
+	EVENT( EV_Rider_SetAccel,		idQuake4Rider::Event_SetAccel )
+	EVENT( EV_Rider_SetDecel,		idQuake4Rider::Event_SetDecel )
+	EVENT( EV_Rider_SetSpeed,		idQuake4Rider::Event_SetSpeed )
+	EVENT( EV_Rider_GetSpeed,		idQuake4Rider::Event_GetSpeed )
+	EVENT( EV_Rider_SetIdealSpeed,	idQuake4Rider::Event_SetIdealSpeed )
+	EVENT( EV_Rider_GetIdealSpeed,	idQuake4Rider::Event_GetIdealSpeed )
+	EVENT( EV_Rider_SpeedScale,		idQuake4Rider::Event_SpeedScale )
+	EVENT( EV_Rider_TrackInfo,		idQuake4Rider::Event_TrackInfo )
+	EVENT( EV_Rider_TrackInfoOf,	idQuake4Rider::Event_TrackInfoOf )
+END_CLASS
+
+#define RIDER_TURN		180.0f		// degrees in a second it comes round to a track by
+
+idQuake4Rider::idQuake4Rider( void ) {
+	track = NULL;
+	runs = false;
+	place = placeBefore = 0.0f;
+	speed = ideal = 0.0f;
+	scale = 1.0f;
+	accel = decel = 0.0f;
+	fast = 0.0f;
+	waits = false;
+	sounds = 0;
+	thread = 0;
+	noiseTime = 0;
+}
+
+idQuake4Rider::~idQuake4Rider( void ) {
+	SetPhysics( NULL );
+}
+
+void idQuake4Rider::Spawn( void ) {
+	const idVec3 origin = GetPhysics()->GetOrigin();
+	const idMat3 axis = GetPhysics()->GetAxis();
+
+	ideal = spawnArgs.GetFloat( "speed", "50" );
+	accel = spawnArgs.GetFloat( "accel", "50" );
+	decel = spawnArgs.GetFloat( "decel", "50" );
+	fast = spawnArgs.GetFloat( "normalSpeed", "0" ) * 1.1f;
+	waits = spawnArgs.GetBool( "waitForTrigger" );
+	idealTrack = spawnArgs.GetString( "idealTrack" );
+
+	physicsObj.SetSelf( this );
+	physicsObj.SetClipModel( new idClipModel( GetPhysics()->GetClipModel() ), 1.0f );
+	physicsObj.SetOrigin( origin );
+	physicsObj.SetAxis( axis );
+	physicsObj.SetClipMask( MASK_SOLID );
+	if ( !renderEntity.hModel || !spawnArgs.GetBool( "solid", "1" ) ) {
+		physicsObj.SetContents( 0 );
+	} else {
+		physicsObj.SetPusher( 0 );
+		physicsObj.touch = new idClipModel( idTraceModel( physicsObj.GetBounds() ) );
+	}
+	physicsObj.SetLinearExtrapolation( EXTRAPOLATION_NONE, 0, 0, origin, vec3_origin, vec3_origin );
+	physicsObj.SetAngularExtrapolation( EXTRAPOLATION_NONE, 0, 0, axis.ToAngles(), ang_zero, ang_zero );
+	SetPhysics( &physicsObj );
+
+	health = spawnArgs.GetInt( "health" );
+	fl.takedamage = health > 0 && renderEntity.hModel != NULL;
+
+	if ( animator.ModelDef() ) {
+		const char *anim = spawnArgs.GetString( "anim", "idle" );
+		if ( animator.GetAnim( anim ) ) {
+			animator.CycleAnim( ANIMCHANNEL_ALL, animator.GetAnim( anim ), gameLocal.time, 0 );
+		}
+	}
+	if ( spawnArgs.GetString( "target" )[ 0 ] ) {
+		PostEventMS( &EV_Rider_Start, 0 );
+	}
+}
+
+void idQuake4Rider::Save( idSaveGame *savefile ) const {
+	savefile->WriteStaticObject( physicsObj );
+	track.Save( savefile );
+	savefile->WriteBool( runs );
+	savefile->WriteString( idealTrack );
+	savefile->WriteFloat( place );
+	savefile->WriteFloat( speed );
+	savefile->WriteFloat( ideal );
+	savefile->WriteFloat( scale );
+	savefile->WriteFloat( accel );
+	savefile->WriteFloat( decel );
+	savefile->WriteFloat( fast );
+	savefile->WriteBool( waits );
+	savefile->WriteInt( sounds );
+	savefile->WriteInt( thread );
+	savefile->WriteInt( noiseTime );
+}
+
+void idQuake4Rider::Restore( idRestoreGame *savefile ) {
+	savefile->ReadStaticObject( physicsObj );
+	RestorePhysics( &physicsObj );
+	track.Restore( savefile );
+	savefile->ReadBool( runs );
+	savefile->ReadString( idealTrack );
+	savefile->ReadFloat( place );
+	savefile->ReadFloat( speed );
+	savefile->ReadFloat( ideal );
+	savefile->ReadFloat( scale );
+	savefile->ReadFloat( accel );
+	savefile->ReadFloat( decel );
+	savefile->ReadFloat( fast );
+	savefile->ReadBool( waits );
+	savefile->ReadInt( sounds );
+	savefile->ReadInt( thread );
+	savefile->ReadInt( noiseTime );
+	placeBefore = place;
+	if ( physicsObj.GetContents() ) {
+		physicsObj.touch = new idClipModel( idTraceModel( physicsObj.GetBounds() ) );
+	}
+}
+
+float idQuake4Rider::Wanted( void ) {
+	return ideal * scale;
+}
+
+void idQuake4Rider::SetTrack( idEntity *ent ) {
+	if ( thread && ent != track.GetEntity() ) {
+		idThread::ObjectMoveDone( thread, this );
+		thread = 0;
+	}
+	runs = ent && ent->IsType( idSplinePath::Type ) && static_cast<idSplinePath *>( ent )->TrackLength() > 0.0f;
+	track = runs ? ent : NULL;
+	place = 0.0f;
+	if ( runs ) {
+		BecomeActive( TH_THINK );
+	}
+}
+
+void idQuake4Rider::MoveTo( const idVec3 &origin, const idAngles &angles, const idVec3 &velocity ) {
+	idVec3 to = origin, masterOrigin, by = velocity;
+	idAngles turned = angles;
+	idMat3 masterAxis;
+
+	if ( GetBindMaster() ) {
+		GetMasterPosition( masterOrigin, masterAxis );
+		to = ( origin - masterOrigin ) * masterAxis.Transpose();
+		by = velocity * masterAxis.Transpose();
+		if ( fl.bindOrientated ) {
+			turned = ( angles.ToMat3() * masterAxis.Transpose() ).ToAngles();
+		}
+	}
+	// at that place now, and by its velocity if somebody asks
+	if ( by == vec3_origin ) {
+		physicsObj.SetLinearExtrapolation( EXTRAPOLATION_NONE, 0, 0, to, vec3_origin, vec3_origin );
+	} else {
+		physicsObj.SetLinearExtrapolation( EXTRAPOLATION_LINEAR, gameLocal.time, 1000, to, by, vec3_origin );
+	}
+	physicsObj.SetAngularExtrapolation( EXTRAPOLATION_NONE, 0, 0, turned, ang_zero, ang_zero );
+	BecomeActive( TH_PHYSICS );
+}
+
+void idQuake4Rider::Step( void ) {
+	idSplinePath *path = static_cast<idSplinePath *>( track.GetEntity() );
+	const float seconds = MS2SEC( gameLocal.msecPrecise );
+	idSplinePath *next = NULL;
+	idVec3 origin, dir;
+
+	placeBefore = place;
+	if ( !runs || waits ) {
+		speed = 0.0f;
+		return;
+	}
+	if ( !path ) {
+		SetTrack( NULL );
+		return;
+	}
+
+	float left = path->TrackLength() - place;
+	// what comes next is of interest only where it would have to brake
+	const float near_ = speed * seconds * 2.0f + ( decel > 0.0f ? speed * speed / decel : 0.0f ) + 64.0f;
+	if ( left < near_ && !path->spawnArgs.GetBool( "end_spline" ) ) {
+		next = path->TrackNext( idealTrack );
+	}
+	place += quake4_track_step( &speed, Wanted(), accel, decel, left < near_ && !next ? left : -1.0f, seconds );
+	for ( int i = 0; next && place >= path->TrackLength() && i < 8; i++ ) {
+		place -= path->TrackLength();
+		placeBefore = 0.0f;
+		track = next;
+		path = next;
+		next = path->spawnArgs.GetBool( "end_spline" ) ? NULL : path->TrackNext( idealTrack );
+	}
+	path->TrackAt( place, origin, dir );
+
+	// it comes round to the way the track goes, if it was not on it
+	const idAngles now = GetPhysics()->GetAxis().ToAngles();
+	idAngles angles = dir.ToAngles();
+	for ( int i = 0; i < 3; i++ ) {
+		angles[ i ] = now[ i ] + idMath::ClampFloat( -RIDER_TURN * seconds, RIDER_TURN * seconds, idMath::AngleNormalize180( angles[ i ] - now[ i ] ) );
+	}
+	MoveTo( origin, angles, dir * speed );
+	if ( speed <= 0.0f && place >= path->TrackLength() ) {
+		Arrived();
+	}
+}
+
+void idQuake4Rider::Arrived( void ) {
+	const char *call = spawnArgs.GetString( "call_doneMoving" );
+
+	runs = false;
+	if ( call[ 0 ] ) {
+		const function_t *func = gameLocal.program.FindFunction( call );
+		if ( func ) {
+			idThread *script = new idThread();
+			if ( func->type->NumParameters() > 0 ) {
+				script->CallFunction( this, func, true );
+			} else {
+				script->CallFunction( func, false );
+			}
+			script->DelayedStart( 0 );
+		}
+	}
+	idThread::ObjectMoveDone( thread, this );
+	thread = 0;
+}
+
+void idQuake4Rider::TrackSounds( void ) {
+	const int now = speed <= 0.0f ? 0 : ( fast > 0.0f && speed > fast ? 2 : 1 );
+
+	if ( now != sounds ) {
+		if ( !now ) {
+			StopSound( SND_CHANNEL_BODY, false );
+			StopSound( SND_CHANNEL_BODY2, false );
+			StartSound( "snd_decel", SND_CHANNEL_BODY3, 0, false, NULL );
+		} else {
+			StartSound( now == 2 ? "snd_speed_excessive_track" : "snd_speed_normal_track", SND_CHANNEL_BODY, 0, false, NULL );
+			StartSound( now == 2 ? "snd_speed_excessive_tram" : "snd_speed_normal_tram", SND_CHANNEL_BODY2, 0, false, NULL );
+			if ( !sounds ) {
+				StartSound( "snd_accel", SND_CHANNEL_BODY3, 0, false, NULL );
+			}
+		}
+		sounds = now;
+	}
+	if ( now && gameLocal.time >= noiseTime ) {
+		const idVec2 range = spawnArgs.GetVec2( "noisePeriodRange", "4 6" );
+		if ( noiseTime ) {
+			StartSound( "snd_noise", SND_CHANNEL_BODY3, 0, false, NULL );
+		}
+		noiseTime = gameLocal.time + SEC2MS( range.x + ( range.y - range.x ) * gameLocal.random.RandomFloat() );
+	}
+}
+
+void idQuake4Rider::Think( void ) {
+	const bool moved = runs || speed > 0.0f;
+
+	if ( thinkFlags & TH_THINK ) {
+		Step();
+		TrackSounds();
+	}
+	RunPhysics();
+	if ( moved && physicsObj.touch && !fl.hidden ) {
+		// it goes through triggers
+		idClipModel *models[ MAX_GENTITIES ];
+		const int num = gameLocal.clip.ClipModelsTouchingBounds( physicsObj.GetAbsBounds(), CONTENTS_TRIGGER, models, MAX_GENTITIES );
+		trace_t trace;
+
+		memset( &trace, 0, sizeof( trace ) );
+		trace.endpos = physicsObj.GetOrigin();
+		trace.endAxis = physicsObj.GetAxis();
+		for ( int i = 0; i < num; i++ ) {
+			idEntity *ent = models[ i ]->GetEntity();
+			if ( !ent || ( !ent->RespondsTo( EV_Touch ) && !ent->HasSignal( SIG_TOUCH ) ) ) {
+				continue;
+			}
+			if ( !gameLocal.clip.ContentsModel( physicsObj.GetOrigin(), physicsObj.touch, physicsObj.GetAxis(), -1,
+					models[ i ]->Handle(), models[ i ]->GetOrigin(), models[ i ]->GetAxis() ) ) {
+				continue;
+			}
+			trace.c.contents = models[ i ]->GetContents();
+			trace.c.entityNum = ent->entityNumber;
+			trace.c.id = models[ i ]->GetId();
+			ent->Signal( SIG_TOUCH );
+			ent->ProcessEvent( &EV_Touch, this, &trace );
+		}
+	}
+	UpdateAnimation();
+	Present();
+}
+
+void idQuake4Rider::Event_Blocked( idEntity *part, idEntity *what ) {
+	const float much = spawnArgs.GetFloat( "damage" );
+
+	// RunPhysics has put it back
+	place = placeBefore;
+	speed = 0.0f;
+	if ( much > 0.0f && what ) {
+		what->Damage( this, this, vec3_origin, "damage_moverCrush", much, INVALID_JOINT );
+	}
+}
+
+void idQuake4Rider::Event_SetCallback( void ) {
+	if ( runs && !thread && !waits ) {
+		thread = idThread::CurrentThreadNum();
+		idThread::ReturnInt( true );
+	} else {
+		idThread::ReturnInt( false );
+	}
+}
+
+void idQuake4Rider::Event_Activate( idEntity *activator ) {
+	Show();
+	waits = false;
+}
+
+void idQuake4Rider::Event_Start( void ) {
+	if ( runs ) {
+		return;		// a script was faster
+	}
+	idEntity *first = gameLocal.FindEntity( spawnArgs.GetString( "target" ) );
+	if ( first && first->IsType( idSplinePath::Type ) ) {
+		SetTrack( first );
+	}
+}
+
+void idQuake4Rider::Event_SetSpline( idEntity *ent ) {
+	SetTrack( ent );
+}
+
+void idQuake4Rider::Event_GetSpline( void ) {
+	idThread::ReturnEntity( track.GetEntity() );
+}
+
+void idQuake4Rider::Event_SetAccel( float a ) {
+	accel = Max( 0.0f, a );
+}
+
+void idQuake4Rider::Event_SetDecel( float d ) {
+	decel = Max( 0.0f, d );
+}
+
+void idQuake4Rider::Event_SetSpeed( float s ) {
+	ideal = Max( 0.0f, s );
+}
+
+void idQuake4Rider::Event_GetSpeed( void ) {
+	idThread::ReturnFloat( speed );
+}
+
+void idQuake4Rider::Event_SetIdealSpeed( float s ) {
+	ideal = Max( 0.0f, s );
+}
+
+void idQuake4Rider::Event_GetIdealSpeed( void ) {
+	idThread::ReturnFloat( ideal * scale );
+}
+
+void idQuake4Rider::Event_SpeedScale( float s ) {
+	scale = Max( 0.0f, s );
+}
+
+void idQuake4Rider::Event_TrackInfo( void ) {
+	Event_TrackInfoOf( track.GetEntity() );
+}
+
+// The track it is of: A for A_3
+void idQuake4Rider::Event_TrackInfoOf( idEntity *ent ) {
+	idStr info;
+
+	if ( ent ) {
+		info = ent->name;
+		const int end = info.Last( '_' );
+		if ( end > 0 ) {
+			info.CapLength( end );
+		}
+	}
+	idThread::ReturnString( info );
+}
+
+/*
+===============================================================================
+
+	idQuake4Tram
+
+	Who is in it, its doors, and how one keeps up with another
+
+===============================================================================
+*/
+static const idEventDef EV_Tram_Occupants( "<quake4_occupants>", NULL );
+static const idEventDef EV_Tram_SetIdealTrack( "setIdealTrack", "s" );
+static const idEventDef EV_Tram_DriverSpeak( "driverSpeak", "s", 'e' );
+static const idEventDef EV_Tram_GetDriver( "getDriver", NULL, 'e' );
+static const idEventDef EV_Tram_OpenDoors( "openDoors", NULL );
+static const idEventDef EV_Tram_CloseDoors( "closeDoors", NULL );
+static const idEventDef EV_Tram_Guard( "setPlayerDamageEnt", "f" );
+static const idEventDef EV_Tram_UseGun( "useMountedGun", "e" );
+
+CLASS_DECLARATION( idQuake4Rider, idQuake4Tram )
+	EVENT( EV_Tram_Occupants,		idQuake4Tram::Event_Occupants )
+	EVENT( EV_Tram_SetIdealTrack,	idQuake4Tram::Event_SetIdealTrack )
+	EVENT( EV_Tram_DriverSpeak,		idQuake4Tram::Event_DriverSpeak )
+	EVENT( EV_Tram_GetDriver,		idQuake4Tram::Event_GetDriver )
+	EVENT( EV_Tram_OpenDoors,		idQuake4Tram::Event_OpenDoors )
+	EVENT( EV_Tram_CloseDoors,		idQuake4Tram::Event_CloseDoors )
+	EVENT( EV_Tram_Guard,			idQuake4Tram::Event_Guard )
+	EVENT( EV_Tram_UseGun,			idQuake4Tram::Event_UseGun )
+END_CLASS
+
+static idLinkList<idQuake4Tram> quake4Trams;
+
+enum {
+	TRAM_NO_DOORS,
+	TRAM_OPEN,
+	TRAM_CLOSING,
+	TRAM_CLOSED,
+	TRAM_OPENING
+};
+
+#define TRAM_LENGTH			480.0f		// from the middle of one to the next, coupled
+#define TRAM_BEHIND			700.0f		// where one that chases another likes to be
+#define TRAM_NEAR			4000.0f		// where it begins to keep pace
+#define TRAM_LEAST			200.0f		// it does not stand and wait
+
+idQuake4Tram::idQuake4Tram( void ) {
+	tramNode.SetOwner( this );
+	crewed = false;
+	doorState = TRAM_NO_DOORS;
+	doorTime = 0;
+	damageTime = 0;
+	mendTime = 0;
+	speakTime = 0;
+	mended = 0.0f;
+}
+
+idQuake4Tram::~idQuake4Tram( void ) {
+	idPlayer *player = guarded.GetEntity() && guarded.GetEntity()->IsType( idPlayer::Type ) ? static_cast<idPlayer *>( guarded.GetEntity() ) : NULL;
+
+	if ( player && player->quake4Guard.GetEntity() == this ) {
+		player->quake4Guard = NULL;
+	}
+	for ( int i = 0; i < aboard.Num(); i++ ) {
+		if ( aboard[ i ].GetEntity() ) {
+			aboard[ i ].GetEntity()->PostEventMS( &EV_Remove, 0 );
+		}
+	}
+	tramNode.Remove();
+}
+
+void idQuake4Tram::Spawn( void ) {
+	tramNode.AddToEnd( quake4Trams );
+	LoadDoors();
+	if ( doorState != TRAM_NO_DOORS ) {
+		const bool open = !idStr::Icmp( spawnArgs.GetString( "anim" ), "idleopen" );
+		doorState = open ? TRAM_OPEN : TRAM_CLOSED;
+		SetDoors( open );
+	}
+	PostEventMS( &EV_Tram_Occupants, 0 );
+}
+
+void idQuake4Tram::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( aboard.Num() );
+	for ( int i = 0; i < aboard.Num(); i++ ) {
+		aboard[ i ].Save( savefile );
+	}
+	driver.Save( savefile );
+	enemy.Save( savefile );
+	guarded.Save( savefile );
+	savefile->WriteBool( crewed );
+	savefile->WriteInt( doorState );
+	savefile->WriteInt( doorTime );
+	savefile->WriteInt( damageTime );
+	savefile->WriteInt( mendTime );
+	savefile->WriteInt( speakTime );
+	savefile->WriteFloat( mended );
+}
+
+void idQuake4Tram::Restore( idRestoreGame *savefile ) {
+	int num;
+
+	savefile->ReadInt( num );
+	aboard.SetNum( num );
+	for ( int i = 0; i < num; i++ ) {
+		aboard[ i ].Restore( savefile );
+	}
+	driver.Restore( savefile );
+	enemy.Restore( savefile );
+	guarded.Restore( savefile );
+	savefile->ReadBool( crewed );
+	savefile->ReadInt( doorState );
+	savefile->ReadInt( doorTime );
+	savefile->ReadInt( damageTime );
+	savefile->ReadInt( mendTime );
+	savefile->ReadInt( speakTime );
+	savefile->ReadFloat( mended );
+	tramNode.AddToEnd( quake4Trams );
+	const int state = doorState;
+	LoadDoors();
+	doorState = state;
+	if ( doorState == TRAM_OPEN || doorState == TRAM_CLOSED ) {
+		SetDoors( doorState == TRAM_OPEN );
+	}
+}
+
+/*
+================
+idQuake4Tram::TakeAboard
+
+A driver, a gunner or a gun: the def says who and where
+================
+*/
+idEntity *idQuake4Tram::TakeAboard( const char *defName, const char *what ) {
+	const idDict *def = gameLocal.FindEntityDefDict( defName, false );
+	idEntity *ent = NULL;
+	idDict args;
+
+	if ( !def || !def->GetString( what )[ 0 ] ) {
+		return NULL;
+	}
+	args.Set( "classname", def->GetString( what ) );
+	args.SetVector( "origin", GetPhysics()->GetOrigin() + def->GetVector( "spawn_offset" ) * GetPhysics()->GetAxis() );
+	args.SetFloat( "angle", GetPhysics()->GetAxis()[ 0 ].ToYaw() + def->GetFloat( "spawn_facing_offset" ) );
+	if ( !gameLocal.SpawnEntityDef( args, &ent ) || !ent ) {
+		return NULL;
+	}
+	ent->Bind( this, true );
+	idEntityPtr<idEntity> ptr;
+	ptr = ent;
+	aboard.Append( ptr );
+	return ent;
+}
+
+void idQuake4Tram::Event_Occupants( void ) {
+	if ( crewed ) {
+		return;
+	}
+	crewed = true;
+	enemy = gameLocal.FindEntity( spawnArgs.GetString( "enemy" ) );
+	if ( spawnArgs.GetString( "def_driver" )[ 0 ] ) {
+		driver = TakeAboard( spawnArgs.GetString( "def_driver" ), "def_occupant" );
+	}
+	for ( const idKeyValue *kv = spawnArgs.MatchPrefix( "def_occupant" ); kv; kv = spawnArgs.MatchPrefix( "def_occupant", kv ) ) {
+		idEntity *ent = TakeAboard( kv->GetValue(), "def_occupant" );
+		if ( ent && ent->IsType( idAI::Type ) ) {
+			static_cast<idAI *>( ent )->Quake4Hunt();
+			static_cast<idAI *>( ent )->Quake4Stay();
+		}
+	}
+	for ( const idKeyValue *kv = spawnArgs.MatchPrefix( "def_weapon" ); kv; kv = spawnArgs.MatchPrefix( "def_weapon", kv ) ) {
+		TakeAboard( kv->GetValue(), "def_weapon" );
+	}
+}
+
+/*
+================
+idQuake4Tram::Wanted
+
+One with an enemy keeps some way behind it, whichever track that is on. None
+runs into another in front of it.
+================
+*/
+float idQuake4Tram::Wanted( void ) {
+	const idVec3 origin = GetPhysics()->GetOrigin();
+	const idVec3 forward = GetPhysics()->GetAxis()[ 0 ];
+	idEntity *other = enemy.GetEntity();
+	float want = idQuake4Rider::Wanted();
+
+	if ( !other ) {
+		return want;
+	}
+	const float theirs = other->IsType( idQuake4Rider::Type ) ? static_cast<idQuake4Rider *>( other )->TrackSpeed()
+		: other->GetPhysics()->GetLinearVelocity().Length();
+	const idVec3 off = other->GetPhysics()->GetOrigin() - origin;
+	if ( off.LengthSqr() < Square( TRAM_NEAR ) && other->GetPhysics()->GetAxis()[ 0 ] * forward > 0.5f ) {
+		// beside it now: until then it is as fast as it can be
+		want = Max( Min( TRAM_LEAST, want ), quake4_track_beside( off * forward - TRAM_BEHIND, theirs, want ) );
+	}
+
+	for ( idQuake4Tram *tram = quake4Trams.Next(); tram; tram = tram->tramNode.Next() ) {
+		idVec3 way = tram->GetPhysics()->GetOrigin() - origin;
+		const float distance = way.Normalize();
+
+		if ( tram != this && way * forward > 0.866f && tram->GetPhysics()->GetAxis()[ 0 ] * forward > 0.0f ) {
+			want = quake4_track_behind( Max( 0.0f, distance - TRAM_LENGTH ), tram->speed, want, 150.0f, 750.0f );
+		}
+	}
+	return want;
+}
+
+/*
+================
+Its doors: each folds down to be stepped on, and is longer then
+================
+*/
+void idQuake4Tram::LoadDoors( void ) {
+	static const char * const sides[] = { "clipModel_doorLeft", "clipModel_doorRight" };
+	static const char * const parts[] = { "clipModel", "clipModelExt" };
+
+	for ( int i = 0; i < idPhysics_Quake4Tram::DOORS; i++ ) {
+		const idDict *def = gameLocal.FindEntityDefDict( spawnArgs.GetString( sides[ i >> 1 ] ), false );
+		const char *model = def ? def->GetString( parts[ i & 1 ] ) : "";
+
+		if ( !model[ 0 ] || physicsObj.doors[ i ] ) {
+			continue;
+		}
+		physicsObj.doors[ i ] = new idClipModel( model );
+		physicsObj.doors[ i ]->SetContents( CONTENTS_SOLID );
+		doorState = TRAM_CLOSED;
+	}
+}
+
+void idQuake4Tram::SetDoors( bool open ) {
+	static const char * const sides[] = { "clipModel_doorLeft", "clipModel_doorRight" };
+
+	for ( int i = 0; i < idPhysics_Quake4Tram::DOORS; i++ ) {
+		const idDict *def = gameLocal.FindEntityDefDict( spawnArgs.GetString( sides[ i >> 1 ] ), false );
+
+		if ( !def ) {
+			continue;
+		}
+		physicsObj.doorOrigin[ i ] = def->GetVector( "offset" );
+		physicsObj.doorAxis[ i ].Identity();
+		if ( open ) {
+			physicsObj.doorAxis[ i ] = def->GetAngles( "open_rotation" ).ToMat3();
+			if ( i & 1 ) {
+				idVec3 out = def->GetVector( "open_dir" );
+				out.Normalize();
+				physicsObj.doorOrigin[ i ] += out * def->GetFloat( "distExt" ) * physicsObj.doorAxis[ i ];
+			}
+		}
+	}
+	physicsObj.PlaceDoors( true );
+}
+
+void idQuake4Tram::Doors( bool open ) {
+	const char *anim = open ? "open" : "close";
+
+	if ( doorState == TRAM_NO_DOORS || ( open ? doorState == TRAM_OPEN || doorState == TRAM_OPENING
+			: doorState == TRAM_CLOSED || doorState == TRAM_CLOSING ) ) {
+		return;
+	}
+	// in the way of nobody until they are there
+	physicsObj.PlaceDoors( false );
+	Quake4PlayAnim( anim, false );
+	doorState = open ? TRAM_OPENING : TRAM_CLOSING;
+	doorTime = gameLocal.time + ( animator.GetAnim( anim ) ? animator.AnimLength( animator.GetAnim( anim ) ) : 0 );
+}
+
+/*
+================
+What it takes
+================
+*/
+void idQuake4Tram::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location ) {
+	const int most = Max( 1, spawnArgs.GetInt( "health" ) );
+	const int before = health;
+
+	if ( attacker && ( attacker == this || attacker->GetTeamMaster() == GetTeamMaster() ) && GetTeamMaster() ) {
+		return;		// from who is in it
+	}
+	if ( guarded.GetEntity() && attacker == guarded.GetEntity() ) {
+		return;
+	}
+	idQuake4Rider::Damage( inflictor, attacker, dir, damageDefName, damageScale, location );
+	if ( health >= before || health <= 0 ) {
+		return;
+	}
+	mendTime = gameLocal.time + SEC2MS( spawnArgs.GetFloat( "healthRegenDelay", "6" ) );
+	// it shows at each third
+	if ( before * 3 / most != health * 3 / most ) {
+		const char *fx = spawnArgs.GetString( "fx_damage_external" );
+		if ( fx[ 0 ] && gameLocal.quake4Effects ) {
+			gameLocal.quake4Effects->PlayBound( fx, this, INVALID_JOINT, vec3_origin, mat3_identity );
+		}
+	}
+	if ( gameLocal.time >= damageTime ) {
+		damageTime = gameLocal.time + 5000;
+		if ( gameLocal.random.RandomFloat() < spawnArgs.GetFloat( "damageWarningFreq" ) ) {
+			Speak( "lipsync_damagewarning" );
+		}
+	}
+}
+
+void idQuake4Tram::Mend( void ) {
+	const float rate = spawnArgs.GetFloat( "healthRegenRate" );
+	const int most = spawnArgs.GetInt( "health" );
+
+	if ( rate <= 0.0f || health <= 0 || health >= most || gameLocal.time < mendTime ) {
+		mended = 0.0f;
+		return;
+	}
+	mended += rate * MS2SEC( gameLocal.msecPrecise );
+	const int whole = idMath::FtoiFast( idMath::Floor( mended ) );
+	mended -= whole;
+	health = Min( most, health + whole );
+}
+
+void idQuake4Tram::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location ) {
+	const char *fx = spawnArgs.GetString( "fx_explode" );
+	const char *hurt = spawnArgs.GetString( "def_damage_explode" );
+	idPlayer *player = guarded.GetEntity() && guarded.GetEntity()->IsType( idPlayer::Type ) ? static_cast<idPlayer *>( guarded.GetEntity() ) : NULL;
+
+	if ( !fl.takedamage ) {
+		return;
+	}
+	fl.takedamage = false;
+	if ( fx[ 0 ] && gameLocal.quake4Effects ) {
+		gameLocal.quake4Effects->Play( fx, GetPhysics()->GetOrigin(), GetPhysics()->GetAxis() );
+	}
+	SetTrack( NULL );
+	StopSound( SND_CHANNEL_ANY, false );
+	if ( player ) {
+		player->quake4Guard = NULL;
+		guarded = NULL;
+		player->Damage( this, attacker, idVec3( 0.0f, 0.0f, 1.0f ), "damage_gib", 1.0f, INVALID_JOINT );
+	}
+	for ( idEntity *part = GetNextTeamEntity(); part; part = part->GetNextTeamEntity() ) {
+		if ( hurt[ 0 ] && part->fl.takedamage && part->IsType( idActor::Type ) ) {
+			part->Damage( this, attacker, idVec3( 0.0f, 0.0f, 1.0f ), hurt, 1.0f, INVALID_JOINT );
+		}
+	}
+	ActivateTargets( attacker );
+	if ( player ) {
+		return;		// what the player is in stays, for the last look at it
+	}
+	for ( int i = 0; i < aboard.Num(); i++ ) {
+		if ( aboard[ i ].GetEntity() ) {
+			aboard[ i ].GetEntity()->Hide();
+		}
+	}
+	Hide();
+	PostEventMS( &EV_Remove, 100 );
+}
+
+void idQuake4Tram::Hide( void ) {
+	idQuake4Rider::Hide();
+	physicsObj.PlaceDoors( false );
+}
+
+void idQuake4Tram::Speak( const char *what ) {
+	idEntity *ent = driver.GetEntity();
+
+	if ( ent && ent->IsType( idAI::Type ) && !ent->IsHidden() && gameLocal.time >= speakTime ) {
+		const idKeyValue *kv = NULL;
+		int count = 0;
+
+		for ( const idKeyValue *one = ent->spawnArgs.MatchPrefix( what ); one; one = ent->spawnArgs.MatchPrefix( what, one ) ) {
+			if ( gameLocal.random.RandomInt( ++count ) == 0 ) {
+				kv = one;
+			}
+		}
+		static_cast<idAI *>( ent )->Quake4Speak( kv ? kv->GetKey().c_str() : what );
+		speakTime = gameLocal.time + 4000;
+	}
+}
+
+/*
+================
+idQuake4Tram::Warn
+
+The player's driver says on which side one comes
+================
+*/
+void idQuake4Tram::Warn( void ) {
+	const idVec3 origin = GetPhysics()->GetOrigin();
+
+	for ( idQuake4Tram *tram = quake4Trams.Next(); tram; tram = tram->tramNode.Next() ) {
+		const idVec3 way = tram->GetPhysics()->GetOrigin() - origin;
+
+		if ( tram == this || tram->enemy.GetEntity() != this || tram->fl.hidden || way.LengthSqr() > Square( 1500.0f ) ) {
+			continue;
+		}
+		if ( gameLocal.random.RandomFloat() < spawnArgs.GetFloat( "enemyWarningFreq" ) ) {
+			// the gunner looks back, so left is right
+			Speak( way * GetPhysics()->GetAxis()[ 1 ] > 0.0f ? "lipsync_warningright" : "lipsync_warningleft" );
+			speakTime = gameLocal.time + 12000;
+		}
+		return;
+	}
+}
+
+void idQuake4Tram::Think( void ) {
+	if ( ( doorState == TRAM_OPENING || doorState == TRAM_CLOSING ) && gameLocal.time >= doorTime ) {
+		doorState = doorState == TRAM_OPENING ? TRAM_OPEN : TRAM_CLOSED;
+		Quake4PlayAnim( doorState == TRAM_OPEN ? "idleopen" : "idle", true );
+		SetDoors( doorState == TRAM_OPEN );
+	}
+	idQuake4Rider::Think();
+	Mend();
+	if ( driver.GetEntity() && speed > 0.0f && gameLocal.time >= speakTime
+			&& gameLocal.time / 500 != ( gameLocal.time - gameLocal.msec ) / 500 ) {
+		Warn();
+	}
+}
+
+void idQuake4Tram::Event_SetIdealTrack( const char *name ) {
+	idealTrack = name;
+}
+
+void idQuake4Tram::Event_DriverSpeak( const char *what ) {
+	speakTime = 0;
+	Speak( what );
+	idThread::ReturnEntity( driver.GetEntity() );
+}
+
+void idQuake4Tram::Event_GetDriver( void ) {
+	Event_Occupants();		// asked for in the first frame
+	idThread::ReturnEntity( driver.GetEntity() );
+}
+
+void idQuake4Tram::Event_OpenDoors( void ) {
+	Doors( true );
+}
+
+void idQuake4Tram::Event_CloseDoors( void ) {
+	Doors( false );
+}
+
+void idQuake4Tram::Event_Guard( float on ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+
+	if ( !player ) {
+		return;
+	}
+	guarded = on != 0.0f ? player : NULL;
+	player->quake4Guard = on != 0.0f ? this : NULL;
+}
+
+void idQuake4Tram::Event_UseGun( idEntity *who ) {
+	if ( !who || !who->IsType( idActor::Type ) ) {
+		return;
+	}
+	for ( idEntity *part = GetNextTeamEntity(); part; part = part->GetNextTeamEntity() ) {
+		if ( part->IsType( idQuake4Vehicle::Type ) && part->GetBindMaster() == this
+				&& static_cast<idQuake4Vehicle *>( part )->Enter( static_cast<idActor *>( who ), NULL, true ) ) {
+			return;
+		}
+	}
+}
+
+/*
+===============================================================================
+
+	idQuake4TramGate
+
+	Its frame moves with its two doors, that open for a tram as doors do
+
+===============================================================================
+*/
+static const idEventDef EV_TramGate_Look( "<quake4_look>", NULL );
+
+CLASS_DECLARATION( idAnimatedEntity, idQuake4TramGate )
+	EVENT( EV_Activate,			idQuake4TramGate::Event_Activate )
+	EVENT( EV_TramGate_Look,	idQuake4TramGate::Event_Look )
+END_CLASS
+
+idQuake4TramGate::idQuake4TramGate( void ) {
+	open = false;
+}
+
+void idQuake4TramGate::Spawn( void ) {
+	const int anim = animator.GetAnim( "idle_close" );
+
+	if ( anim ) {
+		animator.CycleAnim( ANIMCHANNEL_ALL, anim, gameLocal.time, 0 );
+	}
+	PostEventMS( &EV_TramGate_Look, 0 );
+}
+
+void idQuake4TramGate::Save( idSaveGame *savefile ) const {
+	savefile->WriteBool( open );
+	doors[ 0 ].Save( savefile );
+	doors[ 1 ].Save( savefile );
+}
+
+void idQuake4TramGate::Restore( idRestoreGame *savefile ) {
+	savefile->ReadBool( open );
+	doors[ 0 ].Restore( savefile );
+	doors[ 1 ].Restore( savefile );
+}
+
+void idQuake4TramGate::Move( bool to ) {
+	if ( to == open ) {
+		return;
+	}
+	open = to;
+	if ( Quake4PlayAnim( to ? "open" : "close", false ) ) {
+		const float rate = spawnArgs.GetFloat( to ? "openFrameRateScale" : "closeFrameRateScale", "1" );
+		animator.CurrentAnim( ANIMCHANNEL_ALL )->SetPlaybackRate( gameLocal.time, rate );
+	}
+	BecomeActive( TH_THINK );
+}
+
+void idQuake4TramGate::Event_Activate( idEntity *activator ) {
+	Move( !open );
+	for ( int i = 0; i < 2; i++ ) {
+		if ( doors[ i ].GetEntity() ) {
+			doors[ i ].GetEntity()->ProcessEvent( &EV_Activate, activator );
+		}
+	}
+}
+
+void idQuake4TramGate::Event_Look( void ) {
+	bool any = false, wide = false;
+
+	for ( int i = 0; i < 2; i++ ) {
+		const char *def = spawnArgs.GetString( i ? "def_door2" : "def_door1" );
+		idEntity *ent = doors[ i ].GetEntity();
+
+		if ( !ent && def[ 0 ] && gameLocal.FindEntityDefDict( def, false ) ) {
+			const idMat3 axis = GetPhysics()->GetAxis();
+			idDict args;
+
+			args.Set( "classname", def );
+			args.SetVector( "origin", GetPhysics()->GetOrigin() );
+			args.SetMatrix( "rotation", axis );
+			args.SetFloat( "movedir", idMath::AngleNormalize360( ( i ? -axis[ 1 ] : axis[ 1 ] ).ToYaw() ) );
+			args.Set( "team", va( "%s_doors", name.c_str() ) );
+			gameLocal.SpawnEntityDef( args, &ent );
+			doors[ i ] = ent;
+		}
+		if ( ent && ent->IsType( idDoor::Type ) ) {
+			any = true;
+			wide = wide || static_cast<idDoor *>( ent )->IsOpen();
+		}
+	}
+	if ( any ) {
+		Move( wide );
+		PostEventMS( &EV_TramGate_Look, 100 );
+	}
+}
 
 /*
 ===============================================================================

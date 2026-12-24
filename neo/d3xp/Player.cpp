@@ -1272,6 +1272,8 @@ idPlayer::idPlayer() {
 	firstPersonViewOrigin	= vec3_zero;
 	prevFirstPersonViewOrigin = vec3_zero;
 	firstPersonViewTic = prevFirstPersonViewTic = -1000;
+	quake4Frame.Identity();
+	quake4FrameBefore.Identity();
 	firstPersonViewAxis		= mat3_identity;
 
 	hipJoint				= INVALID_JOINT;
@@ -2217,6 +2219,9 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteBool( bloomEnabled );
 	savefile->WriteFloat( bloomSpeed );
 	savefile->WriteFloat( bloomIntensity );
+	if ( com_quake4 ) {
+		quake4Guard.Save( savefile );
+	}
 }
 
 /*
@@ -2522,6 +2527,9 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 #if defined(BOOM3_VR)
 	VRInitBody();
 #endif
+	if ( com_quake4 ) {
+		quake4Guard.Restore( savefile );
+	}
 }
 
 /*
@@ -3064,6 +3072,20 @@ void idPlayer::UpdateHudQuake4( idUserInterface *_hud ) {
 		inclip = reserve;
 		full = spawnArgs.GetInt( va( "max_%s", weap->spawnArgs.GetString( "ammoType" ) ) );
 	}
+	// what is around the player takes the place of the player's own
+	const idEntity *guard = quake4Guard.GetEntity();
+	if ( ( guard != NULL ) != ( _hud->GetStateInt( "quake4_guard" ) != 0 ) ) {
+		_hud->SetStateInt( "quake4_guard", guard != NULL );
+		_hud->HandleNamedEvent( guard ? "enterTram" : "leaveTram" );
+		_hud->HandleNamedEvent( guard ? "enterFlatbed" : "leaveFlatbed" );
+	}
+	if ( guard ) {
+		const float much = idMath::ClampFloat( 0.0f, 1.0f, (float)guard->health / Max( 1, guard->spawnArgs.GetInt( "health" ) ) );
+		_hud->SetStateFloat( "vehicle_health", much );
+		_hud->SetStateFloat( "tram_healthpct", much );
+		_hud->StateChanged( gameLocal.time );
+	}
+
 	const int ammoDelta = inclip - _hud->GetStateInt( "player_ammo" );
 	_hud->SetStateInt( "player_ammodelta", ammoDelta );
 	_hud->SetStateInt( "player_ammo", inclip );
@@ -8305,6 +8327,11 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	if ( !attacker )
 		attacker = gameLocal.world;
 
+	if ( quake4Guard.GetEntity() ) {
+		quake4Guard.GetEntity()->Damage( inflictor, attacker, dir, damageDefName, damageScale, location );
+		return;
+	}
+
 	if ( quake4Riding.GetEntity() && quake4Riding.GetEntity()->Shields() ) {
 		// it is around the player
 		quake4Riding.GetEntity()->Damage( inflictor, attacker, dir, damageDefName, damageScale, location );
@@ -9195,6 +9222,7 @@ void idPlayer::CalculateFirstPersonView( void ) {
 			prevFirstPersonViewOrigin = firstPersonViewOrigin;
 			prevFirstPersonViewTic    = firstPersonViewTic;
 			firstPersonViewTic        = com_ticNumber;
+			quake4FrameBefore         = quake4Frame;
 		}
 	}
 
@@ -9215,6 +9243,9 @@ void idPlayer::CalculateFirstPersonView( void ) {
 	} else {
 		// offset for local bobbing and kicks
 		GetViewPos( firstPersonViewOrigin, firstPersonViewAxis );
+		if ( com_quake4 ) {
+			quake4Frame = quake4Riding.GetEntity() ? quake4Riding.GetEntity()->RiderFrame( this ) : mat3_identity;
+		}
 	}
 }
 
@@ -9365,6 +9396,16 @@ void idPlayer::CalculateRenderView( void ) {
 					if ( delta.LengthSqr() < ( 256.0f * 256.0f ) ) {
 						renderView->vieworg = prevFirstPersonViewOrigin + delta * frac;
 					}
+					if ( quake4Riding.GetEntity() && quake4Frame != quake4FrameBefore ) {
+						// only what the player turns by is fresh: the rest turns with
+						// what the player sits in, that is drawn in between too
+						idQuat q;
+						q.Slerp( quake4FrameBefore.ToQuat(), quake4Frame.ToQuat(), frac );
+						renderView->viewaxis = renderView->viewaxis * quake4Frame.Transpose() * q.ToMat3();
+					}
+				}
+				if ( quake4Riding.GetEntity() ) {
+					quake4Riding.GetEntity()->Between( frac, renderView->time );
 				}
 
 				// stage 1: sub-tic mouse look (render-only rotation preview)

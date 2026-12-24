@@ -357,6 +357,24 @@ reference frames stay the same.
   player it runs in the player's own frame, so nothing of the controls is
   a frame late; what is bound to a mover runs after it. A tank with a
   driver is not moved by the rigid body physics, which stop at each contact.
+- **What runs on tracks** (trams, the medlabs' tables, cranes) is
+  `idQuake4Rider` and what is made of it (`neo/d3xp/Mover.cpp`): it goes
+  along an `idSplinePath` at a speed and from its end into one of the
+  path's targets. The numbers are in `neo/d3xp/quake4_track.c`, tested by
+  `tools/quake4_track`. A tram's doors are collision models of its physics,
+  out of the way while it pushes.
+- **Any rate of frames.** Quake 4 obeys both framerate options as Doom 3
+  does. With Fixed the game itself runs at the rate that is set, so
+  nothing may be "so much a frame": a step is worked out over
+  `gameLocal.msecPrecise`, a value a def has for a frame is one for a
+  sixtieth of a second, and a gun's next shot counts from when it could
+  have fired, not from the frame that did it. With Interpolation the
+  pictures between two frames are the renderer's: what a view turns with
+  is turned in between as well (`idPlayer::CalculateRenderView`,
+  `idQuake4Vehicle::Between`). Compare a change at 60, 120 and 240.
+- **Some levels are come to twice.** `nextMap` says which time it is after
+  the name (`game/process1 first`). It is in `si_entityFilter` and in
+  saves, and an entity with a `filter_` key is there only that time.
 - **Collision comes from the game's own `.cm`**, whatever its checksum. One
   made of the `.map` here lacks the brushes in groups (`func_group`), so a
   floor here and there, and is not saved.

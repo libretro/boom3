@@ -268,6 +268,7 @@ public:
 	void					Quake4SetTether( idEntity *tether );
 	void					Quake4SetPassive( bool passive );
 	void					Quake4Hunt( void ) { quake4Hunts = true; }
+	void					Quake4Stay( void ) { quake4Mind.move_none = 1; }	// where it is
 	bool					Quake4InTether( void ) const;
 	bool					Quake4Stands( void ) const { return AI_MOVE_DONE != 0; }
 

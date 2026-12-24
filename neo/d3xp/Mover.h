@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Physics_Parametric.h"
 #include "Entity.h"
+#include "quake4_track.h"
 
 extern const idEventDef EV_TeamBlocked;
 extern const idEventDef EV_PartBlocked;
@@ -204,7 +205,176 @@ public:
 
 							idSplinePath();
 
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
 	void					Spawn( void );
+
+	// Quake 4's: something goes along it at a speed of its own, and on into
+	// one of its targets
+	bool					TrackOpen( void ) const { return trackOpen; }
+	float					TrackLength( void ) const { return trackLength; }
+	void					TrackAt( float at, idVec3 &pos, idVec3 &dir ) const;
+	idSplinePath *			TrackNext( const char *ideal ) const;
+
+private:
+	idList<quake4_track_point_t>	trackPoints;
+	float					trackLength;
+	bool					trackOpen;
+
+	void					MakeTrack( void );
+	void					Event_Activate( idEntity *activator );
+};
+
+/*
+===============================================================================
+
+  Quake 4's things on tracks
+
+===============================================================================
+*/
+// what is moved with more to stand on than one collision model: a tram's doors
+class idPhysics_Quake4Tram : public idPhysics_Parametric {
+public:
+	CLASS_PROTOTYPE( idPhysics_Quake4Tram );
+
+	enum { DOORS = 4 };					// two, of two parts each
+
+							idPhysics_Quake4Tram( void );
+							~idPhysics_Quake4Tram( void );
+
+	virtual void			DisableClip( void );
+	virtual void			EnableClip( void );
+
+	idClipModel *			doors[ DOORS ];
+	idVec3					doorOrigin[ DOORS ];
+	idMat3					doorAxis[ DOORS ];
+	idClipModel *			touch;			// its box, that touches triggers
+
+	void					PlaceDoors( bool there );
+};
+
+class idQuake4Rider : public idAnimatedEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Rider );
+
+							idQuake4Rider( void );
+							~idQuake4Rider( void );
+
+	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+	virtual void			Think( void );
+
+	float					TrackSpeed( void ) const { return speed; }
+
+protected:
+	idPhysics_Quake4Tram	physicsObj;
+	idEntityPtr<idEntity>	track;
+	bool					runs;
+	idStr					idealTrack;
+	float					place;			// how far along it
+	float					speed;
+	float					ideal;			// what it is to go at
+	float					scale;
+	float					accel;
+	float					decel;
+	float					fast;			// from where on it sounds like that
+	bool					waits;			// for a trigger
+	int						sounds;			// 0 none, 1 as usual, 2 too fast
+	int						thread;
+	int						noiseTime;
+	float					placeBefore;	// this frame's, if something is in its way
+
+	void					SetTrack( idEntity *ent );
+	virtual float			Wanted( void );
+	void					Step( void );
+	void					Arrived( void );
+	void					TrackSounds( void );
+	void					MoveTo( const idVec3 &origin, const idAngles &angles, const idVec3 &velocity );
+
+	void					Event_SetCallback( void );
+	void					Event_Activate( idEntity *activator );
+	void					Event_Start( void );
+	void					Event_Blocked( idEntity *part, idEntity *what );
+	void					Event_SetSpline( idEntity *ent );
+	void					Event_GetSpline( void );
+	void					Event_SetAccel( float a );
+	void					Event_SetDecel( float d );
+	void					Event_SetSpeed( float s );
+	void					Event_GetSpeed( void );
+	void					Event_SetIdealSpeed( float s );
+	void					Event_GetIdealSpeed( void );
+	void					Event_SpeedScale( float s );
+	void					Event_TrackInfo( void );
+	void					Event_TrackInfoOf( idEntity *ent );
+};
+
+class idQuake4Tram : public idQuake4Rider {
+public:
+	CLASS_PROTOTYPE( idQuake4Tram );
+
+							idQuake4Tram( void );
+							~idQuake4Tram( void );
+
+	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+	virtual void			Think( void );
+	virtual void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
+	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
+	virtual void			Hide( void );
+
+protected:
+	idLinkList<idQuake4Tram>	tramNode;
+	idList< idEntityPtr<idEntity> >	aboard;
+	idEntityPtr<idEntity>	driver;
+	idEntityPtr<idEntity>	enemy;
+	idEntityPtr<idEntity>	guarded;		// the player whose hits it takes
+	bool					crewed;
+	int						doorState;		// 0 none, 1 open, 2 closing, 3 closed, 4 opening
+	int						doorTime;
+	int						damageTime;
+	int						mendTime;
+	int						speakTime;
+	float					mended;
+
+	virtual float			Wanted( void );
+	idEntity *				TakeAboard( const char *defName, const char *what );
+	void					LoadDoors( void );
+	void					SetDoors( bool open );
+	void					Doors( bool open );
+	void					Mend( void );
+	void					Warn( void );
+	void					Speak( const char *what );
+
+	void					Event_Occupants( void );
+	void					Event_SetIdealTrack( const char *name );
+	void					Event_DriverSpeak( const char *what );
+	void					Event_GetDriver( void );
+	void					Event_OpenDoors( void );
+	void					Event_CloseDoors( void );
+	void					Event_Guard( float on );
+	void					Event_UseGun( idEntity *who );
+};
+
+class idQuake4TramGate : public idAnimatedEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4TramGate );
+
+							idQuake4TramGate( void );
+
+	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
+private:
+	bool					open;
+	idEntityPtr<idEntity>	doors[ 2 ];
+
+	void					Move( bool to );
+	void					Event_Activate( idEntity *activator );
+	void					Event_Look( void );
 };
 
 
