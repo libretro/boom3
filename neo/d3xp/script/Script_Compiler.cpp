@@ -1172,7 +1172,8 @@ idVarDef *idCompiler::ParseSysObjectCall( idVarDef *funcDef ) {
 		Error( "\"%s\" cannot be called with object notation", funcDef->Name() );
 	}
 
-	if ( !idThread::Type.RespondsTo( *funcDef->value.functionPtr->eventdef ) ) {
+	// one Quake 4 has that is not here does nothing
+	if ( !com_quake4 && !idThread::Type.RespondsTo( *funcDef->value.functionPtr->eventdef ) ) {
 		Error( "\"%s\" is not callable as a 'sys' function", funcDef->Name() );
 	}
 
@@ -2441,7 +2442,10 @@ void idCompiler::ParseEventDef( idTypeDef *returnType, const char *name ) {
 	const idEventDef *ev;
 	idStr			parmName;
 
-	ev = idEventDef::FindEvent( name );
+	ev = com_quake4 ? idEventDef::FindEvent( va( "%s_q4", name ) ) : NULL;
+	if ( !ev ) {
+		ev = idEventDef::FindEvent( name );
+	}
 	if ( !ev ) {
 		Error( "Unknown event '%s'", name );
 	}

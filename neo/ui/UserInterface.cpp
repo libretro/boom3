@@ -245,6 +245,7 @@ idUserInterfaceLocal::idUserInterfaceLocal() {
 	cursorX = cursorY = 0.0;
 	desktop = NULL;
 	loading = false;
+	initPending = false;
 	active = false;
 	interactive = false;
 	uniqued = false;
@@ -349,6 +350,7 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 	}
 
 	loading = false;
+	initPending = true;
 
 	return true;
 }
@@ -536,7 +538,16 @@ const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _tim
 }
 
 void idUserInterfaceLocal::HandleNamedEvent ( const char* eventName ) {
+	RunInit();
 	desktop->RunNamedEvent( eventName );
+}
+
+void idUserInterfaceLocal::RunInit() {
+	// not when it is loaded: whoever did has not said yet what it shows
+	if ( initPending && desktop ) {
+		initPending = false;
+		desktop->RunInitScripts();
+	}
 }
 
 void idUserInterfaceLocal::Redraw( int _time ) {
@@ -557,6 +568,7 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 		}
 
 		time = _time;
+		RunInit();
 		uiManagerLocal.dc.PushClipRect( uiManagerLocal.screenRect );
 		desktop->Redraw( 0, 0 );
 		uiManagerLocal.dc.PopClipRect();
@@ -669,6 +681,7 @@ const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
 			// DG: calculate and set the "gui::cst*" window register variables
 			//     so the GUI can use them
 			MaybeSetCstWinRegs(true);
+			RunInit();
 		}
 		desktop->Activate( activate, activateStr );
 		return activateStr;
@@ -794,6 +807,7 @@ bool idUserInterfaceLocal::ReadFromSaveGame( idFile *savefile ) {
 	savefile->Read( &active, sizeof( active ) );
 	savefile->Read( &interactive, sizeof( interactive ) );
 	savefile->Read( &uniqued, sizeof( uniqued ) );
+	initPending = false;
 	savefile->Read( &time, sizeof( time ) );
 
 	savefile->Read( &len, sizeof( len ) );

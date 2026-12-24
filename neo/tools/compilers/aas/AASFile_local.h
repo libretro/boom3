@@ -84,6 +84,7 @@ private:
 	bool						ParseEdges( idLexer &src );
 	bool						ParseFaces( idLexer &src );
 	bool						ParseReachabilities( idLexer &src, int areaNum );
+	bool						hasFeatures;		// the file being read is one of Quake 4's
 	bool						ParseAreas( idLexer &src );
 	bool						ParseNodes( idLexer &src );
 	bool						ParsePortals( idLexer &src );

@@ -95,8 +95,11 @@ public:
 	idStr						&GetReturnCmd() { return returnCmd; };
 
 private:
+	void						RunInit();
+
 	bool						active;
 	bool						loading;
+	bool						initPending;	// its onInit is yet to run
 	bool						interactive;
 	bool						uniqued;
 

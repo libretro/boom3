@@ -543,6 +543,7 @@ public:
 	void					StartFxFov( float duration  );
 	void					UpdateHudWeapon( bool flashWeapon = true );
 	void					UpdateHudStats( idUserInterface *hud );
+	void					UpdateHudQuake4( idUserInterface *hud );
 	void					UpdateHudAmmo( idUserInterface *hud );
 	void					Event_StopAudioLog( void );
 	void					StartAudioLog( void );
@@ -812,6 +813,11 @@ private:
 	void				Event_Gibbed( void );
 
 	void				Event_GiveInventoryItem( const char* name );
+	void				Event_SetHealth( float amount );
+	void				Event_SetArmor( float amount );
+	void				Event_SetViewAngles( const idVec3 &angles );
+	void				Event_GetViewPos( void );
+	void				Event_RefillAmmo( void );
 	void				Event_RemoveInventoryItem( const char* name );
 
 	void				Event_GetIdealWeapon( void );

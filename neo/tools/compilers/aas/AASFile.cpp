@@ -327,6 +327,9 @@ bool idAASSettings::FromParser( idLexer &src ) {
 		else if ( token == "tt_startWalkOffLedge" ) {
 			if ( !ParseInt( src, tt_startWalkOffLedge ) ) { return false; }
 		}
+		else if ( token == "generateTacticalFeatures" || token == "generateAllFaces" ) {
+			src.SkipRestOfLine();	// Quake 4's
+		}
 		else {
 			src.Error( "invalid token '%s'", token.c_str() );
 		}
@@ -978,6 +981,10 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 		area.bounds.Zero();
 		area.center.Zero();
 		area.travelFlags = 0;
+		if ( hasFeatures ) {
+			src.ParseInt();
+			src.ParseInt();
+		}
 		src.ExpectTokenString( ")" );
 		areas.Append( area );
 		ParseReachabilities( src, i );
@@ -1121,7 +1128,10 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 		return false;
 	}
 
-	if ( !src.ReadToken( &token ) || token != AAS_FILEVERSION ) {
+	// "1.08" is Quake 4's, that has places for cover and the like as well
+	src.ReadToken( &token );
+	hasFeatures = token == "1.08";
+	if ( !hasFeatures && token != AAS_FILEVERSION ) {
 		common->Warning( "AAS file '%s' has version %s instead of %s", name.c_str(), token.c_str(), AAS_FILEVERSION );
 		return false;
 	}
@@ -1182,10 +1192,20 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 		else if ( token == "clusters" ) {
 			if ( !ParseClusters( src ) ) { return false; }
 		}
+		else if ( hasFeatures && ( token == "features" || token == "featureIndex" ) ) {
+			src.ParseInt();
+			src.SkipBracedSection();
+		}
 		else {
 			src.Error( "idAASFileLocal::Load: bad token \"%s\"", token.c_str() );
 			return false;
 		}
+	}
+
+	if ( nodes.Num() < 2 ) {	// the first is not used
+		// Quake 4 has empty ones, for sizes there is no monster of
+		Clear();
+		return false;
 	}
 
 	FinishAreas();

@@ -97,6 +97,13 @@ typedef struct {
 	float				fov;
 } cameraFrame_t;
 
+// Quake 4: what is to happen when a camera is at a frame of its animation
+typedef struct {
+	int						frame;
+	bool					isCall;			// a script function, or something to trigger
+	idStr					name;
+} cameraCommand_t;
+
 class idCameraAnim : public idCamera {
 public:
 	CLASS_PROTOTYPE( idCameraAnim );
@@ -119,6 +126,7 @@ private:
 	int						cycle;
 	idList<int>				cameraCuts;
 	idList<cameraFrame_t>	camera;
+	idList<cameraCommand_t>	cameraCommands;
 	idEntityPtr<idEntity>	activator;
 
 	void					Start( void );
@@ -126,9 +134,11 @@ private:
 	void					Think( void );
 
 	void					LoadAnim( void );
+	void					RunCameraCommands( int from, int to );
 	void					Event_Start( void );
 	void					Event_Stop( void );
 	void					Event_SetCallback( void );
+	void					Event_IsActive( void );
 	void					Event_Activate( idEntity *activator );
 };
 

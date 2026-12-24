@@ -30,8 +30,9 @@ If you have questions concerning this license or the applicable additional terms
 #define	__GAMEBASE_H__
 
 // default scripts
-#define SCRIPT_DEFAULTDEFS		"script/doom_defs.script"
-#define SCRIPT_DEFAULT			"script/doom_main.script"
+// Quake 4 has them in another folder
+#define SCRIPT_DEFAULTDEFS		( com_quake4 ? "scripts/doom_defs.script" : "script/doom_defs.script" )
+#define SCRIPT_DEFAULT			( com_quake4 ? "scripts/main.script" : "script/doom_main.script" )
 #define SCRIPT_DEFAULTFUNC		"doom_main"
 
 #define TIME_GROUP1				0

@@ -115,6 +115,12 @@ const idEventDef EV_Player_StopHelltime( "stopHelltime", "d" );
 const idEventDef EV_Player_ToggleBloom( "toggleBloom", "d" );
 const idEventDef EV_Player_SetBloomParms( "setBloomParms", "ff" );
 
+// Quake 4's
+const idEventDef EV_Player_SetArmor( "setArmor", "f" );
+const idEventDef EV_Player_SetViewAngles( "setViewAngles", "v" );
+const idEventDef EV_Player_GetViewPos( "getViewPos", NULL, 'v' );
+const idEventDef EV_Player_RefillAmmo( "refillAmmo" );
+
 CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Player_GetButtons,			idPlayer::Event_GetButtons )
 	EVENT( EV_Player_GetMove,				idPlayer::Event_GetMove )
@@ -141,6 +147,11 @@ CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Player_LevelTrigger,			idPlayer::Event_LevelTrigger )
 	EVENT( EV_Gibbed,						idPlayer::Event_Gibbed )
 	EVENT( EV_Player_GiveInventoryItem,		idPlayer::Event_GiveInventoryItem )
+	EVENT( AI_SetHealth,					idPlayer::Event_SetHealth )
+	EVENT( EV_Player_SetArmor,				idPlayer::Event_SetArmor )
+	EVENT( EV_Player_SetViewAngles,			idPlayer::Event_SetViewAngles )
+	EVENT( EV_Player_GetViewPos,			idPlayer::Event_GetViewPos )
+	EVENT( EV_Player_RefillAmmo,			idPlayer::Event_RefillAmmo )
 	EVENT( EV_Player_RemoveInventoryItem,	idPlayer::Event_RemoveInventoryItem )
 	EVENT( EV_Player_GetIdealWeapon,		idPlayer::Event_GetIdealWeapon )
 	EVENT( EV_Player_WeaponAvailable,		idPlayer::Event_WeaponAvailable )
@@ -2955,6 +2966,10 @@ void idPlayer::UpdateHudAmmo( idUserInterface *_hud ) {
 	assert( weapon.GetEntity() );
 	assert( _hud );
 
+	if ( com_quake4 ) {
+		return;		// with all of the rest when it is drawn
+	}
+
 	inclip		= weapon.GetEntity()->AmmoInClip();
 	ammoamount	= weapon.GetEntity()->AmmoAvailable();
 
@@ -2998,6 +3013,111 @@ void idPlayer::UpdateHudAmmo( idUserInterface *_hud ) {
 
 /*
 ===============
+idPlayer::UpdateHudQuake4
+
+Quake 4's hud and crosshair have other names for what they show, and want
+to hear of a change. What the hud was told last is still in it.
+===============
+*/
+void idPlayer::UpdateHudQuake4( idUserInterface *_hud ) {
+	idWeapon *weap = weapon.GetEntity();
+	const int clipSize = weap->ClipSize();
+	int reserve = weap->AmmoCount();
+	int inclip = weap->AmmoInClip();
+	int full;
+	int count = 0;
+
+	if ( _hud->GetStateString( "mp" )[ 0 ] == '\0' ) {
+		static const char * const unused[] = {
+			"mp", "gametype", "player_health", "player_armor", "player_ammo", "powerup0_visible", "powerup1_visible",
+			"powerup2_visible", "powerup3_visible", "powerup4_visible", "powerup_flag_visible", "stat_visible",
+			"bracket_left", "bracket_top", "bracket_width", "bracket_height", "tram_overheat", "tram_heatpct",
+			"vehicle_health", "boss_health", "boss_maxhealth", "boss_shield_percent", "viewcomments", "s_debug",
+			"rhinochatter", "deathinfo"
+		};
+		for ( int i = 0; i < (int)( sizeof( unused ) / sizeof( unused[ 0 ] ) ); i++ ) {
+			_hud->SetStateInt( unused[ i ], 0 );
+		}
+		_hud->SetStateInt( "player_weapon", -1 );
+	}
+
+	const bool newWeapon = _hud->GetStateInt( "player_weapon" ) != currentWeapon || _hud->GetStateInt( "player_idealWeapon" ) != idealWeapon;
+	const int healthDelta = health - _hud->GetStateInt( "player_health" );
+	const int armorDelta = inventory.armor - _hud->GetStateInt( "player_armor" );
+
+	_hud->SetStateInt( "player_healthdelta", healthDelta );
+	_hud->SetStateInt( "player_health", Max( health, 0 ) );
+	_hud->SetStateFloat( "player_healthpct", idMath::ClampFloat( 0.0f, 1.0f, (float)health / Max( inventory.maxHealth, 1 ) ) );
+	_hud->SetStateInt( "player_armordelta", armorDelta );
+	_hud->SetStateInt( "player_armor", inventory.armor );
+	_hud->SetStateFloat( "player_armorpct", idMath::ClampFloat( 0.0f, 1.0f, (float)inventory.armor / Max( inventory.maxarmor, 1 ) ) );
+
+	// -1 is for a weapon that needs none
+	if ( weap->spawnArgs.GetInt( "ammoRequired" ) == 0 ) {
+		reserve = inclip = -1;
+		full = 0;
+	} else if ( clipSize > 0 ) {
+		full = clipSize;
+	} else {
+		inclip = reserve;
+		full = spawnArgs.GetInt( va( "max_%s", weap->spawnArgs.GetString( "ammoType" ) ) );
+	}
+	const int ammoDelta = inclip - _hud->GetStateInt( "player_ammo" );
+	_hud->SetStateInt( "player_ammodelta", ammoDelta );
+	_hud->SetStateInt( "player_ammo", inclip );
+	_hud->SetStateInt( "player_totalammo", reserve );
+	_hud->SetStateFloat( "player_ammopct", full > 0 ? idMath::ClampFloat( 0.0f, 1.0f, (float)inclip / full ) : 1.0f );
+	_hud->SetStateInt( "player_clip_size", clipSize );
+
+	if ( healthDelta != 0 ) {
+		_hud->HandleNamedEvent( "updateHealth" );
+	}
+	if ( armorDelta != 0 ) {
+		_hud->HandleNamedEvent( "updateArmor" );
+	}
+	if ( ammoDelta != 0 ) {
+		_hud->HandleNamedEvent( "updateAmmo" );
+		_hud->HandleNamedEvent( "clipCheck" );
+	}
+	if ( !newWeapon ) {
+		return;
+	}
+
+	for ( int i = 0; i < MAX_WEAPONS; i++ ) {
+		const char *weapname = spawnArgs.GetString( va( "def_weapon%d", i ) );
+		const idDict *def = ( weapname[ 0 ] && ( inventory.weapons & ( 1 << i ) ) ) ? gameLocal.FindEntityDefDict( weapname, false ) : NULL;
+		_hud->SetStateInt( va( "weapon%d", i ), def ? 1 : 0 );
+		if ( !def ) {
+			continue;
+		}
+		const int num = def->GetInt( "ammoRequired" ) ? inventory.HasAmmo( weapname, true, this ) : -1;
+		_hud->SetStateInt( va( "weapon%d_ammo", i ), num );
+		_hud->SetStateInt( va( "weapon%d_index", i ), count++ );
+		_hud->SetStateString( va( "weapon%d_icon", i ), def->GetString( "mtr_icon" ) );
+		if ( i == idealWeapon ) {
+			_hud->SetStateString( "weaponname", common->GetLanguageDict()->GetString( def->GetString( "inv_name" ) ) );
+		}
+	}
+	_hud->SetStateInt( "weaponcount", count );
+	_hud->SetStateInt( "player_lastweapon", previousWeapon );
+	_hud->SetStateInt( "player_weapon", currentWeapon );
+	_hud->SetStateInt( "player_idealWeapon", idealWeapon );
+	_hud->SetStateString( "ammoicon", weap->spawnArgs.GetString( "inv_icon" ) );
+	_hud->StateChanged( gameLocal.time );
+	_hud->HandleNamedEvent( "weaponChange" );
+
+	if ( cursor ) {
+		cursor->SetStateInt( "mp", 0 );
+		cursor->SetStateString( "crossImage", weap->spawnArgs.GetString( "mtr_crosshair" ) );
+		cursor->SetStateString( "crossColor", "1,1,1,0.7" );
+		cursor->SetStateInt( "g_crosshairSize", 32 );
+		cursor->StateChanged( gameLocal.time );
+		cursor->HandleNamedEvent( "weaponChange" );
+	}
+}
+
+/*
+===============
 idPlayer::UpdateHudStats
 ===============
 */
@@ -3006,6 +3126,11 @@ void idPlayer::UpdateHudStats( idUserInterface *_hud ) {
 	float max_stamina;
 
 	assert( _hud );
+
+	if ( com_quake4 ) {
+		UpdateHudQuake4( _hud );
+		return;
+	}
 
 	max_stamina = pm_stamina.GetFloat();
 	if ( !max_stamina ) {
@@ -3093,7 +3218,7 @@ void idPlayer::UpdateHudWeapon( bool flashWeapon ) {
 		}
 	}
 
-	if ( !hud ) {
+	if ( !hud || com_quake4 ) {
 		return;
 	}
 
@@ -5929,7 +6054,9 @@ void idPlayer::SetCurrentHeartRate( void ) {
 			soundShaderParms_t	parms;
 			memset( &parms, 0, sizeof( parms ) );
 			parms.volume = pct;
-			refSound.referenceSound->ModifySound( SND_CHANNEL_HEART, &parms );
+			if ( refSound.referenceSound ) {	// Quake 4 has no heartbeat
+				refSound.referenceSound->ModifySound( SND_CHANNEL_HEART, &parms );
+			}
 		}
 
 		lastHeartBeat = gameLocal.time;
@@ -9282,6 +9409,56 @@ idPlayer::Event_GetViewAngles
 */
 void idPlayer::Event_GetViewAngles( void ) {
 	idThread::ReturnVector( idVec3( viewAngles[0], viewAngles[1], viewAngles[2] ) );
+}
+
+/*
+==================
+idPlayer::Event_SetHealth
+==================
+*/
+void idPlayer::Event_SetHealth( float amount ) {
+	health = idMath::ClampInt( 1, inventory.maxHealth, idMath::FtoiFast( amount ) );
+}
+
+/*
+==================
+idPlayer::Event_SetArmor
+==================
+*/
+void idPlayer::Event_SetArmor( float amount ) {
+	inventory.armor = idMath::ClampInt( 0, inventory.maxarmor, idMath::FtoiFast( amount ) );
+}
+
+/*
+==================
+idPlayer::Event_SetViewAngles
+==================
+*/
+void idPlayer::Event_SetViewAngles( const idVec3 &angles ) {
+	SetViewAngles( idAngles( angles[ 0 ], angles[ 1 ], angles[ 2 ] ) );
+}
+
+/*
+==================
+idPlayer::Event_GetViewPos
+==================
+*/
+void idPlayer::Event_GetViewPos( void ) {
+	idThread::ReturnVector( GetEyePosition() );
+}
+
+/*
+==================
+idPlayer::Event_RefillAmmo
+==================
+*/
+void idPlayer::Event_RefillAmmo( void ) {
+	for ( int i = 0; i < AMMO_NUMTYPES; i++ ) {
+		const char *type = idWeapon::GetAmmoNameForNum( ( ammo_t )i );
+		if ( type ) {
+			inventory.ammo[ i ] = Max( inventory.ammo[ i ], inventory.MaxAmmoForAmmoClass( this, type ) );
+		}
+	}
 }
 
 /*

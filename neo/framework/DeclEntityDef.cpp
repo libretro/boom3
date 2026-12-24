@@ -53,6 +53,57 @@ void idDeclEntityDef::FreeData( void ) {
 
 /*
 ================
+Quake4Keys
+
+What Quake 4 calls something else than the game code does. Its own name is
+the one that counts: one that is here already comes from what was inherited.
+================
+*/
+static void Quake4Keys( idDict &dict ) {
+	static const char * const names[][ 2 ] = {
+		{ "joint_hips",			"bone_hips" },
+		{ "joint_chest",		"bone_chest" },
+		{ "joint_head",			"bone_head" },
+		{ "joint_head",			"head_joint" },
+		{ "joint_leftEye",		"bone_leftEye" },
+		{ "joint_rightEye",		"bone_rightEye" }
+	};
+	const char *spawnclass = dict.GetString( "spawnclass" );
+
+	for ( int i = 0; i < (int)( sizeof( names ) / sizeof( names[ 0 ] ) ); i++ ) {
+		const char *value = dict.GetString( names[ i ][ 0 ] );
+		if ( value[ 0 ] ) {
+			dict.Set( names[ i ][ 1 ], value );
+		}
+	}
+	if ( !idStr::Icmp( spawnclass, "idPlayer" ) ) {
+		dict.Set( "scriptobject", "quake4_player" );
+		// always as fast as running is in Doom 3, and walks when asked to
+		dict.Set( "pm_walkspeed", dict.GetString( "pm_speed", "160" ) );
+		dict.Set( "pm_runspeed", dict.GetString( "pm_speed", "160" ) );
+	}
+	if ( dict.GetString( "weaponclass" )[ 0 ] ) {
+		const char *prefix = "inv_start_ammo_";
+		const idKeyValue *kv;
+		dict.Set( "weapon_scriptobject", "quake4_weapon" );
+		while ( ( kv = dict.MatchPrefix( prefix ) ) != NULL ) {
+			// what it has with it when it is picked up
+			const idStr key = va( "inv_ammo_%s", kv->GetKey().c_str() + strlen( prefix ) );
+			const idStr amount = kv->GetValue();
+			dict.Delete( kv->GetKey() );
+			dict.Set( key, amount );
+		}
+	}
+	if ( idStr::FindText( spawnclass, "projectile", false ) >= 0 && !dict.FindKey( "mass" ) ) {
+		dict.Set( "mass", "1" );
+	}
+	if ( dict.GetFloat( "speed" ) > 0.0f && idStr::FindText( spawnclass, "projectile", false ) >= 0 ) {
+		dict.Set( "velocity", va( "%f 0 0", dict.GetFloat( "speed" ) ) );
+	}
+}
+
+/*
+================
 idDeclEntityDef::Parse
 ================
 */
@@ -121,6 +172,10 @@ bool idDeclEntityDef::Parse( const char *text, const int textLength ) {
 	// now copy over the inherited key / value pairs
 	for ( int i = 0 ; i < defList.Num() ; i++ ) {
 		dict.SetDefaults( &defList[ i ]->dict );
+	}
+
+	if ( com_quake4 ) {
+		Quake4Keys( dict );
 	}
 
 	// precache all referenced media

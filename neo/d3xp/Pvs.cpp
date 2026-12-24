@@ -1440,6 +1440,11 @@ bool idPVS::CheckAreasForPortalSky( const pvsHandle_t handle, const idVec3 &orig
 		return false;
 	}
 
+	if ( com_quake4 ) {
+		// its sky has no surfaces: it is whatever nothing is drawn over
+		return true;
+	}
+
 	for ( j = 0; j < numAreas; j++ ) {
 
 		if ( !( currentPVS[handle.i].pvs[j>>3] & (1 << (j&7)) ) ) {

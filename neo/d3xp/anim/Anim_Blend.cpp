@@ -2589,6 +2589,30 @@ bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims ) {
 				flags.ai_no_turn = true;
 			} else if ( token == "anim_turn" ) {
 				flags.anim_turn = true;
+			} else if ( com_quake4 && ( token == "rate" || token == "ai_no_look" || token == "ai_look_head_only" || token == "sync_cycle" ) ) {
+				// not made use of yet
+				src.SkipRestOfLine();
+			} else if ( com_quake4 && token == "frame" ) {
+				// one command for any number of frames
+				idList<int>	frames;
+				idStr		command;
+
+				while ( src.ReadTokenOnLine( &token ) ) {
+					if ( token.type == TT_NUMBER ) {
+						frames.Append( token.GetIntValue() );
+					} else if ( token != "," ) {
+						src.UnreadToken( &token );
+						break;
+					}
+				}
+				src.ParseRestOfLine( command );
+				for ( int j = 0; j < frames.Num(); j++ ) {
+					idLexer line( command, command.Length(), src.GetFileName(), DECL_LEXER_FLAGS );
+					const char *err = anim->AddFrameCommand( this, frames[ j ], line, NULL );
+					if ( err ) {
+						common->DWarning( "anim '%s' of '%s': %s", realname.c_str(), GetName(), err );
+					}
+				}
 			} else if ( token == "frame" ) {
 				// create a frame command
 				int			framenum;
@@ -2620,6 +2644,10 @@ bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims ) {
 				}
 			} else {
 				src.Warning( "Unknown command '%s'", token.c_str() );
+				if ( com_quake4 ) {
+					src.SkipRestOfLine();
+					continue;
+				}
 				MakeDefault();
 				return false;
 			}

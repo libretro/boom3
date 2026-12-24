@@ -117,6 +117,16 @@ const idEventDef EV_Thread_DebugArrow( "debugArrow", "vvvdf" );
 const idEventDef EV_Thread_DebugCircle( "debugCircle", "vvvfdf" );
 const idEventDef EV_Thread_DebugBounds( "debugBounds", "vvvf" );
 const idEventDef EV_Thread_DrawText( "drawText", "svfvdf" );
+// Quake 4's
+const idEventDef EV_Thread_SendNamedEvent( "sendNamedEvent", "ds" );
+const idEventDef EV_Thread_SetMatSort( "setMatSort", "ss" );
+const idEventDef EV_Thread_ClampFloat( "clampFloat", "fff", 'f' );
+const idEventDef EV_Thread_MinFloat( "minFloat", "ff", 'f' );
+const idEventDef EV_Thread_MaxFloat( "maxFloat", "ff", 'f' );
+const idEventDef EV_Thread_StrFind( "strFind", "ss", 'f' );
+const idEventDef EV_Thread_Ceil( "ceil", "f", 'f' );
+const idEventDef EV_Thread_Floor( "floor", "f", 'f' );
+const idEventDef EV_Thread_IntVal( "intVal", "f", 'f' );
 const idEventDef EV_Thread_InfluenceActive( "influenceActive", NULL, 'd' );
 
 CLASS_DECLARATION( idClass, idThread )
@@ -202,6 +212,15 @@ CLASS_DECLARATION( idClass, idThread )
 	EVENT( EV_Thread_DebugCircle,			idThread::Event_DebugCircle )
 	EVENT( EV_Thread_DebugBounds,			idThread::Event_DebugBounds )
 	EVENT( EV_Thread_DrawText,				idThread::Event_DrawText )
+	EVENT( EV_Thread_SendNamedEvent,		idThread::Event_SendNamedEvent )
+	EVENT( EV_Thread_SetMatSort,			idThread::Event_SetMatSort )
+	EVENT( EV_Thread_ClampFloat,			idThread::Event_ClampFloat )
+	EVENT( EV_Thread_MinFloat,				idThread::Event_MinFloat )
+	EVENT( EV_Thread_MaxFloat,				idThread::Event_MaxFloat )
+	EVENT( EV_Thread_StrFind,				idThread::Event_StrFind )
+	EVENT( EV_Thread_Ceil,					idThread::Event_Ceil )
+	EVENT( EV_Thread_Floor,					idThread::Event_Floor )
+	EVENT( EV_Thread_IntVal,				idThread::Event_IntVal )
 	EVENT( EV_Thread_InfluenceActive,		idThread::Event_InfluenceActive )
 END_CLASS
 
@@ -1887,6 +1906,60 @@ idThread::Event_DrawText
 */
 void idThread::Event_DrawText( const char *text, const idVec3 &origin, float scale, const idVec3 &color, const int align, const float lifetime ) {
 	gameRenderWorld->DrawText( text, origin, scale, idVec4( color.x, color.y, color.z, 0.0f ), gameLocal.GetLocalPlayer()->viewAngles.ToMat3(), align, SEC2MS( lifetime ) );
+}
+
+/*
+================
+Quake 4's events: scripts/events.script says what they are for
+================
+*/
+void idThread::Event_SendNamedEvent( int guiNum, const char *eventName ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && player->hud && guiNum == 0 ) {
+		player->hud->HandleNamedEvent( eventName );
+	}
+}
+
+void idThread::Event_SetMatSort( const char *material, const char *sort ) {
+	static const struct { const char *name; float sort; } sorts[] = {
+		{ "SS_SUBVIEW", SS_SUBVIEW }, { "SS_GUI", SS_GUI }, { "SS_OPAQUE", SS_OPAQUE }, { "SS_PORTAL_SKY", SS_PORTAL_SKY },
+		{ "SS_DECAL", SS_DECAL }, { "SS_FAR", SS_FAR }, { "SS_MEDIUM", SS_MEDIUM }, { "SS_CLOSE", SS_CLOSE },
+		{ "SS_ALMOST_NEAREST", SS_ALMOST_NEAREST }, { "SS_NEAREST", SS_NEAREST }, { "SS_POST_PROCESS", SS_POST_PROCESS }
+	};
+	const idMaterial *mat = declManager->FindMaterial( material, false );
+	for ( int i = 0; mat && i < (int)( sizeof( sorts ) / sizeof( sorts[0] ) ); i++ ) {
+		if ( !idStr::Icmp( sort, sorts[i].name ) ) {
+			mat->SetSort( sorts[i].sort );
+		}
+	}
+}
+
+void idThread::Event_ClampFloat( float min, float max, float val ) {
+	ReturnFloat( idMath::ClampFloat( min, max, val ) );
+}
+
+void idThread::Event_MinFloat( float a, float b ) {
+	ReturnFloat( Min( a, b ) );
+}
+
+void idThread::Event_MaxFloat( float a, float b ) {
+	ReturnFloat( Max( a, b ) );
+}
+
+void idThread::Event_StrFind( const char *source, const char *sub ) {
+	ReturnFloat( idStr::FindText( source, sub ) );
+}
+
+void idThread::Event_Ceil( float val ) {
+	ReturnFloat( idMath::Ceil( val ) );
+}
+
+void idThread::Event_Floor( float val ) {
+	ReturnFloat( idMath::Floor( val ) );
+}
+
+void idThread::Event_IntVal( float val ) {
+	ReturnFloat( (float)(int)val );
 }
 
 /*

@@ -120,6 +120,21 @@ const idEventDef EV_StartFx( "startFx", "s" );
 const idEventDef EV_HasFunction( "hasFunction", "s", 'd' );
 const idEventDef EV_CallFunction( "callFunction", "s" );
 const idEventDef EV_SetNeverDormant( "setNeverDormant", "d" );
+// Quake 4's
+const idEventDef EV_SetSpawnVector( "setSpawnVector", "sv" );
+const idEventDef EV_SetEntityContents( "setContents", "f" );
+const idEventDef EV_GuiEvent( "guiEvent", "s" );
+const idEventDef EV_GetBindMaster( "getBindMaster", NULL, 'e' );
+const idEventDef EV_ScriptImpulse( "applyImpulse", "Evv" );
+const idEventDef EV_RemoveNullTargets( "removeNullTargets" );
+const idEventDef EV_IsA( "isA", "s", 'f' );
+const idEventDef EV_IsSameTypeAs( "isSameTypeAs", "E", 'f' );
+const idEventDef EV_MatchPrefix( "matchPrefix", "ss", 's' );
+const idEventDef EV_ClearTargetList( "clearTargetList", "f" );
+const idEventDef EV_AppendTarget( "appendTarget", "E", 'f' );
+const idEventDef EV_RemoveTarget( "removeTarget", "E" );
+const idEventDef EV_IsActive( "isActive", NULL, 'd' );
+const idEventDef EV_ScriptedDone( "scriptedDone", NULL, 'd' );
 const idEventDef EV_SetGui ( "setGui", "ds" );
 const idEventDef EV_PrecacheGui ( "precacheGui", "s" );
 const idEventDef EV_GetGuiParm ( "getGuiParm", "ds", 's' );
@@ -192,6 +207,19 @@ ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_HasFunction,			idEntity::Event_HasFunction )
 	EVENT( EV_CallFunction,			idEntity::Event_CallFunction )
 	EVENT( EV_SetNeverDormant,		idEntity::Event_SetNeverDormant )
+	EVENT( EV_SetSpawnVector,		idEntity::Event_SetSpawnVector )
+	EVENT( EV_SetEntityContents,	idEntity::Event_SetEntityContents )
+	EVENT( EV_GuiEvent,				idEntity::Event_GuiEvent )
+	EVENT( EV_GetBindMaster,		idEntity::Event_GetBindMaster )
+	EVENT( EV_ScriptImpulse,		idEntity::Event_ScriptImpulse )
+	EVENT( EV_RemoveNullTargets,	idEntity::Event_RemoveNullTargets )
+	EVENT( EV_IsA,					idEntity::Event_IsA )
+	EVENT( EV_IsSameTypeAs,			idEntity::Event_IsSameTypeAs )
+	EVENT( EV_MatchPrefix,			idEntity::Event_MatchPrefix )
+	EVENT( EV_ClearTargetList,		idEntity::Event_ClearTargetList )
+	EVENT( EV_AppendTarget,			idEntity::Event_AppendTarget )
+	EVENT( EV_RemoveTarget,			idEntity::Event_RemoveTarget )
+	EVENT( EV_ScriptedDone,			idEntity::Event_ScriptedDone )
 	EVENT( EV_SetGui,				idEntity::Event_SetGui )
 	EVENT( EV_PrecacheGui,			idEntity::Event_PrecacheGui )
 	EVENT( EV_GetGuiParm,			idEntity::Event_GetGuiParm )
@@ -451,6 +479,7 @@ idEntity::idEntity() {
 	memset( &xrayEntity, 0, sizeof( xrayEntity ) );
 
 	timeGroup = TIME_GROUP1;
+	scriptedSecond = -1;
 	xrayEntityHandle = -1;
 	xraySkin = NULL;
 
@@ -3948,7 +3977,8 @@ void idEntity::Event_SpawnBind( void ) {
 		bindOrientated = spawnArgs.GetBool( "bindOrientated", "1" );
 		if ( parent ) {
 			// bind to a joint of the skeletal model of the parent
-			if ( spawnArgs.GetString( "bindToJoint", "", &joint ) && *joint ) {
+			if ( spawnArgs.GetString( "bindToJoint", "", &joint ) && *joint
+					&& !( com_quake4 && ( !parent->GetAnimator() || parent->GetAnimator()->GetJointHandle( joint ) == INVALID_JOINT ) ) ) {
 				parentAnimator = parent->GetAnimator();
 				if ( !parentAnimator ) {
 					gameLocal.Error( "Cannot bind to joint '%s' on '%s'.  Entity does not support skeletal models.", joint, name.c_str() );
@@ -4631,6 +4661,93 @@ void idEntity::Event_CallFunction( const char *funcname ) {
 
 	// function args will be invalid after this call
 	thread->CallFunction( this, func, false );
+}
+
+/*
+================
+Quake 4's events: scripts/events.script says what they are for
+================
+*/
+void idEntity::Event_SetSpawnVector( const char *key, const idVec3 &value ) {
+	spawnArgs.SetVector( key, value );
+}
+
+void idEntity::Event_SetEntityContents( float contents ) {
+	GetPhysics()->SetContents( (int)contents );
+}
+
+void idEntity::Event_GuiEvent( const char *eventName ) {
+	for ( int i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
+		if ( renderEntity.gui[ i ] ) {
+			renderEntity.gui[ i ]->HandleNamedEvent( eventName );
+		}
+	}
+}
+
+void idEntity::Event_GetBindMaster( void ) {
+	idThread::ReturnEntity( GetBindMaster() );
+}
+
+void idEntity::Event_ScriptImpulse( idEntity *source, const idVec3 &point, const idVec3 &impulse ) {
+	ApplyImpulse( source ? source : gameLocal.world, 0, point, impulse );
+}
+
+void idEntity::Event_RemoveNullTargets( void ) {
+	RemoveNullTargets();
+}
+
+void idEntity::Event_IsA( const char *className ) {
+	const idTypeInfo *type = idClass::GetClass( className );
+	idThread::ReturnFloat( type && IsType( *type ) );
+}
+
+void idEntity::Event_IsSameTypeAs( idEntity *ent ) {
+	idThread::ReturnFloat( ent && ent->GetType() == GetType() );
+}
+
+void idEntity::Event_MatchPrefix( const char *prefix, const char *previous ) {
+	const idKeyValue *kv = previous[0] ? spawnArgs.FindKey( previous ) : NULL;
+	kv = spawnArgs.MatchPrefix( prefix, kv );
+	idThread::ReturnString( kv ? kv->GetKey().c_str() : "" );
+}
+
+void idEntity::Event_ClearTargetList( float destroy ) {
+	for ( int i = 0; destroy != 0.0f && i < targets.Num(); i++ ) {
+		if ( targets[ i ].GetEntity() ) {
+			targets[ i ].GetEntity()->PostEventMS( &EV_Remove, 0 );
+		}
+	}
+	targets.Clear();
+}
+
+void idEntity::Event_AppendTarget( idEntity *ent ) {
+	int index = -1;
+	if ( ent ) {
+		idEntityPtr<idEntity> target;
+		target = ent;
+		index = targets.Append( target );
+	}
+	idThread::ReturnFloat( index );
+}
+
+void idEntity::Event_ScriptedDone( void ) {
+	// nothing does yet what a script tells it to. That is over within a
+	// second, and once at a time: scripts have loops of such orders
+	const int second = gameLocal.time / 1000;
+	const bool done = second != scriptedSecond;
+
+	if ( done ) {
+		scriptedSecond = second;
+	}
+	idThread::ReturnInt( done );
+}
+
+void idEntity::Event_RemoveTarget( idEntity *ent ) {
+	for ( int i = targets.Num() - 1; i >= 0; i-- ) {
+		if ( targets[ i ].GetEntity() == ent ) {
+			targets.RemoveIndex( i );
+		}
+	}
 }
 
 /*

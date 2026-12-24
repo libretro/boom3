@@ -343,11 +343,16 @@ void idGameLocal::Init( void ) {
 
 	// register game specific decl types
 	declManager->RegisterDeclType( "model",				DECL_MODELDEF,		idDeclAllocator<idDeclModelDef> );
+	if ( com_quake4 ) {
+		declManager->RegisterDeclType( "camera",		DECL_CAMERADEF,		idDeclAllocator<idDecl> );
+	}
 	declManager->RegisterDeclType( "export",			DECL_MODELEXPORT,	idDeclAllocator<idDecl> );
 
 	// register game specific decl folders
 	declManager->RegisterDeclFolder( "def",				".def",				DECL_ENTITYDEF );
+	if ( !com_quake4 ) {
 	declManager->RegisterDeclFolder( "fx",				".fx",				DECL_FX );
+	}
 	declManager->RegisterDeclFolder( "particles",		".prt",				DECL_PARTICLE );
 	declManager->RegisterDeclFolder( "af",				".af",				DECL_AF );
 	declManager->RegisterDeclFolder( "newpdas",			".pda",				DECL_PDA );
@@ -357,6 +362,13 @@ void idGameLocal::Init( void ) {
 
 	Clear();
 
+	if ( com_quake4 ) {
+		idFileList *scripts = fileSystem->ListFilesTree( "scripts", ".script", true );
+		for ( int i = 0; i < scripts->GetNumFiles(); i++ ) {
+			idEventDef::DefineScriptEvents( scripts->GetFile( i ) );
+		}
+		fileSystem->FreeFileList( scripts );
+	}
 	idEvent::Init();
 	idClass::Init();
 
@@ -793,6 +805,11 @@ void idGameLocal::DWarning( const char *fmt, ... ) const {
 	}
 }
 
+// how many entities are being spawned, one from within another, where an
+// error is to end that and no more
+static int gameSpawnDepth;
+class idGameSpawnError {};
+
 /*
 ============
 idGameLocal::Error
@@ -806,6 +823,12 @@ void idGameLocal::Error( const char *fmt, ... ) const {
 	va_start( argptr, fmt );
 	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
 	va_end( argptr );
+
+	if ( gameSpawnDepth ) {
+		// Quake 4: a thing there is no place for yet is left out, and the level goes on
+		Warning( "not spawned: %s", text );
+		throw idGameSpawnError();
+	}
 
 	thread = idThread::CurrentThread();
 	if ( thread ) {
@@ -1738,7 +1761,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	g_skill.SetInteger( i );
 
 	// precache the player
-	FindEntityDef( "player_doommarine", false );
+	FindEntityDef( com_quake4 ? "player_marine" : "player_doommarine", false );
 
 	// precache any media specified in the map
 	for ( i = 0; i < mapFile->GetNumEntities(); i++ ) {
@@ -2428,9 +2451,9 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 	else if ( isMultiplayer && gameType == GAME_CTF )
 		args.Set( "classname", "player_doommarine_ctf" );
 	else
-		args.Set( "classname", "player_doommarine" );
+		args.Set( "classname", com_quake4 ? "player_marine" : "player_doommarine" );
 #else
-	args.Set( "classname", isMultiplayer ? "player_doommarine_mp" : "player_doommarine" );
+	args.Set( "classname", com_quake4 ? "player_marine" : isMultiplayer ? "player_doommarine_mp" : "player_doommarine" );
 #endif
 	const int savedLocalClient = localClientNum;
 	if ( coop ) {
@@ -3259,6 +3282,10 @@ void idGameLocal::CallObjectFrameCommand( idEntity *ent, const char *frameComman
 	func = ent->scriptObject.GetFunction( frameCommand );
 	if ( !func ) {
 		if ( !ent->IsType( idTestModel::Type ) ) {
+			if ( com_quake4 ) {
+				DPrintf( "Unknown function '%s' called for frame command on entity '%s'\n", frameCommand, ent->name.c_str() );
+				return;
+			}
 			Error( "Unknown function '%s' called for frame command on entity '%s'", frameCommand, ent->name.c_str() );
 		}
 	} else {
@@ -3727,6 +3754,10 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 
 	spawnArgs.SetDefaults( &def->dict );
 
+	if ( com_quake4 && spawnArgs.GetBool( "noTouch" ) ) {
+		spawnArgs.Set( "no_touch", "1" );
+	}
+
 	if ( !spawnArgs.FindKey( "slowmo" ) ) {
 		bool slowmo = true;
 
@@ -3747,6 +3778,24 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 	if ( spawn ) {
 
 		cls = idClass::GetClass( spawn );
+		if ( !cls && com_quake4 ) {
+			static const char * const names[][ 2 ] = {	// the same under another name
+				{ "rvCameraPortalSky",		"idPortalSky" },
+				{ "rvPusher",				"idMover" }
+			};
+			for ( int i = 0; !cls && i < (int)( sizeof( names ) / sizeof( names[ 0 ] ) ); i++ ) {
+				if ( !idStr::Icmp( spawn, names[ i ][ 0 ] ) ) {
+					cls = idClass::GetClass( names[ i ][ 1 ] );
+				}
+			}
+		}
+		if ( !cls && com_quake4 ) {
+			// Quake 4 has classes there is no code for here: something of the
+			// name is there for scripts and targets, and nothing to be seen
+			DPrintf( "'%s' is of the class '%s'%s\n", classname, spawn, error.c_str() );
+			cls = &idStaticEntity::Type;
+			spawnArgs.Delete( "model" );
+		}
 		if ( !cls ) {
 			Warning( "Could not spawn '%s'.  Class '%s' not found %s.", classname, spawn, error.c_str() );
 			return false;
@@ -3758,7 +3807,21 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 			return false;
 		}
 
-		obj->CallSpawn();
+		if ( com_quake4 ) {
+			const int depth = gameSpawnDepth;
+			try {
+				gameSpawnDepth++;
+				obj->CallSpawn();
+				gameSpawnDepth = depth;
+			}
+			catch( idGameSpawnError & ) {
+				gameSpawnDepth = depth;
+				delete obj;
+				return false;
+			}
+		} else {
+			obj->CallSpawn();
+		}
 
 		if ( ent && obj->IsType( idEntity::Type ) ) {
 			*ent = static_cast<idEntity *>(obj);
@@ -3780,6 +3843,9 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 		return true;
 	}
 
+	if ( com_quake4 ) {
+		return false;	// func_group, target_null: the .map keeps what only the editor needs
+	}
 	Warning( "%s doesn't include a spawnfunc or spawnclass%s.", classname, error.c_str() );
 	return false;
 }

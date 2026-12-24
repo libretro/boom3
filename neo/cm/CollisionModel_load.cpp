@@ -3813,5 +3813,11 @@ bool idCollisionModelManagerLocal::TrmFromModel( const char *modelName, idTraceM
 		return false;
 	}
 
+	if ( com_quake4 && !TrmFromModel( models[ handle ], trm ) ) {
+		// many of Quake 4's have the whole model for it: the box around that
+		trm.SetupBox( models[ handle ]->bounds );
+		return true;
+	}
+
 	return TrmFromModel( models[ handle ], trm );
 }

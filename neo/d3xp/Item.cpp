@@ -281,6 +281,10 @@ void idItem::Spawn( void ) {
 	}
 
 	if ( spawnArgs.GetFloat( "triggersize", "0", tsize ) ) {
+		if ( GetPhysics()->GetClipModel() == gameLocal.clip.DefaultClipModel() ) {
+			// Quake 4's have nothing else that says how big they are
+			GetPhysics()->SetClipModel( new idClipModel( idTraceModel( idBounds( vec3_origin ).Expand( tsize ) ) ), 1.0f );
+		}
 		GetPhysics()->GetClipModel()->LoadModel( idTraceModel( idBounds( vec3_origin ).Expand( tsize ) ) );
 		GetPhysics()->GetClipModel()->Link( gameLocal.clip );
 	}

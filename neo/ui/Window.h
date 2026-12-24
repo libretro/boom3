@@ -191,6 +191,7 @@ public:
 		ON_ACTIONRELEASE,
 		ON_ENTER,
 		ON_ENTERRELEASE,
+		ON_INIT,
 		SCRIPT_COUNT
 	};
 
@@ -310,6 +311,7 @@ public:
 
 	bool ParseScript(idParser *src, idGuiScriptList &list, int *timeParm = NULL, bool allowIf = false);
 	bool RunScript(int n);
+	void RunInitScripts();
 	bool RunScriptList(idGuiScriptList *src);
 	void SetRegs(const char *key, const char *val);
 	intptr_t ParseExpression( idParser *src, idWinVar *var = NULL, intptr_t component = 0 );

@@ -54,6 +54,7 @@ extern const idEventDef EV_FindTargets;
 extern const idEventDef EV_Touch;
 extern const idEventDef EV_Use;
 extern const idEventDef EV_Activate;
+extern const idEventDef EV_IsActive;
 extern const idEventDef EV_ActivateTargets;
 extern const idEventDef EV_Hide;
 extern const idEventDef EV_Show;
@@ -160,6 +161,7 @@ public:
 	} fl;
 
 	int				timeGroup;
+	int				scriptedSecond;			// Quake 4: when a script was last told that what it asked for is done
 
 	bool				noGrab;
 
@@ -479,6 +481,20 @@ private:
 	void					Event_HasFunction( const char *name );
 	void					Event_CallFunction( const char *name );
 	void					Event_SetNeverDormant( int enable );
+	// Quake 4's
+	void					Event_SetSpawnVector( const char *key, const idVec3 &value );
+	void					Event_SetEntityContents( float contents );
+	void					Event_GuiEvent( const char *eventName );
+	void					Event_GetBindMaster( void );
+	void					Event_ScriptImpulse( idEntity *source, const idVec3 &point, const idVec3 &impulse );
+	void					Event_RemoveNullTargets( void );
+	void					Event_IsA( const char *className );
+	void					Event_IsSameTypeAs( idEntity *ent );
+	void					Event_MatchPrefix( const char *prefix, const char *previous );
+	void					Event_ClearTargetList( float destroy );
+	void					Event_AppendTarget( idEntity *ent );
+	void					Event_RemoveTarget( idEntity *ent );
+	void					Event_ScriptedDone( void );
 	void					Event_SetGui( int guiNum, const char *guiName);
 	void					Event_PrecacheGui( const char *guiName );
 	void					Event_GetGuiParm(int guiNum, const char *key);

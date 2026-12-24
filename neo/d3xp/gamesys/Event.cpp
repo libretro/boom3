@@ -165,6 +165,70 @@ idEventDef::idEventDef( const char *command, const char *formatspec, char return
 
 /*
 ================
+idEventDef::DefineScriptEvents
+
+Quake 4's scripts declare events there is no code for here. They are
+defined as declared, which has the scripts compile: an entity does not
+respond to one, and the call does nothing and returns nothing.
+
+Before idEvent::Init, and idClass::Init, which gives every class a table of them all.
+================
+*/
+void idEventDef::DefineScriptEvents( const char *fileName ) {
+	idParser src( LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE );
+	idToken token, returnType, name;
+	int defined = 0;
+
+	if ( !src.LoadFile( fileName ) ) {
+		return;
+	}
+	while ( src.ReadToken( &token ) ) {
+		if ( token != "scriptEvent" ) {
+			continue;
+		}
+		src.ReadToken( &returnType );
+		src.ReadToken( &name );
+		src.ExpectTokenString( "(" );
+		idStr format;
+		while ( src.ReadToken( &token ) && token != ")" ) {
+			format += TypeChar( token );
+			src.ReadToken( &token );		// its name
+			src.CheckTokenString( "," );
+		}
+		// one that takes other arguments than ours of that name is another
+		const idEventDef *ours = FindEvent( name );
+		if ( ours && ours->GetNumArgs() != format.Length() ) {
+			name += "_q4";
+		}
+		if ( !FindEvent( name ) ) {
+			// for good, as the ones in the code are
+			new idEventDef( Mem_CopyString( name ), Mem_CopyString( format ), TypeChar( returnType ) );
+			defined++;
+		}
+	}
+	if ( defined ) {
+		gameLocal.Printf( "%s has %i events there is no code for\n", fileName, defined );
+	}
+}
+
+char idEventDef::TypeChar( const char *typeName ) {
+	if ( !idStr::Icmp( typeName, "float" ) || !idStr::Icmp( typeName, "boolean" ) ) {
+		return D_EVENT_FLOAT;
+	}
+	if ( !idStr::Icmp( typeName, "vector" ) ) {
+		return D_EVENT_VECTOR;
+	}
+	if ( !idStr::Icmp( typeName, "string" ) ) {
+		return D_EVENT_STRING;
+	}
+	if ( !idStr::Icmp( typeName, "entity" ) ) {
+		return D_EVENT_ENTITY_NULL;
+	}
+	return D_EVENT_VOID;
+}
+
+/*
+================
 idEventDef::NumEventCommands
 ================
 */

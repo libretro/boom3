@@ -82,6 +82,7 @@ typedef enum {
 	DECL_EMAIL,
 	DECL_MODELEXPORT,
 	DECL_MAPDEF,
+	DECL_CAMERADEF,			// Quake 4: the animations of a camera
 
 	// new decl types can be added here
 

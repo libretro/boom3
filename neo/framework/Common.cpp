@@ -2006,9 +2006,7 @@ Com_FinishBuild_f
 */
 void Com_FinishBuild_f( const idCmdArgs &args ) {
 	if ( game ) {
-		if ( !com_quake4 ) {
-			game->CacheDictionaryMedia( NULL );
-		}
+		game->CacheDictionaryMedia( NULL );
 	}
 	globalImages->FinishBuild( ( args.Argc() > 1 ) );
 }
@@ -2713,7 +2711,7 @@ bool idCommonLocal::InitGameStep( int step ) {
 	case 11:
 	{
 		LoadStepBegin();
-	if ( game != NULL && !com_quake4 )
+	if ( game != NULL )
 		game->Init();
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04351" ) );
@@ -2793,7 +2791,7 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	declManager->Shutdown();
 
 	// shut down the game object
-	if ( game != NULL && !com_quake4 )
+	if ( game != NULL )
 		game->Shutdown();
 
 	gameCallbacks.Reset(); // DG: these callbacks are invalid now because DLL has been unloaded

@@ -192,6 +192,16 @@ private:
 	void						Event_DebugBounds( const idVec3 &color, const idVec3 &mins, const idVec3 &maxs, const float lifetime );
 	void						Event_DrawText( const char *text, const idVec3 &origin, float scale, const idVec3 &color, const int align, const float lifetime );
 	void						Event_InfluenceActive( void );
+	// Quake 4's
+	void						Event_SendNamedEvent( int guiNum, const char *eventName );
+	void						Event_SetMatSort( const char *material, const char *sort );
+	void						Event_ClampFloat( float min, float max, float val );
+	void						Event_MinFloat( float a, float b );
+	void						Event_MaxFloat( float a, float b );
+	void						Event_StrFind( const char *source, const char *sub );
+	void						Event_Ceil( float val );
+	void						Event_Floor( float val );
+	void						Event_IntVal( float val );
 
 public:
 								CLASS_PROTOTYPE( idThread );

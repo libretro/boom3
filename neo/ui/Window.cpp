@@ -113,7 +113,8 @@ const char *idWindow::ScriptNames[] = {
 	"onTrigger",
 	"onActionRelease",
 	"onEnter",
-	"onEnterRelease"
+	"onEnterRelease",
+	"onInit"
 };
 
 /*
@@ -2800,6 +2801,20 @@ bool idWindow::RunScriptList(idGuiScriptList *src) {
 	}
 	src->Execute(this);
 	return true;
+}
+
+/*
+================
+idWindow::RunInitScripts
+
+Quake 4's onInit, of this window and of those in it
+================
+*/
+void idWindow::RunInitScripts() {
+	RunScript( ON_INIT );
+	for ( int i = 0; i < children.Num(); i++ ) {
+		children[ i ]->RunInitScripts();
+	}
 }
 
 /*

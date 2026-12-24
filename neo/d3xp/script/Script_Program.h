@@ -44,12 +44,12 @@ class idSaveGame;
 class idRestoreGame;
 
 #define MAX_STRING_LEN		128
-#define MAX_GLOBALS		296608 // in bytes
+#define MAX_GLOBALS		786432 // in bytes; Doom 3 fits in 296608, and Quake 4 does not
 #define MAX_STRINGS		1024
 
-#define MAX_FUNCS		3584
+#define MAX_FUNCS		8192
 
-#define MAX_STATEMENTS		131072 // statement_t - 18 bytes last I checked
+#define MAX_STATEMENTS		262144 // statement_t - 18 bytes last I checked
 
 typedef enum {
 	ev_error = -1, ev_void, ev_scriptevent, ev_namespace, ev_string, ev_float, ev_vector, ev_entity, ev_field, ev_function, ev_virtualfunction, ev_pointer, ev_object, ev_jumpoffset, ev_argsize, ev_boolean

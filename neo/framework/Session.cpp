@@ -976,7 +976,7 @@ void idSessionLocal::StartPlayingRenderDemo( idStr demoName ) {
 
 	// bring up the loading screen manually, since demos won't
 	// call ExecuteMapChange()
-	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
+	guiLoading = uiManager->FindGui( com_quake4 ? "guis/loading/generic.gui" : "guis/map/loading.gui", true, false, true );
 	guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_02087" ) );
 	readDemo = new idDemoFile;
 	demoName.DefaultFileExtension( ".demo" );
@@ -1109,10 +1109,6 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap ) {
 	common->Printf( "Dedicated servers cannot start singleplayer games.\n" );
 	return;
 #else
-	if ( com_quake4 ) {
-		ViewMap( mapName );
-		return;
-	}
 #if ID_ENFORCE_KEY
 	// strict check. don't let a game start without a definitive answer
 	if ( !CDKeysAreValid( true ) ) {
@@ -1310,7 +1306,7 @@ void idSessionLocal::StartPlayingCmdDemo(const char *demoName) {
 		return;
 	}
 
-	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
+	guiLoading = uiManager->FindGui( com_quake4 ? "guis/loading/generic.gui" : "guis/map/loading.gui", true, false, true );
 	//cmdDemoFile->Read(&loadGameTime, sizeof(loadGameTime));
 
 	LoadCmdDemoFromFile(cmdDemoFile);
@@ -1376,7 +1372,7 @@ void idSessionLocal::UnloadMap() {
 	StopPlayingRenderDemo();
 
 	// end the current map in the game
-	if ( game && !com_quake4 ) {
+	if ( game ) {
 		game->MapShutdown();
 	}
 	viewMapActive = false;
@@ -1420,12 +1416,23 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	// give the gamecode a chance to override
 	game->GetMapLoadingGUI( guiMap );
 
+	const idDecl *mapDecl = com_quake4 ? declManager->FindType( DECL_MAPDEF, mapName, false ) : NULL;
+	const idDict *mapDef = mapDecl ? &static_cast<const idDeclEntityDef *>( mapDecl )->dict : NULL;
+	if ( mapDef && mapDef->GetString( "loadgui" )[0] ) {
+		idStr::Copynz( guiMap, mapDef->GetString( "loadgui" ), sizeof( guiMap ) );
+	}
+
 	if ( uiManager->CheckGui( guiMap ) ) {
 		guiLoading = uiManager->FindGui( guiMap, true, false, true );
 	} else {
-		guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
+		guiLoading = uiManager->FindGui( com_quake4 ? "guis/loading/generic.gui" : "guis/map/loading.gui", true, false, true );
 	}
 	guiLoading->SetStateFloat( "map_loading", 0.0f );
+	if ( com_quake4 ) {
+		// one page for all of them, with the level's own picture and name
+		guiLoading->SetStateString( "loading_bkgnd", mapDef ? mapDef->GetString( "loadimage", "gfx/guis/loadscreens/generic" ) : "gfx/guis/loadscreens/generic" );
+		guiLoading->SetStateString( "loading_levelname", mapDef ? common->GetLanguageDict()->GetString( mapDef->GetString( "name" ) ) : mapName );
+	}
 }
 
 /*
@@ -2502,11 +2509,6 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 	int i;
 	idStr in, loadFile, saveMap, gamename;
 
-	if ( com_quake4 ) {
-		common->Printf( "There is no game to load for this data.\n" );
-		return false;
-	}
-
 	if ( IsMultiplayer() || ( linkGame != LINK_NONE && !overrideFile ) ) {
 		common->Printf( "Can't load during net play.\n" );
 		return false;
@@ -2774,7 +2776,7 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	if ( !guiActive && event->evType == SE_KEY && event->evValue2 == 1
 			&& event->evValue == K_ESCAPE && !idKeyInput::IsDown( K_SHIFT ) ) {
 		console->Close();
-		if ( game && !com_quake4 ) {
+		if ( game && !viewMapActive ) {
 			idUserInterface	*gui = NULL;
 			escReply_t		op;
 			op = game->HandleESC( &gui );

@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "script/Script_Program.h"
+#include "script/quake4_script.h"
 
 // simple types.  function types are dynamically allocated
 idTypeDef	type_void( ev_void, &def_void, "void", 0, NULL );
@@ -1928,6 +1929,17 @@ void idProgram::Startup( const char *defaultScript ) {
 	// load the default script
 	if ( defaultScript && *defaultScript ) {
 		CompileFile( defaultScript );
+	}
+
+	if ( com_quake4 ) {
+		// what plays its player and weapons
+		idStr text;
+		for ( int i = 0; quake4_script_text[ i ] != NULL; i++ ) {
+			text += quake4_script_text[ i ];
+		}
+		if ( !CompileText( "quake4_script", text, text.Length(), false ) ) {
+			gameLocal.Error( "Compile failed in quake4_script." );
+		}
 	}
 
 	FinishCompilation();

@@ -775,6 +775,13 @@ int idDeclFile::LoadAndParse() {
 			}
 		}
 
+		// kinds of Quake 4's there is no use for yet
+		if ( com_quake4 && !token.Icmp( "playerModel" ) ) {
+			src.ReadToken( &token );
+			src.SkipBracedSection();
+			continue;
+		}
+
 		if ( i >= numTypes ) {
 
 			if ( token.Icmp( "{" ) == 0 ) {

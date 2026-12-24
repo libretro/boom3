@@ -690,6 +690,14 @@ void idActor::SetupHead( void ) {
 			gameLocal.Error( "Joint '%s' not found for 'head_joint' on '%s'", jointName.c_str(), name.c_str() );
 		}
 
+		if ( com_quake4 ) {
+			// the head is an entityDef of its own there, that has the model
+			const idDict *headDef = gameLocal.FindEntityDefDict( headModel, false );
+			if ( headDef ) {
+				headModel = headDef->GetString( "model", headModel );
+			}
+		}
+
 		// set the damage joint to be part of the head damage group
 		damageJoint = joint;
 		for( i = 0; i < damageGroups.Num(); i++ ) {

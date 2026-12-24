@@ -1471,6 +1471,13 @@ void idAFEntity_WithAttachedHead::SetupHead( void ) {
 		if ( joint == INVALID_JOINT ) {
 			gameLocal.Error( "Joint '%s' not found for 'head_joint' on '%s'", jointName.c_str(), name.c_str() );
 		}
+		if ( com_quake4 ) {
+			// the head is an entityDef of its own there, that has the model
+			const idDict *headDef = gameLocal.FindEntityDefDict( headModel, false );
+			if ( headDef ) {
+				headModel = headDef->GetString( "model", headModel );
+			}
+		}
 
 		headEnt = static_cast<idAFAttachment *>( gameLocal.SpawnEntityType( idAFAttachment::Type, NULL ) );
 		headEnt->SetName( va( "%s_head", name.c_str() ) );

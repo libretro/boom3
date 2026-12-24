@@ -164,6 +164,7 @@ extern const idEventDef AI_EnableGravity;
 extern const idEventDef AI_DisableGravity;
 extern const idEventDef AI_TriggerParticles;
 extern const idEventDef AI_RandomPath;
+extern const idEventDef AI_SetHealth;
 
 class idPathCorner;
 

@@ -317,6 +317,27 @@ declarations at the top of the block, and builds with both toolchains.
 files this core builds and the headers they reach. See
 "libretro-common: RetroArch first".
 
+## Quake 4
+
+`com_quake4` is set where the mounted data is Quake 4's. One core plays
+both games, and a change for one leaves the other as it was: Doom 3's
+reference frames stay the same.
+
+- **Where its game code comes from.** All of it is written here, under
+  this core's licence, from the game's data files (its defs, scripts,
+  guis and maps, that say what is there and what it is called) and from
+  how the game plays. No code of its SDK is copied or read for it, which
+  has a licence that does not go with ours, and its game library is not
+  taken apart.
+- **No file of the game, or part of one, is in the tree.** A test makes
+  its own.
+- **What is missing is left out, not an error.** A class there is no
+  code for leaves something of its name for scripts to find
+  (`idGameLocal::SpawnEntityDef`), a script event nothing responds to
+  does nothing (`idEventDef::DefineScriptEvents`), and the level goes on.
+- Its player and weapons are script objects, as Doom 3's are:
+  `neo/d3xp/script/quake4_script.c`.
+
 ## libretro-common: RetroArch first
 
 `neo/sys/libretro-common/` is a copy of RetroArch's `libretro-common/`

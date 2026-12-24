@@ -236,6 +236,7 @@ CLASS_DECLARATION( idCamera, idCameraAnim )
 	EVENT( EV_Thread_SetCallback,	idCameraAnim::Event_SetCallback )
 	EVENT( EV_Camera_Stop,			idCameraAnim::Event_Stop )
 	EVENT( EV_Camera_Start,			idCameraAnim::Event_Start )
+	EVENT( EV_IsActive,				idCameraAnim::Event_IsActive )
 	EVENT( EV_Activate,				idCameraAnim::Event_Activate )
 END_CLASS
 
@@ -335,6 +336,42 @@ void idCameraAnim::LoadAnim( void ) {
 	}
 
 	filename = spawnArgs.GetString( va( "anim %s", key ) );
+	if ( com_quake4 && !filename.Length() ) {
+		// Quake 4 names them in a declaration: anim <name> <file>
+		const idDecl *def = declManager->FindType( DECL_CAMERADEF, spawnArgs.GetString( "camera" ), false );
+		if ( def ) {
+			idStr text;
+			text.Fill( ' ', def->GetTextLength() + 1 );
+			def->GetText( &text[ 0 ] );
+			parser.LoadMemory( text, def->GetTextLength(), def->GetFileName() );
+			while ( !filename.Length() && parser.ReadToken( &token ) ) {
+				if ( token == "anim" && parser.ReadToken( &token ) && ( !key[ 0 ] || !token.Icmp( key ) ) ) {
+					parser.ReadToken( &token );
+					filename = token;
+					cameraCommands.Clear();
+					if ( parser.CheckTokenString( "{" ) ) {
+						while ( parser.ReadToken( &token ) && token != "}" ) {
+							if ( token != "frame" ) {
+								continue;
+							}
+							cameraCommand_t command;
+							command.frame = parser.ParseInt() - 1;
+							parser.ReadToken( &token );
+							command.isCall = token == "call";
+							if ( command.isCall || token == "trigger" ) {
+								parser.ReadRestOfLine( command.name );
+								command.name.StripTrailingWhitespace();
+								command.name.StripLeading( ' ' );
+								command.name.StripLeading( '\t' );
+								cameraCommands.Append( command );
+							}
+						}
+					}
+				}
+			}
+			parser.FreeSource();
+		}
+	}
 	if ( !filename.Length() ) {
 		gameLocal.Error( "Missing 'anim %s' key on '%s'", key, name.c_str() );
 	}
@@ -419,8 +456,40 @@ void idCameraAnim::LoadAnim( void ) {
 
 /*
 ===============
-idCameraAnim::Start
+idCameraAnim::RunCameraCommands
+
+Those of the frames after one, to another
 ================
+*/
+void idCameraAnim::RunCameraCommands( int from, int to ) {
+	for ( int i = 0; i < cameraCommands.Num(); i++ ) {
+		if ( cameraCommands[ i ].frame <= from || cameraCommands[ i ].frame > to ) {
+			continue;
+		}
+		const char *command = cameraCommands[ i ].name;
+		if ( cameraCommands[ i ].isCall ) {
+			const function_t *func = gameLocal.program.FindFunction( command );
+			if ( func ) {
+				gameLocal.CallFrameCommand( this, func );
+				continue;
+			}
+		} else {
+			idEntity *target = gameLocal.FindEntity( command );
+			if ( target ) {
+				target->Signal( SIG_TRIGGER );
+				target->ProcessEvent( &EV_Activate, this );
+				target->TriggerGuis();
+				continue;
+			}
+		}
+		gameLocal.Warning( "camera '%s', frame %d: no '%s'", name.c_str(), cameraCommands[ i ].frame + 1, command );
+	}
+}
+
+/*
+===============
+idCameraAnim::Start
+===============
 */
 void idCameraAnim::Start( void ) {
 	cycle = spawnArgs.GetInt( "cycle" );
@@ -435,6 +504,9 @@ void idCameraAnim::Start( void ) {
 	starttime = gameLocal.time;
 	gameLocal.SetCamera( this );
 	BecomeActive( TH_THINK );
+	if ( cameraCommands.Num() ) {
+		RunCameraCommands( -1, 0 );
+	}
 
 	// if the player has already created the renderview for this frame, have him update it again so that the camera starts this frame
 	if ( gameLocal.GetLocalPlayer()->GetRenderView()->time == gameLocal.time ) {
@@ -471,6 +543,11 @@ idCameraAnim::Think
 void idCameraAnim::Think( void ) {
 	int frame;
 	int frameTime;
+
+	if ( ( thinkFlags & TH_THINK ) && cameraCommands.Num() && gameLocal.time > starttime ) {
+		RunCameraCommands( Max( 0, ( gameLocal.time - gameLocal.msec - starttime ) * frameRate / 1000 ),
+			( gameLocal.time - starttime ) * frameRate / 1000 );
+	}
 
 	if ( thinkFlags & TH_THINK ) {
 		// check if we're done in the Think function when the cinematic is being skipped (idCameraAnim::GetViewParms isn't called when skipping cinematics).
@@ -699,6 +776,15 @@ idCameraAnim::Event_Start
 */
 void idCameraAnim::Event_Start( void ) {
 	Start();
+}
+
+/*
+================
+idCameraAnim::Event_IsActive
+================
+*/
+void idCameraAnim::Event_IsActive( void ) {
+	idThread::ReturnInt( gameLocal.GetCamera() == this );
 }
 
 /*

@@ -1068,6 +1068,28 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		}
 	}
 
+	if ( com_quake4 && !projectileDict.GetNumKeyVals() ) {
+		// Quake 4's bullets have no flight: a definition of where they hit and
+		// what they do, or the weapon's own. A projectile that is there the
+		// same frame stands in
+		const idDict *hitscanDef = gameLocal.FindEntityDefDict( weaponDef->dict.GetString( "def_hitscan" ), false );
+		if ( hitscanDef ) {
+			projectileDict = *hitscanDef;
+		} else {
+			projectileDict.Set( "classname", weaponDef->dict.GetString( "def_projectile", "hitscan_bullet" ) );
+			projectileDict.Set( "def_damage", weaponDef->dict.GetString( "def_damage" ) );
+			projectileDict.Set( "range", weaponDef->dict.GetString( "range", "1600" ) );
+		}
+		projectileDict.Set( "spawnclass", "idProjectile" );
+		projectileDict.Set( "mins", "-1 -1 -1" );
+		projectileDict.Set( "maxs", "1 1 1" );
+		projectileDict.Set( "velocity", "20000 0 0" );
+		projectileDict.SetFloat( "fuse", projectileDict.GetFloat( "range", "10000" ) / 20000.0f );
+		projectileDict.Set( "mass", "1" );
+		projectileDict.Set( "detonate_on_world", "1" );
+		projectileDict.Set( "detonate_on_actor", "1" );
+	}
+
 	// set up muzzleflash render light
 	const idMaterial*flashShader;
 	idVec3			flashTarget;
@@ -1146,6 +1168,8 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		const idDeclEntityDef *brassDef = gameLocal.FindEntityDef( brassDefName, false );
 		if ( !brassDef ) {
 			gameLocal.Warning( "Unknown brass '%s'", brassDefName );
+		} else if ( com_quake4 && !brassDef->dict.GetString( "spawnclass" )[ 0 ] ) {
+			// not an entity in Quake 4, and there is nothing for it here yet
 		} else {
 			brassDict = brassDef->dict;
 		}
@@ -2639,6 +2663,10 @@ const char *idWeapon::GetAmmoPickupNameForNum( ammo_t ammonum ) {
 	const idDict *ammoDict;
 	const idKeyValue *kv;
 
+	if ( com_quake4 ) {
+		return "";		// each says it in its own inv_name
+	}
+
 	ammoDict = gameLocal.FindEntityDefDict( "ammo_names", false );
 	if ( !ammoDict ) {
 		gameLocal.Error( "Could not find entity definition for 'ammo_names'\n" );
@@ -3089,6 +3117,16 @@ void idWeapon::Event_PlayAnim( int channel, const char *animname ) {
 	int anim;
 
 	anim = animator.GetAnim( animname );
+	if ( !anim && com_quake4 ) {
+		// some of its weapons have several of one kind
+		static const char * const names[] = { "1", "_slow", "_loop", "_start", "_clip", "_clip1hold", "_empty" };
+		for ( int i = 0; !anim && i < (int)( sizeof( names ) / sizeof( names[ 0 ] ) ); i++ ) {
+			anim = animator.GetAnim( va( "%s%s", animname, names[ i ] ) );
+		}
+		if ( !anim && !idStr::Icmp( animname, "fire" ) ) {
+			anim = animator.GetAnim( "shoot_loop" );
+		}
+	}
 	if ( !anim ) {
 		gameLocal.Warning( "missing '%s' animation on '%s' (%s)", animname, name.c_str(), GetEntityDefName() );
 		animator.Clear( channel, gameLocal.time, FRAME2MS( animBlendFrames ) );
@@ -3131,7 +3169,9 @@ void idWeapon::Event_PlayCycle( int channel, const char *animname ) {
 		animDoneTime = animator.CurrentAnim( channel )->GetEndTime();
 		if ( worldModel.GetEntity() ) {
 			anim = worldModel.GetEntity()->GetAnimator()->GetAnim( animname );
-			worldModel.GetEntity()->GetAnimator()->CycleAnim( channel, anim, gameLocal.time, FRAME2MS( animBlendFrames ) );
+			if ( anim || !com_quake4 ) {
+				worldModel.GetEntity()->GetAnimator()->CycleAnim( channel, anim, gameLocal.time, FRAME2MS( animBlendFrames ) );
+			}
 		}
 	}
 	animBlendFrames = 0;

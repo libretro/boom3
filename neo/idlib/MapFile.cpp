@@ -763,6 +763,11 @@ bool idMapFile::Parse( const char *filename, bool ignoreRegion, bool osPath ) {
 	}
 
 	SetGeometryCRC();
+	if ( version >= 3 ) {
+		// Quake 4's is counted another way: 0 has the files made of the map
+		// taken for up to date
+		geometryCRC = 0;
+	}
 
 	// if the map has a worldspawn
 	if ( entities.Num() ) {

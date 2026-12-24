@@ -84,6 +84,8 @@ public:
 	static int					NumEventCommands( void );
 	static const idEventDef		*GetEventCommand( int eventnum );
 	static const idEventDef		*FindEvent( const char *name );
+	static void					DefineScriptEvents( const char *fileName );
+	static char					TypeChar( const char *typeName );
 };
 
 class idSaveGame;

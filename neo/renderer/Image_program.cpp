@@ -602,6 +602,19 @@ static bool R_ParseImageProgram_r( idLexer &src, char *parseBuffer, byte **pic, 
 		return true;
 	}
 
+	// Quake 4's downsize( image, times ) is for memory's sake: all of it is kept
+	if ( !token.Icmp( "downsize" ) ) {
+		MatchAndAppendToken( src, parseBuffer, "(" );
+		if ( !R_ParseImageProgram_r( src, parseBuffer, pic, width, height, timestamps, depth, program ) ) {
+			return false;
+		}
+		MatchAndAppendToken( src, parseBuffer, "," );
+		src.ReadToken( &token );
+		AppendToken( parseBuffer, token );
+		MatchAndAppendToken( src, parseBuffer, ")" );
+		return true;
+	}
+
 	if ( !token.Icmp( "smoothnormals" ) ) {
 		MatchAndAppendToken( src, parseBuffer, "(" );
 
