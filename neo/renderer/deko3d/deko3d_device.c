@@ -9,10 +9,9 @@
  *
  * The device's conventions are the frontend's, fixed when it made the
  * device, and deko3d has no call that reads them back: depth from zero to
- * one, clip space's Y pointing up, and the image's origin at the lower left
- * on the Switch, at the upper left on the Switch 2.  The backend draws as
- * the Direct3D ones do, the top row first: what the lower left takes for
- * that is in deko3d_state.c.
+ * one, clip space's Y pointing up, and the image's origin at the upper left
+ * (libretro_deko3d.h).  They are Direct3D's, and the backend draws as those
+ * backends do, the top row first.
  */
 #include <malloc.h>
 #include <stdlib.h>
@@ -209,8 +208,9 @@ static int dko_device_objects(void)
     * run, and out of either deko3d waits: there is enough of both for some
     * frames of a scene full of volumes. */
    dkQueueMakerDefaults(&queueMaker, dko.device);
-   queueMaker.flags = DkQueueFlags_Graphics | DkQueueFlags_Compute | DkQueueFlags_MediumPrio
-      | DkQueueFlags_EnableZcull;
+   queueMaker.flags = DkQueueFlags_Graphics | DkQueueFlags_MediumPrio | DkQueueFlags_EnableZcull;
+   if (DKO_HAVE_COMPUTE)
+      queueMaker.flags |= DkQueueFlags_Compute;
    queueMaker.commandMemorySize        = DKO_QUEUE_CMD_BYTES;
    queueMaker.flushThreshold           = DKO_QUEUE_CMD_BYTES / 8;
    queueMaker.maxConcurrentComputeJobs = DKO_QUEUE_JOBS;

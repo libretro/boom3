@@ -98,7 +98,7 @@ void deko3d_shadows_shutdown(void)
 
 int deko3d_shadows_available(void)
 {
-   return dko.ready;
+   return dko.ready && DKO_HAVE_COMPUTE;
 }
 
 /*
@@ -153,7 +153,7 @@ unsigned deko3d_shadow_queue(const void *key, const vkb_shadow_volume_t *volume)
    dko_shadow_set_t *set = &dko_shadows.sets[dko_shadows.writing];
    unsigned slot;
 
-   if (!dko.ready || !volume || !volume->numSilEdges || volume->numIndexes < 3)
+   if (!deko3d_shadows_available() || !volume || !volume->numSilEdges || volume->numIndexes < 3)
       return 0;
    if (set->count == set->capacity && !dko_shadow_grow(set))
       return 0;

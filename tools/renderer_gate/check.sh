@@ -45,9 +45,15 @@ for p in unix win osx; do
 	expect "$p" HAVE_DEKO3D_RENDERER 0 BOOM3_DEKO3D_READY=1 HAVE_DEKO3D_RENDERER=1
 done
 
-echo "-- deko3d: off until its backend is in the tree"
+echo "-- deko3d: on by default there, and left out when told to"
 for p in libnx libounce; do
-	expect "$p" HAVE_DEKO3D_RENDERER 0
+	expect "$p" HAVE_DEKO3D_RENDERER 1
+	expect "$p" HAVE_DEKO3D_RENDERER 0 BOOM3_DEKO3D_READY=0
+	expect "$p" HAVE_VULKAN_RENDERER 0
+	for o in draw_vulkan vk/vk_thread native_dispatch deko3d/deko3d_device; do
+		value "$p" OBJECTS | grep -q "/renderer/$o\.o" \
+			|| { echo "FAIL  platform=$p : $o is not in the build"; fail=1; }
+	done
 done
 
 echo "-- Direct3D: not on a platform that has no Direct3D, even when asked for"

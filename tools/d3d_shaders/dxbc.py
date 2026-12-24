@@ -150,6 +150,13 @@ KINDS = {
         "present": "DKO_DKSH_PRESENT", "guard": "DKO_DKSH_INDEX_H",
         "code": (), "what": "deko3d renderer", "compute": True,
     },
+    # and the Switch 2's, for another GPU, under the same names
+    "drako3d": {
+        "dir": os.path.join(ROOT, "neo", "renderer", "deko3d", "dksh2"),
+        "index": "dksh_index.h", "sym": "dksh", "px": "DKO", "tpx": "dko",
+        "present": "DKO_DKSH_PRESENT", "guard": "DKO_DKSH_INDEX_H",
+        "code": (), "what": "drako3d renderer", "compute": True,
+    },
 }
 OUT = KINDS["d3d11"]["dir"]
 
@@ -213,7 +220,7 @@ def used_shaders(kind):
                 used.append(n)
     if KINDS[kind]["compute"]:
         used += [n for n, v in variants().items() if v[1] == "cs"
-                 and not (kind == "deko3d" and n.endswith(("_ftz_comp", "_preserve_comp")))]
+                 and not (kind in ("deko3d", "drako3d") and n.endswith(("_ftz_comp", "_preserve_comp")))]
     return used
 
 
@@ -314,7 +321,7 @@ def cmd_check(kind):
             bad += 1
             continue
         file, profile, defines = var[n]
-        if kind == "deko3d":
+        if kind in ("deko3d", "drako3d"):
             bad += check_dksh(n, blob, profile)
             if src != srchash(file, defines):
                 print("FAILED: %s: %s or what it includes changed since the bytecode was built; run compile.sh" % (n, file))
@@ -362,7 +369,7 @@ def cmd_check(kind):
     # seen until the program is first drawn with on real Direct3D.  It
     # happens when a pixel shader leaves a varying of its vertex shader
     # unread and reads gl_FragCoord: the position moves up a register.
-    if kind != "deko3d":
+    if kind not in ("deko3d", "drako3d"):
         seen = []
         for vs, ps in programs():
             if (vs, ps) in seen:
@@ -385,7 +392,7 @@ def cmd_check(kind):
                     bad += 1
     if not bad:
         print("%d %s shaders: containers whole, %scurrent with the GLSL" % (
-            len(used), k["what"].split()[0], "" if kind == "deko3d" else "hashes good, "))
+            len(used), k["what"].split()[0], "" if kind in ("deko3d", "drako3d") else "hashes good, "))
     return bad
 
 

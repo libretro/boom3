@@ -15,7 +15,7 @@ DEKOTOOLS ?=
 CFLAGS    ?= -O1 -g
 LVP       ?= /usr/share/vulkan/icd.d/lvp_icd.json
 FRAMES    ?= 243
-FRAMES_S2 ?= 143
+FRAMES_NC ?= 83
 
 NEO      = ../../neo
 override CFLAGS += -std=gnu11 -Wall -Wextra -Wdeclaration-after-statement -Wno-unused-parameter $(if $(SAN),-fsanitize=$(SAN))
@@ -25,7 +25,7 @@ DEFS     = -DHAVE_VULKAN_RENDERER -DHAVE_DEKO3D_RENDERER -DBOOM3_NATIVE_DISPATCH
 BACKENDS = $(wildcard $(NEO)/renderer/vk/*.c) $(wildcard $(NEO)/renderer/deko3d/*.c) \
            $(NEO)/renderer/native_dispatch.c $(NEO)/renderer/range_alloc.c
 
-all: deko3d_host deko3d_host_s2
+all: deko3d_host deko3d_host_nc
 
 build/libdeko3d_host.a: build.sh libnx/switch.h dk_gl.c $(wildcard $(NEO)/renderer/deko3d/dksh/*.h)
 	DEKO3D=$(DEKO3D) DEKOTOOLS=$(DEKOTOOLS) ./build.sh
@@ -34,19 +34,17 @@ deko3d_host: deko3d_host.c dk_gl.c dk_gl.h $(BACKENDS) $(wildcard $(NEO)/rendere
 	$(CC) $(CFLAGS) $(DEFS) $(INC) -o $@ deko3d_host.c dk_gl.c $(BACKENDS) \
 		-Wl,--whole-archive build/libdeko3d_host.a -Wl,--no-whole-archive -lstdc++ -lEGL -lGL -lvulkan -lpthread -lm
 
-# the same with the Switch 2's origin, for which RetroArch's build has the
-# library under another name
-deko3d_host_s2: deko3d_host
-	echo '#include <deko3d.h>' > build/drako3d.h
-	$(CC) $(CFLAGS) -D__SWITCH2__ $(DEFS) $(INC) -o $@ deko3d_host.c dk_gl.c $(BACKENDS) \
+# the same with a frontend that has not linked deko3d's compute
+deko3d_host_nc: deko3d_host
+	$(CC) $(CFLAGS) -DNO_COMPUTE $(DEFS) $(INC) -o $@ deko3d_host.c dk_gl.c $(BACKENDS) \
 		-Wl,--whole-archive build/libdeko3d_host.a -Wl,--no-whole-archive -lstdc++ -lEGL -lGL -lvulkan -lpthread -lm
 
-check: deko3d_host deko3d_host_s2
+check: deko3d_host deko3d_host_nc
 	VK_ICD_FILENAMES=$(LVP) ./deko3d_host frames=$(FRAMES)
-	VK_ICD_FILENAMES=$(LVP) ./deko3d_host_s2 frames=$(FRAMES_S2)
+	VK_ICD_FILENAMES=$(LVP) ./deko3d_host_nc frames=$(FRAMES_NC)
 	VK_ICD_FILENAMES=$(LVP) ./deko3d_host full
 
 clean:
-	rm -rf deko3d_host deko3d_host_s2 build
+	rm -rf deko3d_host deko3d_host_nc build
 
 .PHONY: all check clean

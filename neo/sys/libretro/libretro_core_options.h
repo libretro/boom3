@@ -82,6 +82,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Renderer (Restart Required)",
       NULL,
       "Which renderer draws the game, and the context it asks for. 'Auto' follows the frontend's video driver: Vulkan on a Vulkan driver, 'ES3.1' on a core-profile OpenGL driver (glcore), 'ARB2' on a compatibility one (gl). 'ARB2' is the classic desktop path on a compatibility context. 'ES2', 'ES3' and 'ES3.1' are the GLSL renderers of the mobile builds on the desktop context matching their GLES version: OpenGL 2.1, OpenGL 3.3 Core and OpenGL 4.3 Core. 'ES3.1' packs static geometry into shared buffers drawn with base-vertex draws, streams each frame's data through one persistently mapped ring and gives each light interaction its parameters in a uniform buffer. It falls back to 'ES3' where the context lacks what it needs. 'Vulkan' draws straight into the frontend's image on a Vulkan device."
+#if defined(BOOM3_DEKO3D_RENDERER)
+      " 'deko3d' draws through the console's own API on the device the frontend's deko3d driver holds, and is what 'Auto' takes with that driver."
+#endif
 #if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER)
       " The Direct3D renderers draw on the device the frontend's D3D driver already holds, with shader bytecode compiled ahead of the build rather than at a draw: 'Direct3D 11' on a feature level 11 device, 'Direct3D 12' with its pipeline states built when the backend comes up and when a material is parsed, never at a draw."
 #endif
@@ -99,6 +102,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          { "es31", "ES3.1 (OpenGL 4.3 Core)" },
 #if defined(BOOM3_VULKAN_RENDERER)
          { "vulkan", "Vulkan" },
+#endif
+#if defined(BOOM3_DEKO3D_RENDERER)
+         { "deko3d", "deko3d" },
 #endif
 #if defined(BOOM3_D3D9_RENDERER)
          { "d3d9", "Direct3D 9" },

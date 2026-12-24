@@ -27,7 +27,8 @@
 
 /* The library is the frontend's to link, and one built without its deko3d
  * driver has none: the core links all the same, and deko3d_start says no.
- * Every function of deko3d's that the backend calls is in this list. */
+ * Every function of deko3d's that the backend calls is in this list, but
+ * for DKO_HAVE_COMPUTE's. */
 #define DKO_LIBRARY(F) \
    F(dkCmdBufAddMemory) \
    F(dkCmdBufBarrier) \
@@ -55,7 +56,6 @@
    F(dkCmdBufCopyImageToBuffer) \
    F(dkCmdBufCreate) \
    F(dkCmdBufDestroy) \
-   F(dkCmdBufDispatchCompute) \
    F(dkCmdBufDraw) \
    F(dkCmdBufDrawIndexed) \
    F(dkCmdBufDrawIndexedIndirect) \
@@ -64,7 +64,6 @@
    F(dkCmdBufSetDepthBounds) \
    F(dkCmdBufSetScissors) \
    F(dkCmdBufSetStencil) \
-   F(dkCmdBufSetViewportSwizzles) \
    F(dkCmdBufSetViewports) \
    F(dkFenceWait) \
    F(dkImageDescriptorInitialize) \
@@ -121,7 +120,6 @@
 #pragma weak dkCmdBufSetDepthBounds
 #pragma weak dkCmdBufSetScissors
 #pragma weak dkCmdBufSetStencil
-#pragma weak dkCmdBufSetViewportSwizzles
 #pragma weak dkCmdBufSetViewports
 #pragma weak dkFenceWait
 #pragma weak dkImageDescriptorInitialize
@@ -143,15 +141,10 @@
 #pragma weak dkShaderInitialize
 #pragma weak dkShaderIsValid
 
-/* Where the frontend's device has row 0 of an image, and with it which way
- * a triangle goes round: at the bottom on the Switch, at the top on the
- * Switch 2 (libretro_deko3d.h).  The backend draws with the top row first
- * on both. */
-#ifdef __SWITCH2__
-#define DKO_ORIGIN_LOWER_LEFT 0
-#else
-#define DKO_ORIGIN_LOWER_LEFT 1
-#endif
+/* A frontend that links deko3d as an archive has the parts of it that it
+ * calls itself, and compute may not be among them: the engine builds the
+ * shadow volumes on the CPU then. */
+#define DKO_HAVE_COMPUTE (dkCmdBufDispatchCompute != NULL)
 
 /* frames in flight: each has a ring its data and its commands are written
  * into */

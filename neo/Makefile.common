@@ -398,6 +398,11 @@ ifeq ($(HAVE_GLSL_RENDERERS),1)
 	# the GLSL renderers on desktop GL contexts, chosen at load
 	SRC_RENDERER += $(GLSL_ES2_RENDERER) $(GLSL_ES3_RENDERER)
 endif
+endif
+ifeq ($(GLES),1)
+	# the Vulkan renderer is the desktop's; deko3d's is beside the GLES one
+	HAVE_VULKAN_RENDERER := 0
+endif
 # The engine side the native renderers share: it names no API, and draws
 # through the vkb_ backend interface whichever backend stands behind it.
 ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D9_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
@@ -467,7 +472,6 @@ endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)
 	# more than one native renderer: the dispatcher owns the vkb_ names
 	SRC_NATIVE_DISPATCH := $(CORE_DIR)/renderer/native_dispatch.c
-endif
 endif
 
 SOURCES_DIR =

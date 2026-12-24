@@ -19,10 +19,10 @@ HAVE_D3D9_RENDERER ?= 0
 HAVE_D3D12_RENDERER ?= 0
 # The deko3d renderer: Nintendo Switch and Switch 2 only, where deko3d is the
 # native API.  It is never defaulted on here - the libnx and libounce targets
-# turn it on themselves further down, so no other build offers it - and it
-# too waits for its backend.
+# turn it on themselves further down, so no other build offers it;
+# BOOM3_DEKO3D_READY=0 leaves it out there too.
 HAVE_DEKO3D_RENDERER ?= 0
-BOOM3_DEKO3D_READY   ?= 0
+BOOM3_DEKO3D_READY   ?= 1
 
 ifneq ($(SANITIZER),)
    CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)
@@ -210,7 +210,7 @@ else ifeq ($(platform), libounce)
     TARGET_NRO := $(TARGET:.elf=.nro)
 
     # CPPFLAGS is set by switch2vars.sh already and contains include paths for libounce and portlibs
-    DEFINES := -DSWITCH=1 -D__SWITCH__=1 -DHAVE_LIBNX=1 $(CPPFLAGS)
+    DEFINES := -DSWITCH=1 -D__SWITCH__=1 -D__SWITCH2__=1 -DHAVE_LIBNX=1 $(CPPFLAGS)
     CFLAGS += $(DEFINES)
     CXXFLAGS += $(DEFINES)
     fpic := -fPIC
@@ -366,11 +366,16 @@ ifeq ($(HAVE_VR),1)
 endif
 
 ifeq ($(platform), libnx)
-   HAVE_GLSL_RENDERERS := 0
+   # there for the deko3d renderer, which shares their engine side
+   HAVE_GLSL_RENDERERS := $(BOOM3_DEKO3D_READY)
+   HAVE_VULKAN_RENDERER := 0
 endif
 # the Vulkan renderer shares the GLSL renderers' engine side (renderer
 # option, GL no-op entry points): it goes where they go
 ifneq ($(HAVE_GLSL_RENDERERS),1)
+   HAVE_VULKAN_RENDERER := 0
+endif
+ifeq ($(GLES),1)
    HAVE_VULKAN_RENDERER := 0
 endif
 
@@ -447,11 +452,11 @@ ifeq ($(HAVE_D3D9_RENDERER),1)
    CXXFLAGS += -DHAVE_D3D9_RENDERER
 endif
 ifeq ($(HAVE_DEKO3D_RENDERER),1)
-   # deko3d comes from devkitPro, whose include path the switch rules above
-   # have already put in CFLAGS
+   # deko3d's header comes from devkitPro, whose include path the switch rules
+   # above have already put in CFLAGS; the library is the frontend's, and the
+   # core only refers to it weakly
    CFLAGS   += -DHAVE_DEKO3D_RENDERER
    CXXFLAGS += -DHAVE_DEKO3D_RENDERER
-   LIBS     += -ldeko3d
 endif
 
 # One engine side drives every native renderer through the vkb_ functions.

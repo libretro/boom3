@@ -10,13 +10,11 @@
  * when it is run, so memory written too early shows in the picture.
  *
  * What the two APIs have different is worked out from deko3d's source
- * (dk_device.h, gpu_3d_base.cpp).  With the device's origin at the lower
- * left, the Switch's, clip space's Y up goes to the rows with the higher
- * numbers, unless the viewport's swizzle turns it over.  The GPU takes a
- * triangle for counterclockwise as it is seen with row 0 at the top, and
- * the other way round on a device with this origin.  With it at the upper
- * left, the Switch 2's (__SWITCH2__), it is the higher rows Y down goes to
- * and the winding is as it is seen.
+ * (dk_device.h, gpu_3d_base.cpp).  With the device's origin at the upper
+ * left (libretro_deko3d.h) clip space's Y up goes to the rows with the
+ * lower numbers, unless the viewport's swizzle turns it over, and the GPU
+ * takes a triangle for counterclockwise as it is seen with row 0 at the
+ * top.
  *
  * Compute writes the backend's own memory, which OpenGL is lent.  Lists
  * run one command after the other here, so a barrier left out would show
@@ -86,12 +84,6 @@ void      real_dkQueueSubmitCommands(DkQueue, DkCmdList); /* REAL */
 #define MAX_ENTRIES 1024
 #define MAX_DESCS   8192             /* a power of two */
 #define UNITS       8
-
-#ifdef __SWITCH2__
-#define LOWER_LEFT 0
-#else
-#define LOWER_LEFT 1
-#endif
 
 unsigned dkgl_errors, dkgl_draws, dkgl_dispatches, dkgl_bounded;
 uint32_t __nx_applet_exit_mode;
@@ -502,7 +494,7 @@ static void masks(void)
 static void draw_state(void)
 {
    const image_t *depth = st.bounds > 0.0f ? image_at(st.depth) : NULL;
-   const int turned     = st.turned != (LOWER_LEFT ? 0 : 1);
+   const int turned     = !st.turned;
    int clip_ccw_front;
    unsigned u;
    glUseProgram(program(st.vs, st.fs, depth != NULL));
@@ -524,13 +516,10 @@ static void draw_state(void)
    glViewport((GLint)st.vp.x, (GLint)st.vp.y, (GLsizei)st.vp.width, (GLsizei)st.vp.height);
    glDepthRangef(st.vp.near, st.vp.far);
 
-   /* OpenGL has the winding as clip space does with either origin.  Here
-    * a triangle that is counterclockwise there is so with row 0 at the
-    * top if the viewport is turned over, and an origin at the lower left
-    * has the GPU take it the other way */
+   /* OpenGL has the winding as clip space does.  Here a triangle that is
+    * counterclockwise there is so with row 0 at the top if the viewport
+    * is turned over */
    clip_ccw_front = turned;
-   if (LOWER_LEFT)
-      clip_ccw_front = !clip_ccw_front;
    if (st.rs.frontFace == DkFrontFace_CW)
       clip_ccw_front = !clip_ccw_front;
    glFrontFace(clip_ccw_front ? GL_CCW : GL_CW);
@@ -1181,6 +1170,7 @@ void dkCmdBufBindStorageBuffers(DkCmdBuf c, DkStage stage, uint32_t id, DkBufExt
       }
    real_dkCmdBufBindStorageBuffers(c, stage, id, b, n);
 }
+#ifndef NO_COMPUTE /* as in a frontend that has not linked it */
 void dkCmdBufDispatchCompute(DkCmdBuf c, uint32_t x, uint32_t y, uint32_t z)
 {
    note(c, OP_DISPATCH)->n = x;
@@ -1188,6 +1178,7 @@ void dkCmdBufDispatchCompute(DkCmdBuf c, uint32_t x, uint32_t y, uint32_t z)
       bad("a dispatch this does not know");
    real_dkCmdBufDispatchCompute(c, x, y, z);
 }
+#endif
 void dkCmdBufDrawIndexedIndirect(DkCmdBuf c, DkPrimitive p, DkGpuAddr a)
 {
    note(c, OP_DRAW_INDIRECT)->addr = a;
@@ -1416,7 +1407,7 @@ DkDevice dkgl_start(const char *dir)
    st.cw.masks      = 0xffffffffu;
 
    dkDeviceMakerDefaults(&m);
-   m.flags = DkDeviceFlags_DepthZeroToOne | (LOWER_LEFT ? DkDeviceFlags_OriginLowerLeft : DkDeviceFlags_OriginUpperLeft);
+   m.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft;
    return dkDeviceCreate(&m);
 }
 

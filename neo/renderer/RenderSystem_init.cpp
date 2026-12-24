@@ -563,6 +563,7 @@ static void R_CheckNativeConfig( void ) {
 	glConfig.depthBits                      = 24;
 	glConfig.colorBits                      = 24;
 	glConfig.glVersion                      = 4.5f;
+#ifndef HAVE_OPENGLES
 	qglActiveTextureARB = R_GLNoOpTexture;
 	qglClientActiveTextureARB = R_GLNoOpTexture;
 	qglMultiTexCoord2fARB = R_GLNoOpMultiTexCoord2f;
@@ -575,6 +576,7 @@ static void R_CheckNativeConfig( void ) {
 	qglColorTableEXT = R_GLNoOpColorTable;
 	qglActiveStencilFaceEXT = (PFNGLACTIVESTENCILFACEEXTPROC)R_GLNoOpTexture;
 	qglDepthBoundsEXT = (PFNGLDEPTHBOUNDSEXTPROC)R_GLNoOpDepthBounds;
+#endif
 	tr.stencilIncr = GL_INCR_WRAP;
 	tr.stencilDecr = GL_DECR_WRAP;
 }

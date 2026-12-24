@@ -30,7 +30,8 @@
 #                                           has no HLSL in it at all)
 #
 #   SPIR-V-> GLSL     spirv-cross           anywhere   (temporary)
-#   GLSL  -> DKSH     uam                   anywhere (devkitPro's compiler
+#   GLSL  -> DKSH     uam, and uam2 for the Switch 2 (ouncebrew's)
+#                                           anywhere (devkitPro's compiler
 #                                           for the Switch's GPU; it reads
 #                                           GL's GLSL, not Vulkan's, which
 #                                           is why the SPIR-V goes back to
@@ -67,6 +68,7 @@ src="$here/../../neo/renderer/vk/shaders"
 dxbcout="$here/../../neo/renderer/d3d11/dxbc"
 dxilout="$here/../../neo/renderer/d3d12/dxil"
 dkshout="$here/../../neo/renderer/deko3d/dksh"
+dksh2out="$here/../../neo/renderer/deko3d/dksh2"
 d3dbcout="$here/../../neo/renderer/d3d9/d3dbc"
 
 stages=all
@@ -76,6 +78,8 @@ dxil_cc=
 dxil_by=
 dksh_cc=
 dksh_by=
+dksh2_cc=
+dksh2_by=
 d3dbc_cc=
 d3dbc_by=
 for arg in "$@"; do
@@ -124,6 +128,12 @@ if [ "$stages" = all ]; then
 		[ -n "$dksh_by" ] || dksh_by=uam
 	else
 		echo "note: uam not found, DKSH not built" >&2
+	fi
+	if have uam2; then
+		dksh2_cc=uam2
+		dksh2_by=$(uam2 --version 2>&1 | head -n 1 | sed 's/ Built on.*//')
+	else
+		echo "note: uam2 not found, the Switch 2's DKSH not built" >&2
 	fi
 fi
 
@@ -282,6 +292,17 @@ echo "$variants" | while read -r name file profile defines; do
 			"$dksh_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
 	fi
 
+	if [ -n "$dksh2_cc" ] && [ -n "$dksh" ]; then
+		mkdir -p "$dksh2out"
+		uam2 -s "$stage" -o "$tmp/$name.dksh" "$tmp/$name.glsl" > "$tmp/log" 2>&1 \
+			|| { echo "$name: GLSL to DKSH (Switch 2) failed"; cat "$tmp/log"; exit 1; }
+		if [ -s "$tmp/log" ]; then
+			echo "$name: uam2 warned"; cat "$tmp/log"; exit 1
+		fi
+		emit "$tmp/$name.dksh" "dksh_$name" "$dksh2out/$name.h" "$file $defines" \
+			"$dksh2_by" "$(python3 "$here/dxbc.py" srchash "$file" $defines)"
+	fi
+
 	if [ -n "$dxbc_cc" ] && [ "$profile" != cs ]; then
 		mkdir -p "$dxbcout"
 		if [ "$dxbc_cc" = fxc ]; then
@@ -359,6 +380,11 @@ fi
 if [ -n "$dksh_cc" ]; then
 	python3 "$here/dxbc.py" index deko3d
 	python3 "$here/dxbc.py" check deko3d
+fi
+
+if [ -n "$dksh2_cc" ]; then
+	python3 "$here/dxbc.py" index drako3d
+	python3 "$here/dxbc.py" check drako3d
 fi
 
 # the trap removes $tmp, and the HLSL and GLSL inside it with it

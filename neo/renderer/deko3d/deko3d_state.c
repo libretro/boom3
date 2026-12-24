@@ -12,7 +12,12 @@
 
 #include "deko3d_internal.h"
 
+/* the same shaders for either console's GPU: uam's and uam2's */
+#ifdef __SWITCH2__
+#include "dksh2/dksh_index.h"
+#else
 #include "dksh/dksh_index.h"
+#endif
 
 /* the engine's GLS_ bits, as vk_pipeline.c has them */
 #define GLS_SRCBLEND_BITS      0x0000000f
@@ -221,11 +226,6 @@ flipped for clip space's Y up - the Direct3D arrangement - so a triangle
 the Vulkan pipeline calls front facing is the back face here: what
 vk_pipeline.c puts on its front goes on the back, and the cull mode is the
 other one.  The three move together.
-
-On a device whose origin is the lower left deko3d leaves the viewport as it
-is and takes the winding the other way round.  Clip space's Y is turned
-over there instead (deko3d_state_reset), which gives the same picture, and
-the front face with it.
 ================
 */
 static void dko_stencil_ops(unsigned char stencil, int back, DkStencilOp *pass,
@@ -316,15 +316,6 @@ void deko3d_state_reset(void)
    dko_bound.program  = 0xff;
    dko_bound.layout   = DKO_LAYOUT_NONE;
    dko_bound.boundsOn = 0xff;
-#if DKO_ORIGIN_LOWER_LEFT
-   {
-      static const DkViewportSwizzle topFirst =
-      {
-         DkSwizzle_PositiveX, DkSwizzle_NegativeY, DkSwizzle_PositiveZ, DkSwizzle_PositiveW
-      };
-      dkCmdBufSetViewportSwizzles(dko.cmd, 0, &topFirst, 1);
-   }
-#endif
 }
 
 /*
@@ -391,7 +382,7 @@ int deko3d_state_apply(const vkb_draw_t *draw, int haveDepth)
    raster.polygonModeBack  = raster.polygonModeFront;
    raster.cullMode  = draw->cull == VKB_CULL_BACK  ? DkFace_Front
                     : draw->cull == VKB_CULL_FRONT ? DkFace_Back : DkFace_None;
-   raster.frontFace = DKO_ORIGIN_LOWER_LEFT ? DkFrontFace_CW : DkFrontFace_CCW;
+   raster.frontFace = DkFrontFace_CCW;
    raster.depthBiasEnableMask = (bias[0] != 0.0f || bias[1] != 0.0f) ? DkPolygonFlag_All : 0;
    if (first || memcmp(&raster, &dko_bound.raster, sizeof(raster)))
    {

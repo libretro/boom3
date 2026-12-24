@@ -71,13 +71,13 @@ for src in "$neo"/renderer/deko3d/*.c; do
 	[ -z "$strong" ] || { echo "FAILED  not in DKO_LIBRARY and the weak list (deko3d_internal.h):" $strong; fail=1; }
 done
 
-# The same picture on the Switch's device and on the Switch 2's
+# The right side of a triangle, and with the Switch 2's header and shaders
 echo '#include <deko3d.h>' > "$tmp/drako3d.h"
 for s2 in "" -D__SWITCH2__; do
-	"$CC" -std=gnu11 -O1 -Wall -Wextra $s2 -o "$tmp/origin_test" "$here/origin_test.c" -I"$tmp" -I"$inc" -I"$neo" \
+	"$CC" -std=gnu11 -O1 -Wall -Wextra $s2 -o "$tmp/faces_test" "$here/faces_test.c" -I"$tmp" -I"$inc" -I"$neo" \
 		-I"$neo/sys/libretro-common/include" -I"$neo/renderer" -DHAVE_DEKO3D_RENDERER -DBOOM3_NATIVE_DISPATCH \
-		&& "$tmp/origin_test" || fail=1
+		&& "$tmp/faces_test" || fail=1
 done
 
 [ $fail -eq 0 ] || { echo FAILED; exit 1; }
-echo "the deko3d backend compiles, and draws the same way up on either device"
+echo "the deko3d backend compiles, for either Switch, and draws the right side of a triangle"

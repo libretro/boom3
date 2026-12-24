@@ -4476,6 +4476,7 @@ static bool initialize_opengl(void)
       /* the frontend lends its device; the queue and everything on it are
        * the core's own */
       hw_render.context_type    = RETRO_HW_CONTEXT_DEKO3D;
+      hw_render.bottom_left_origin = false;
       hw_render.version_major   = 1;
       hw_render.version_minor   = 0;
       hw_render.context_reset   = context_reset;

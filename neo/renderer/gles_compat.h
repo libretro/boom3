@@ -769,6 +769,106 @@ static inline void qglDrawBuffer(GLenum) {}
 #define qglValidateProgram       glValidateProgram
 #define qglStencilOpSeparate     glStencilOpSeparate
 
+/*
+With a renderer that has an API of its own there is no GL context.  The
+code the renderers share calls GL here and there; a desktop build has its
+pointers at no-ops then (R_GLNoOp_, RenderSystem_init.cpp), and a GLES build,
+which calls GL itself, does not make the call.
+*/
+#if defined(BOOM3_NATIVE_RENDERERS)
+#define R_GLES( call )		( R_NativeRenderer() ? (void)0 : (void)( call ) )
+#undef  qglEnable
+#define qglEnable(...)               R_GLES( glEnable( __VA_ARGS__ ) )
+#undef  qglDisable
+#define qglDisable(...)              R_GLES( glDisable( __VA_ARGS__ ) )
+#undef  qglBlendFunc
+#define qglBlendFunc(...)            R_GLES( glBlendFunc( __VA_ARGS__ ) )
+#undef  qglBlendFuncSeparate
+#define qglBlendFuncSeparate(...)    R_GLES( glBlendFuncSeparate( __VA_ARGS__ ) )
+#undef  qglBlendEquation
+#define qglBlendEquation(...)        R_GLES( glBlendEquation( __VA_ARGS__ ) )
+#undef  qglDepthFunc
+#define qglDepthFunc(...)            R_GLES( glDepthFunc( __VA_ARGS__ ) )
+#undef  qglDepthMask
+#define qglDepthMask(...)            R_GLES( glDepthMask( __VA_ARGS__ ) )
+#undef  qglDepthRangef
+#define qglDepthRangef(...)          R_GLES( glDepthRangef( __VA_ARGS__ ) )
+#undef  qglStencilFunc
+#define qglStencilFunc(...)          R_GLES( glStencilFunc( __VA_ARGS__ ) )
+#undef  qglStencilOp
+#define qglStencilOp(...)            R_GLES( glStencilOp( __VA_ARGS__ ) )
+#undef  qglStencilMask
+#define qglStencilMask(...)          R_GLES( glStencilMask( __VA_ARGS__ ) )
+#undef  qglCullFace
+#define qglCullFace(...)             R_GLES( glCullFace( __VA_ARGS__ ) )
+#undef  qglFrontFace
+#define qglFrontFace(...)            R_GLES( glFrontFace( __VA_ARGS__ ) )
+#undef  qglPolygonOffset
+#define qglPolygonOffset(...)        R_GLES( glPolygonOffset( __VA_ARGS__ ) )
+#undef  qglLineWidth
+#define qglLineWidth(...)            R_GLES( glLineWidth( __VA_ARGS__ ) )
+#undef  qglScissor
+#define qglScissor(...)              R_GLES( glScissor( __VA_ARGS__ ) )
+#undef  qglViewport
+#define qglViewport(...)             R_GLES( glViewport( __VA_ARGS__ ) )
+#undef  qglColorMask
+#define qglColorMask(...)            R_GLES( glColorMask( __VA_ARGS__ ) )
+#undef  qglClear
+#define qglClear(...)                R_GLES( glClear( __VA_ARGS__ ) )
+#undef  qglClearColor
+#define qglClearColor(...)           R_GLES( glClearColor( __VA_ARGS__ ) )
+#undef  qglClearDepthf
+#define qglClearDepthf(...)          R_GLES( glClearDepthf( __VA_ARGS__ ) )
+#undef  qglClearStencil
+#define qglClearStencil(...)         R_GLES( glClearStencil( __VA_ARGS__ ) )
+#undef  qglGenTextures
+#define qglGenTextures(...)          R_GLES( glGenTextures( __VA_ARGS__ ) )
+#undef  qglDeleteTextures
+#define qglDeleteTextures(...)       R_GLES( glDeleteTextures( __VA_ARGS__ ) )
+#undef  qglBindTexture
+#define qglBindTexture(...)          R_GLES( glBindTexture( __VA_ARGS__ ) )
+#undef  qglActiveTexture
+#define qglActiveTexture(...)        R_GLES( glActiveTexture( __VA_ARGS__ ) )
+#undef  qglTexImage2D
+#define qglTexImage2D(...)           R_GLES( glTexImage2D( __VA_ARGS__ ) )
+#undef  qglTexSubImage2D
+#define qglTexSubImage2D(...)        R_GLES( glTexSubImage2D( __VA_ARGS__ ) )
+#undef  qglCopyTexImage2D
+#define qglCopyTexImage2D(...)       R_GLES( glCopyTexImage2D( __VA_ARGS__ ) )
+#undef  qglCopyTexSubImage2D
+#define qglCopyTexSubImage2D(...)    R_GLES( glCopyTexSubImage2D( __VA_ARGS__ ) )
+#undef  qglTexParameterf
+#define qglTexParameterf(...)        R_GLES( glTexParameterf( __VA_ARGS__ ) )
+#undef  qglTexParameteri
+#define qglTexParameteri(...)        R_GLES( glTexParameteri( __VA_ARGS__ ) )
+#undef  qglTexParameterfv
+#define qglTexParameterfv(...)       R_GLES( glTexParameterfv( __VA_ARGS__ ) )
+#undef  qglTexParameteriv
+#define qglTexParameteriv(...)       R_GLES( glTexParameteriv( __VA_ARGS__ ) )
+#undef  qglGetTexParameterfv
+#define qglGetTexParameterfv(...)    R_GLES( glGetTexParameterfv( __VA_ARGS__ ) )
+#undef  qglGetTexParameteriv
+#define qglGetTexParameteriv(...)    R_GLES( glGetTexParameteriv( __VA_ARGS__ ) )
+#undef  qglPixelStorei
+#define qglPixelStorei(...)          R_GLES( glPixelStorei( __VA_ARGS__ ) )
+#undef  qglDrawArrays
+#define qglDrawArrays(...)           R_GLES( glDrawArrays( __VA_ARGS__ ) )
+#undef  qglDrawElements
+#define qglDrawElements(...)         R_GLES( glDrawElements( __VA_ARGS__ ) )
+#undef  qglGetIntegerv
+#define qglGetIntegerv(...)          R_GLES( glGetIntegerv( __VA_ARGS__ ) )
+#undef  qglGetFloatv
+#define qglGetFloatv(...)            R_GLES( glGetFloatv( __VA_ARGS__ ) )
+#undef  qglReadPixels
+#define qglReadPixels(...)           R_GLES( glReadPixels( __VA_ARGS__ ) )
+#undef  qglIsEnabled
+#define qglIsEnabled( cap )          ( R_NativeRenderer() ? (GLboolean)GL_FALSE : glIsEnabled( cap ) )
+#undef  qglGetError
+#define qglGetError()                ( R_NativeRenderer() ? (GLenum)GL_NO_ERROR : glGetError() )
+#undef  qglActiveTextureARB
+#define qglActiveTextureARB          qglActiveTexture
+#endif
+
 #endif // HAVE_OPENGLES
 
 #ifdef HAVE_OPENGLES3

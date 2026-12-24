@@ -294,6 +294,11 @@ static unsigned caster_indexes[CASTERS][CAST_VERTS * 6];
 static float caster_planes[CASTERS][CAST_VERTS * 2][4];
 static struct { float light[4]; } volumes[MANY_VOLUMES];
 static unsigned num_volumes;
+#ifdef NO_COMPUTE /* deko3d without it: the engine builds the volumes itself */
+#define VOLUMES 0
+#else
+#define VOLUMES 1
+#endif
 #define VOLUME_KEY(i) ((const void *)&volumes[i])
 static vert_t mesh[9 * 9 + 48 * 3];
 
@@ -503,6 +508,7 @@ static void make_caster(unsigned n, unsigned across, unsigned around, int open)
 static void queue_volumes(unsigned n)
 {
    unsigned i, k, p;
+   n = VOLUMES ? n : 0;
    num_volumes = n;
    for (i = 0; i < n; i++)
    {
@@ -958,7 +964,7 @@ static void frame(int n, int count)
 {
    char name[16];
    const int solo   = n < SOLO * VKB_PROGRAM_COUNT;
-   const int counts = !solo && n < SOLO * VKB_PROGRAM_COUNT + COUNTS;
+   const int counts = VOLUMES && !solo && n < SOLO * VKB_PROGRAM_COUNT + COUNTS;
    const int kind   = solo || counts ? 0 : n % 4;
    const int p      = solo ? n / SOLO : 0;
    unsigned w = kind == 1 ? SCENE_W : W, h = kind == 1 ? SCENE_H : H, i, num;
@@ -1224,9 +1230,9 @@ int main(int argc, char **argv)
       }
       have_shown = 0;
       run(1, i, i + BATCH < frames ? i + BATCH : frames, seed, only);
-      if (!vkb_shadows_available())
+      if (vkb_shadows_available() != VOLUMES)
       {
-         printf("FAILED  deko3d builds no shadow volumes\n");
+         printf("FAILED  deko3d builds %s shadow volumes\n", VOLUMES ? "no" : "");
          failures++;
       }
       if (!have_shown)
@@ -1266,12 +1272,7 @@ int main(int argc, char **argv)
          write_ppm(ppm, i, 1);
       }
    }
-   printf("origin at the %s left: %d frames, %u draws, %u dispatches, %u draws in depth bounds, %d unlike Vulkan's, at worst %.1f pixels in 10000, %u deko3d errors: %s\n",
-#ifdef __SWITCH2__
-         "upper",
-#else
-         "lower",
-#endif
+   printf("%d frames, %u draws, %u dispatches, %u draws in depth bounds, %d unlike Vulkan's, at worst %.1f pixels in 10000, %u deko3d errors: %s\n",
          frames, dkgl_draws, dkgl_dispatches, dkgl_bounded, wrong, worst, dkgl_errors, wrong || failures || dkgl_errors ? "FAILED" : "ok");
    return wrong || failures || dkgl_errors;
 }
