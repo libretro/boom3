@@ -353,6 +353,7 @@ const idEventDef AI_DisablePain( "disablePain" );
 const idEventDef AI_EnablePain( "enablePain" );
 const idEventDef AI_GetPainAnim( "getPainAnim", NULL, 's' );
 const idEventDef AI_SetAnimPrefix( "setAnimPrefix", "s" );
+extern const idEventDef AI_HasAnim;
 const idEventDef AI_HasAnim( "hasAnim", "ds", 'f' );
 const idEventDef AI_CheckAnim( "checkAnim", "ds" );
 const idEventDef AI_ChooseAnim( "chooseAnim", "ds", 's' );
@@ -2682,6 +2683,10 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 	idEntity *headEnt;
 	int	anim;
 
+	if ( com_quake4 && channel == ANIMCHANNEL_ALL ) {
+		channel = ANIMCHANNEL_TORSO;
+	}
+
 	anim = GetAnim( channel, animname );
 	if ( !anim ) {
 		if ( ( channel == ANIMCHANNEL_HEAD ) && head.GetEntity() ) {
@@ -2767,6 +2772,10 @@ idActor::Event_PlayCycle
 void idActor::Event_PlayCycle( int channel, const char *animname ) {
 	animFlags_t	flags;
 	int			anim;
+
+	if ( com_quake4 && channel == ANIMCHANNEL_ALL ) {
+		channel = ANIMCHANNEL_TORSO;
+	}
 
 	anim = GetAnim( channel, animname );
 	if ( !anim ) {
@@ -3203,6 +3212,10 @@ idActor::Event_AnimDone
 */
 void idActor::Event_AnimDone( int channel, int blendFrames ) {
 	bool result;
+
+	if ( com_quake4 && channel == ANIMCHANNEL_ALL ) {
+		channel = ANIMCHANNEL_TORSO;
+	}
 
 	switch( channel ) {
 	case ANIMCHANNEL_HEAD :

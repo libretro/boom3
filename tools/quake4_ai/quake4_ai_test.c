@@ -133,6 +133,13 @@ int main( void ) {
 		CHECK( quake4_ai_spawner_due( &spawner, 9999, 0 ) == 0 );
 	}
 
+	CHECK( quake4_ai_heal_to( 30, 100, 35, 75, 50, 0 ) == 80 );
+	CHECK( quake4_ai_heal_to( 60, 100, 35, 75, 50, 0 ) == 60 );
+	CHECK( quake4_ai_heal_to( 60, 100, 35, 75, 50, 1 ) == 100 );
+	CHECK( quake4_ai_heal_to( 75, 100, 35, 75, 50, 1 ) == 75 );
+	CHECK( quake4_ai_heal_to( 0, 100, 35, 75, 50, 1 ) == 0 );
+	CHECK( quake4_ai_heal_to( 5, 100, 60, 75, 10, 0 ) == 60 );
+
 	printf( "quake4_ai: %s\n", quake4_ai_failed ? "FAILED" : "ok" );
 	return quake4_ai_failed;
 }

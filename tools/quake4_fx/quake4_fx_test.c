@@ -117,6 +117,11 @@ int main( void ) {
 		view.color[i] = 1.0f;
 	}
 
+	/* 2 and 4 more, a line and one that never grows */
+	CHECK( fabs( quake4fx_depth( &def->segments[1] ) - 4.8 ) < 0.01 );
+	CHECK( quake4fx_depth( &def->segments[2] ) == -1.0f );
+	CHECK( fabs( quake4fx_depth( &def->segments[5] ) ) <= 4.0 );
+
 	/* a ring of sprites, half gone and grown by half at half of its life */
 	view.age = 0.5f;
 	CHECK( quake4fx_draw( &view, 1, 0, 1, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) == 8 );

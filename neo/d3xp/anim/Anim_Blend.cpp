@@ -3174,6 +3174,7 @@ idAnimator::idAnimator() {
 	stoppedAnimatingUpdate	= false;
 	removeOriginOffset		= false;
 	forceUpdate				= false;
+	quake4Rate				= 1.0f;
 
 	frameBounds.Clear();
 
@@ -3222,6 +3223,10 @@ archives object for save game file
 void idAnimator::Save( idSaveGame *savefile ) const {
 	int i;
 	int j;
+
+	if ( com_quake4 ) {
+		savefile->WriteFloat( quake4Rate );
+	}
 
 	savefile->WriteModelDef( modelDef );
 	savefile->WriteObject( entity );
@@ -3294,6 +3299,10 @@ void idAnimator::Restore( idRestoreGame *savefile ) {
 	int i;
 	int j;
 	int num;
+
+	if ( com_quake4 ) {
+		savefile->ReadFloat( quake4Rate );
+	}
 
 	savefile->ReadModelDef( modelDef );
 	savefile->ReadObject( reinterpret_cast<idClass *&>( entity ) );
@@ -3653,6 +3662,22 @@ void idAnimator::SetFrame( int channelNum, int animNum, int frame, int currentTi
 
 /*
 =====================
+idAnimator::SetQuake4Rate
+
+How fast its animations are, that on now and those to come
+=====================
+*/
+void idAnimator::SetQuake4Rate( float rate ) {
+	quake4Rate = rate > 0.01f ? rate : 1.0f;
+	for ( int i = 0; i < ANIM_NumAnimChannels; i++ ) {
+		if ( channels[ i ][ 0 ].AnimNum() ) {
+			channels[ i ][ 0 ].SetPlaybackRate( gameLocal.time, quake4Rate );
+		}
+	}
+}
+
+/*
+=====================
 idAnimator::CycleAnim
 =====================
 */
@@ -3667,6 +3692,9 @@ void idAnimator::CycleAnim( int channelNum, int animNum, int currentTime, int bl
 
 	PushAnims( channelNum, currentTime, blendTime );
 	channels[ channelNum ][ 0 ].CycleAnim( modelDef, animNum, currentTime, blendTime );
+	if ( quake4Rate != 1.0f ) {
+		channels[ channelNum ][ 0 ].SetPlaybackRate( currentTime, quake4Rate );
+	}
 	if ( entity ) {
 		entity->BecomeActive( TH_ANIMATE );
 	}
@@ -3688,6 +3716,9 @@ void idAnimator::PlayAnim( int channelNum, int animNum, int currentTime, int ble
 
 	PushAnims( channelNum, currentTime, blendTime );
 	channels[ channelNum ][ 0 ].PlayAnim( modelDef, animNum, currentTime, blendTime );
+	if ( quake4Rate != 1.0f ) {
+		channels[ channelNum ][ 0 ].SetPlaybackRate( currentTime, quake4Rate );
+	}
 	if ( entity ) {
 		entity->BecomeActive( TH_ANIMATE );
 	}

@@ -345,6 +345,13 @@ reference frames stay the same.
   follows from the effect's seed and age, so a save has one small record
   for each effect (`idQuake4Effects`, `neo/d3xp/Fx.cpp`). They are no
   entities, and their pool is made at the start.
+  Sprites fade where they go into a wall and are drawn at half resolution
+  as Doom 3's particles are (`quake4fx_depth`).
+- **A level's script waits for its characters.** An order (`scriptedMove`
+  and the like) always ends, also where there is no way to the place. A
+  character still hidden is not in its place yet, nor dead.
+- Voices are in a directory for each language: `sound/vo/` in a sound
+  shader is `sound/vo_<sys_lang>/`, or `sound/vo_english/`.
 - **A character has its place in saves.** What is added to `idAI` or any
   other class for it is saved behind `com_quake4`, so Doom 3's saves
   stay as they are.

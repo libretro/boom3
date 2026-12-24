@@ -77,6 +77,12 @@ typedef struct {
 	float				order_distance;
 	int					tether_going;		/* 1 walks back into it, 2 runs */
 	int					tether_retry;
+	int					move_pace;			/* 1 always runs, 2 always walks */
+	int					move_none;			/* stays where it is */
+	int					heal_enabled;
+	int					heal_asked;
+	int					heal_until;			/* gives up on getting there */
+	int					heal_ready;
 } quake4_ai_mind_t;
 
 /* Where a level wants a character to stay: in some distance of a place, or
@@ -96,6 +102,11 @@ typedef struct {
 
 /* How far a place is out of it, or how far it is in as a negative number */
 float quake4_ai_tether_out( const quake4_ai_tether_t *tether, const float *place );
+
+/* What a medic makes of the health of who it looks after: that same health
+ * where it does nothing. asked is that it was told to, and does not wait
+ * for it to be bad. */
+int quake4_ai_heal_to( int health, int max_health, int least, int enough, int amount, int asked );
 
 /* What brings new enemies into a level. Times are the game's, in ms. */
 typedef struct {

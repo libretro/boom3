@@ -1605,6 +1605,38 @@ int quake4fx_state( const quake4fx_view_t *view, int segment, quake4fx_state_t *
    return 1;
 }
 
+float quake4fx_depth( const quake4fx_segment_t *segment )
+{
+   const quake4fx_domain_t *from = &segment->from[QUAKE4FX_SIZE];
+   const quake4fx_domain_t *to   = &segment->to[QUAKE4FX_SIZE];
+   float                    most = 0.0f;
+   int                      i;
+
+   if ( segment->particle != QUAKE4FX_SPRITE )
+      return -1.0f;
+   for ( i = 0; i < 2; i++ )
+   {
+      const float first = from->hi[i] > from->lo[i] ? from->hi[i] : from->lo[i];
+      float       last  = first;
+
+      if ( segment->envelope[QUAKE4FX_SIZE].used && to->shape != QUAKE4FX_NONE )
+      {
+         last = to->hi[i] > to->lo[i] ? to->hi[i] : to->lo[i];
+         if ( to->flags & QUAKE4FX_RELATIVE )
+            last += first;
+      }
+      if ( first > most )
+         most = first;
+      if ( last > most )
+         most = last;
+   }
+   most *= 0.8f;
+   if ( most < 0.8f )
+      return 0.0f;
+   /* it is seen that far through a wall, so not all of a big cloud's */
+   return most < QUAKE4FX_DEPTH ? most : QUAKE4FX_DEPTH;
+}
+
 float quake4fx_begins( const quake4fx_def_t *def, unsigned seed, int loop, int segment,
       float before, float now )
 {

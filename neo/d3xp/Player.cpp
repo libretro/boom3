@@ -96,6 +96,7 @@ const idEventDef EV_Player_GetFlashState( "getFlashState", NULL, 'd' );
 #endif
 const idEventDef EV_Player_GetPreviousWeapon( "getPreviousWeapon", NULL, 's' );
 const idEventDef EV_Player_SelectWeapon( "selectWeapon", "s" );
+const idEventDef EV_Player_DamageEffect( "damageEffect", "sE" );
 const idEventDef EV_Player_GetWeaponEntity( "getWeaponEntity", NULL, 'e' );
 const idEventDef EV_Player_OpenPDA( "openPDA" );
 const idEventDef EV_Player_InPDA( "inPDA", NULL, 'd' );
@@ -138,6 +139,7 @@ CLASS_DECLARATION( idActor, idPlayer )
 #endif
 	EVENT( EV_Player_GetPreviousWeapon,		idPlayer::Event_GetPreviousWeapon )
 	EVENT( EV_Player_SelectWeapon,			idPlayer::Event_SelectWeapon )
+	EVENT( EV_Player_DamageEffect,			idPlayer::Event_DamageEffect )
 	EVENT( EV_Player_GetWeaponEntity,		idPlayer::Event_GetWeaponEntity )
 	EVENT( EV_Player_OpenPDA,				idPlayer::Event_OpenPDA )
 	EVENT( EV_Player_InPDA,					idPlayer::Event_InPDA )
@@ -3258,6 +3260,13 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 
 	weapon.GetEntity()->UpdateGUI();
 
+	if ( com_quake4 && Quake4ScopeUp() ) {
+		idUserInterface *scope = weapon.GetEntity()->Quake4ZoomGui();
+		scope->SetStateFloat( "playerYaw", viewAngles.yaw );
+		scope->StateChanged( gameLocal.realClientTime );
+		scope->Redraw( gameLocal.realClientTime );
+	}
+
 	_hud->Redraw( gameLocal.realClientTime );
 
 	bool showCrosshair = weapon.GetEntity()->ShowCrosshair();
@@ -5048,7 +5057,7 @@ void idPlayer::UpdateWeapon( void ) {
 	}
 
 	// update weapon state, particles, dlights, etc
-	weapon.GetEntity()->PresentWeapon( showWeaponViewModel );
+	weapon.GetEntity()->PresentWeapon( showWeaponViewModel && !( com_quake4 && Quake4ScopeUp() ) );
 }
 
 /*
@@ -6779,6 +6788,13 @@ void idPlayer::PerformImpulse( int impulse ) {
 			break;
 		}
 		case IMPULSE_41: {
+			if ( com_quake4 ) {
+				// a lamp on the gun
+				if ( weapon.GetEntity() ) {
+					weapon.GetEntity()->Quake4ToggleLamp();
+				}
+				break;
+			}
 			/* Toggle the flashlight.
 			 *
 			 * The flashlight is an ordinary weapon in a slot, so a bind
@@ -7521,7 +7537,19 @@ void idPlayer::ThinkTurn( void ) {
 
 	// zooming
 	if ( ( usercmd.buttons ^ oldCmd.buttons ) & BUTTON_ZOOM ) {
-		if ( ( usercmd.buttons & BUTTON_ZOOM ) && weapon.GetEntity() ) {
+		if ( com_quake4 ) {
+			const float zoomTime = weapon.GetEntity() ? weapon.GetEntity()->Quake4ZoomTime() : 100.0f;
+			const bool closer = ( usercmd.buttons & BUTTON_ZOOM ) && weapon.GetEntity() && weapon.GetEntity()->Quake4Zooms();
+			if ( closer || zoomFov.GetCurrentValue( gameLocal.time ) != DefaultFov() ) {
+				zoomFov.Init( gameLocal.time, zoomTime, closer ? CalcFov( false ) : zoomFov.GetCurrentValue( gameLocal.time ), closer ? weapon.GetEntity()->GetZoomFov() : DefaultFov() );
+			}
+			if ( closer && weapon.GetEntity()->Quake4ZoomGui() ) {
+				weapon.GetEntity()->Quake4ZoomGui()->HandleNamedEvent( "zoomIn" );
+			}
+			if ( weapon.GetEntity() && weapon.GetEntity()->Quake4Zooms() ) {
+				StartSoundShader( declManager->FindSound( weapon.GetEntity()->spawnArgs.GetString( closer ? "snd_zoomin" : "snd_zoomout" ) ), SND_CHANNEL_ITEM, 0, false, NULL );
+			}
+		} else if ( ( usercmd.buttons & BUTTON_ZOOM ) && weapon.GetEntity() ) {
 			zoomFov.Init( gameLocal.time, 200.0f, CalcFov( false ), weapon.GetEntity()->GetZoomFov() );
 		} else {
 			zoomFov.Init( gameLocal.time, 200.0f, zoomFov.GetCurrentValue( gameLocal.time ), DefaultFov() );
@@ -8443,6 +8471,40 @@ float idPlayer::DefaultFov( void ) const {
 }
 
 /*
+==================
+idPlayer::Quake4ScopeUp
+
+Looks through the scope of the gun, that is not seen itself then
+==================
+*/
+bool idPlayer::Quake4ScopeUp( void ) const {
+	const idWeapon *gun = weapon.GetEntity();
+
+	return ( usercmd.buttons & BUTTON_ZOOM ) && gun && gun->Quake4Zooms() && gun->Quake4ZoomGui() && zoomFov.IsDone( gameLocal.time ) && !focusGUIent;
+}
+
+/*
+==================
+idPlayer::Event_DamageEffect
+
+What is seen of a hit, without one
+==================
+*/
+void idPlayer::Event_DamageEffect( const char *damageDefName, idEntity *from ) {
+	const idDict *def = gameLocal.FindEntityDefDict( damageDefName, false );
+	idVec3 way( 1.0f, 0.0f, 0.0f );
+
+	if ( !def ) {
+		return;
+	}
+	if ( from ) {
+		way = ( GetPhysics()->GetOrigin() - from->GetPhysics()->GetOrigin() ) * firstPersonViewAxis.Transpose();
+		way.Normalize();
+	}
+	playerView.DamageImpulse( way, def );
+}
+
+/*
 ====================
 idPlayer::CalcFov
 
@@ -8461,7 +8523,8 @@ float idPlayer::CalcFov( bool honorZoom ) {
 	}
 
 	if ( zoomFov.IsDone( gameLocal.time ) ) {
-		fov = ( honorZoom && usercmd.buttons & BUTTON_ZOOM ) && weapon.GetEntity() ? weapon.GetEntity()->GetZoomFov() : DefaultFov();
+		fov = ( honorZoom && usercmd.buttons & BUTTON_ZOOM ) && weapon.GetEntity()
+			&& ( !com_quake4 || weapon.GetEntity()->Quake4Zooms() ) ? weapon.GetEntity()->GetZoomFov() : DefaultFov();
 	} else {
 		fov = zoomFov.GetCurrentValue( gameLocal.time );
 	}

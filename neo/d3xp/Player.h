@@ -459,6 +459,7 @@ public:
 
 	float					DefaultFov( void ) const;
 	float					CalcFov( bool honorZoom );
+	bool					Quake4ScopeUp( void ) const;
 	void					CalculateViewWeaponPos( idVec3 &origin, idMat3 &axis );
 #if defined(BOOM3_VR)
 	// in VR, the weapon hand's pointing (aim) or holding pose in the world;
@@ -803,6 +804,7 @@ private:
 #endif
 	void				Event_GetPreviousWeapon( void );
 	void				Event_SelectWeapon( const char *weaponName );
+	void					Event_DamageEffect( const char *damageDefName, idEntity *from );
 	void				Event_GetWeaponEntity( void );
 	void				Event_OpenPDA( void );
 	void				Event_PDAAvailable( void );

@@ -45,6 +45,7 @@ extern "C" {
 
 #define QUAKE4FX_NAME        96
 #define QUAKE4FX_MAX_QUADS   2048     /* of one segment */
+#define QUAKE4FX_DEPTH       48.0f    /* the most quake4fx_depth says */
 
 /* where a value lies */
 enum quake4fx_shape
@@ -261,6 +262,11 @@ float quake4fx_begins( const quake4fx_def_t *def, unsigned seed, int loop, int s
       float before, float now );
 
 float quake4fx_range( unsigned seed, const float *range );
+
+/* How deep the particles of a segment are, for those that face the eye and
+ * are to fade where they go into a wall: 0 if too small for it to show, -1
+ * for what is not to fade. */
+float quake4fx_depth( const quake4fx_segment_t *segment );
 
 #ifdef __cplusplus
 }

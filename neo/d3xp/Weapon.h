@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "script/Script_Thread.h"
 #include "Entity.h"
+#include "Fx.h"
 #include "Light.h"
 #include "Grabber.h"
 #include "Actor.h"
@@ -165,6 +166,11 @@ public:
 	// Visual presentation
 	void					PresentWeapon( bool showViewModel );
 	int						GetZoomFov( void );
+	// Quake 4's: only some guns look closer, and those have a scope to show
+	bool					Quake4Zooms( void ) const;
+	float					Quake4ZoomTime( void ) const;
+	idUserInterface *		Quake4ZoomGui( void ) const { return quake4ZoomGui; }
+	void					Quake4ToggleLamp( void );
 	void					GetWeaponAngleOffsets( int *average, float *scale, float *max );
 	void					GetWeaponTimeOffsets( float *time, float *scale );
 	bool					BloodSplat( float size );
@@ -315,6 +321,15 @@ private:
 	jointHandle_t			ejectJointView;
 	int						quake4Beam;			// the effect that is seen while it fires
 	void					Quake4Fire( const idVec3 &from, const idVec3 &dir );
+	idQuake4Lamp			quake4Lamp;
+	jointHandle_t			quake4LampJoint;
+	bool					quake4LampPressed;	// for the script, that has the hand to it
+	bool					quake4Alt;			// what it fires now is the other of the two
+	idDict					quake4AltDict;
+	idUserInterface *		quake4ZoomGui;
+	void					Quake4FindZoomGui( void );
+	void					Event_Quake4Lamp( void );
+	void					Event_Quake4Alt( int alt );
 	jointHandle_t			guiLightJointView;
 	jointHandle_t			ventLightJointView;
 

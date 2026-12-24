@@ -434,6 +434,8 @@ private:
 	void					Event_Bind( idEntity *master );
 	void					Event_PlayEffect( const char *key, const char *jointName, float loop );
 	void					Event_StopEffect( const char *key );
+	void					Event_Quake4GetHealth( void );
+	void					Event_Quake4SetHealth( float newHealth );
 	void					Event_BindPosition( idEntity *master );
 	void					Event_BindToJoint( idEntity *master, const char *jointname, float orientated );
 	void					Event_Unbind( void );
@@ -562,6 +564,12 @@ public:
 	void						HideMeshes( void );
 	void						ShowMeshes( const char *names, bool show );
 	void						Event_HideSurface( const char *names );
+	bool						Quake4PlayAnim( const char *animName, bool cycle );
+	void						Event_Quake4PlayAnim( int channel, const char *animName );
+	void						Event_Quake4PlayCycle( int channel, const char *animName );
+	void						Event_Quake4AnimDone( int channel, int blendFrames );
+	void						Event_Quake4HasAnim( int channel, const char *animName );
+	void						Event_SetAnimRate( float rate );
 	void						Event_ShowSurface( const char *names );
 
 protected:

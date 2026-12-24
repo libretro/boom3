@@ -336,6 +336,17 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 			if ( soundSystemLocal.soundCache && numEntries < maxSamples ) {
 				token.BackSlashesToSlashes();
 				idStr lang = cvarSystem->GetCVarString( "sys_lang" );
+				if ( com_quake4 && !token.Icmpn( "sound/vo/", 9 ) ) {
+					// a folder for each language, and of some there is only the English
+					idStr work = va( "sound/vo_%s/%s", lang.c_str(), token.c_str() + 9 );
+					idStr ogg = work;
+					ogg.SetFileExtension( ".ogg" );
+					if ( fileSystem->ReadFile( work, NULL, NULL ) <= 0 && fileSystem->ReadFile( ogg, NULL, NULL ) <= 0 ) {
+						work = va( "sound/vo_english/%s", token.c_str() + 9 );
+					}
+					token = work;
+					lang = "english";
+				}
 				if ( lang.Icmp( "english" ) != 0 && token.Find( "sound/vo/", false ) >= 0 ) {
 					idStr work = token;
 					work.ToLower();

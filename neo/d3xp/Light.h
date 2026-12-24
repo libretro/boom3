@@ -131,6 +131,7 @@ private:
 	void			Event_Show( void );
 	void			Event_On( void );
 	void			Event_Off( void );
+	void			Event_SetCurrentLightLevel( float level );
 	void			Event_ToggleOnOff( idEntity *activator );
 	void			Event_SetSoundHandles( void );
 	void			Event_FadeOut( float time );

@@ -51,6 +51,7 @@ const idEventDef EV_Light_SetRadiusXYZ( "setRadiusXYZ", "fff" );
 const idEventDef EV_Light_SetRadius( "setRadius", "f" );
 const idEventDef EV_Light_On( "On", NULL );
 const idEventDef EV_Light_Off( "Off", NULL );
+const idEventDef EV_Light_SetCurrentLightLevel( "setCurrentLightLevel", "f" );
 const idEventDef EV_Light_FadeOut( "fadeOutLight", "f" );
 const idEventDef EV_Light_FadeIn( "fadeInLight", "f" );
 
@@ -65,6 +66,7 @@ CLASS_DECLARATION( idEntity, idLight )
 	EVENT( EV_Show,					idLight::Event_Show )
 	EVENT( EV_Light_On,				idLight::Event_On )
 	EVENT( EV_Light_Off,			idLight::Event_Off )
+	EVENT( EV_Light_SetCurrentLightLevel, idLight::Event_SetCurrentLightLevel )
 	EVENT( EV_Activate,				idLight::Event_ToggleOnOff )
 	EVENT( EV_PostSpawn,			idLight::Event_SetSoundHandles )
 	EVENT( EV_Light_FadeOut,		idLight::Event_FadeOut )
@@ -974,6 +976,18 @@ idLight::Event_On
 */
 void idLight::Event_On( void ) {
 	On();
+}
+
+/*
+================
+idLight::Event_SetCurrentLightLevel
+
+How bright it is, of as many levels as it has
+================
+*/
+void idLight::Event_SetCurrentLightLevel( float level ) {
+	currentLevel = idMath::ClampInt( 0, levels, idMath::FtoiFast( level ) );
+	SetLightLevel();
 }
 
 /*

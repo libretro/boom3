@@ -226,3 +226,16 @@ void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count ) 
 	}
 	spawner->spawner_next = now + spawner->spawner_delay;
 }
+
+int quake4_ai_heal_to( int health, int max_health, int least, int enough, int amount, int asked ) {
+	int healed;
+
+	if ( health <= 0 || health >= max_health || health >= enough || ( !asked && health > least ) ) {
+		return health;
+	}
+	healed = health + amount;
+	if ( healed < least ) {
+		healed = least;
+	}
+	return healed > max_health ? max_health : healed;
+}

@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "Model_local.h"
+#include "renderer/quake4_fx.h"
 
 #ifdef BOOM3_VR
 #include "vr.h"
@@ -1596,6 +1597,10 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				{
 					particle_radius = prt->SofteningRadius( surf->id );
 				}
+				else if ( def->parms.hModel->Quake4Effect() && !( surf->id & 1 ) ) // the odd ones are trails
+				{
+					particle_radius = quake4fx_depth( &def->parms.hModel->Quake4Effect()->segments[ surf->id >> 1 ] );
+				}
 			}
 
 			// add the surface for drawing
@@ -1603,7 +1608,7 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			// particle systems, and the game's smoke (idSmokeParticles: weapon
 			// smoke, trails, what an explosion leaves), which is one model
 			// rebuilt for each view rather than a particle model
-			if ( r_particleHalfRes && ( dynamic_cast<const idRenderModelPrt *>( def->parms.hModel )
+			if ( r_particleHalfRes && ( dynamic_cast<const idRenderModelPrt *>( def->parms.hModel ) || def->parms.hModel->Quake4Effect()
 					|| !idStr::Cmpn( def->parms.hModel->Name(), "_SmokeParticle", 14 ) ) ) {
 				tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_PARTICLE;
 			}

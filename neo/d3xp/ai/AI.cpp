@@ -561,6 +561,7 @@ void idAI::Save( idSaveGame *savefile ) const {
 		quake4Leader.Save( savefile );
 		quake4Tether.Save( savefile );
 		savefile->WriteBool( quake4Hunts );
+		quake4Lamp.Save( savefile );
 	}
 }
 
@@ -767,6 +768,7 @@ void idAI::Restore( idRestoreGame *savefile ) {
 		quake4Leader.Restore( savefile );
 		quake4Tether.Restore( savefile );
 		savefile->ReadBool( quake4Hunts );
+		quake4Lamp.Restore( savefile );
 	}
 }
 
@@ -1244,6 +1246,21 @@ void idAI::Think( void ) {
 	if(ai_showHealth.GetBool()) {
 		idVec3 aboveHead(0,0,20);
 		gameRenderWorld->DrawText( va( "%d", ( int )health), this->GetEyePosition()+aboveHead, 0.5f, colorWhite, gameLocal.GetLocalPlayer()->viewAngles.ToMat3() );
+	}
+
+	if ( quake4Lamp.IsOn() ) {
+		idVec3 lampOrigin;
+		idMat3 lampAxis;
+		if ( !GetJointWorldTransform( animator.GetJointHandle( spawnArgs.GetString( "joint_flashlight" ) ), gameLocal.time, lampOrigin, lampAxis ) ) {
+			lampOrigin = GetEyePosition();
+			lampAxis = viewAxis;
+		}
+		if ( health <= 0 ) {
+			quake4Lamp.Turn( false );
+			gameLocal.quake4Effects->Stop( this, spawnArgs.GetString( "fx_flashlight", "none" ) );
+		} else {
+			quake4Lamp.Present( lampOrigin, lampAxis, IsHidden() );
+		}
 	}
 }
 

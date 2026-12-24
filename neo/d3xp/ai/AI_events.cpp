@@ -177,6 +177,18 @@ const idEventDef AI_StopEmitter( "stopEmitter", "s" );
 const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
 const idEventDef AI_Quake4Reach( "quake4Reach", NULL, 'f' );
 const idEventDef AI_Quake4Follow( "quake4Follow", NULL, 'd' );
+const idEventDef AI_Quake4LookAt( "lookAt_q4", "E" );
+const idEventDef AI_Quake4SetMoveSpeed( "setMoveSpeed", "f" );
+const idEventDef AI_Quake4EnableMovement( "enableMovement" );
+const idEventDef AI_Quake4DisableMovement( "disableMovement" );
+const idEventDef AI_Quake4EnableTarget( "enableTarget" );
+const idEventDef AI_Quake4DisableTarget( "disableTarget" );
+const idEventDef AI_Quake4EnableHeal( "enableHeal" );
+const idEventDef AI_Quake4DisableHeal( "disableHeal" );
+const idEventDef AI_Quake4TakePatient( "takePatient", "e" );
+const idEventDef AI_Quake4Heal( "quake4Heal", "d", 'd' );
+const idEventDef AI_Quake4Pace( "quake4Pace", "d", 'd' );
+const idEventDef AI_Quake4Flashlight( "flashlight", "d" );
 const idEventDef AI_Quake4Prey( "quake4Prey", NULL, 'e' );
 const idEventDef AI_Quake4Tether( "quake4Tether", NULL, 'd' );
 const idEventDef AI_Quake4Order( "quake4Order", "d", 'd' );
@@ -194,6 +206,7 @@ const idEventDef AI_ScriptedMove( "scriptedMove", "eff" );
 const idEventDef AI_ScriptedFace( "scriptedFace", "ef" );
 const idEventDef AI_ScriptedStop( "scriptedStop" );
 const idEventDef AI_Speak( "speak", "s" );
+const idEventDef AI_SpeakRandom( "speakRandom", "s" );
 const idEventDef AI_SetLeader( "setLeader", "E" );
 const idEventDef AI_GetLeader( "getLeader", NULL, 'e' );
 const idEventDef AI_BecomePassive( "becomePassive", "f" );
@@ -206,6 +219,18 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4Reach,						idAI::Event_Quake4Reach )
 	EVENT( AI_Quake4Follow,						idAI::Event_Quake4Follow )
 	EVENT( AI_Quake4Tether,						idAI::Event_Quake4Tether )
+	EVENT( AI_Quake4LookAt,				idAI::Event_Quake4LookAt )
+	EVENT( AI_Quake4SetMoveSpeed,		idAI::Event_Quake4SetMoveSpeed )
+	EVENT( AI_Quake4EnableMovement,		idAI::Event_Quake4EnableMovement )
+	EVENT( AI_Quake4DisableMovement,		idAI::Event_Quake4DisableMovement )
+	EVENT( AI_Quake4EnableTarget,		idAI::Event_Quake4EnableTarget )
+	EVENT( AI_Quake4DisableTarget,		idAI::Event_Quake4DisableTarget )
+	EVENT( AI_Quake4EnableHeal,			idAI::Event_Quake4EnableHeal )
+	EVENT( AI_Quake4DisableHeal,			idAI::Event_Quake4DisableHeal )
+	EVENT( AI_Quake4TakePatient,			idAI::Event_Quake4TakePatient )
+	EVENT( AI_Quake4Heal,				idAI::Event_Quake4Heal )
+	EVENT( AI_Quake4Pace,				idAI::Event_Quake4Pace )
+	EVENT( AI_Quake4Flashlight,			idAI::Event_Quake4Flashlight )
 	EVENT( AI_Quake4Prey,						idAI::Event_Quake4Prey )
 	EVENT( AI_Quake4Order,						idAI::Event_Quake4Order )
 	EVENT( AI_Quake4OrderAnim,					idAI::Event_Quake4OrderAnim )
@@ -222,6 +247,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_ScriptedFace,						idAI::Event_ScriptedFace )
 	EVENT( AI_ScriptedStop,						idAI::Event_ScriptedStop )
 	EVENT( AI_Speak,							idAI::Event_Speak )
+	EVENT( AI_SpeakRandom,						idAI::Event_SpeakRandom )
 	EVENT( AI_SetLeader,						idAI::Event_SetLeader )
 	EVENT( AI_GetLeader,						idAI::Event_GetLeader )
 	EVENT( AI_BecomePassive,					idAI::Event_BecomePassive )
@@ -2952,6 +2978,8 @@ void idAI::Quake4Init( void ) {
 	quake4_ai_init( &quake4Mind, gameLocal.random.RandomInt( 32768 ) + entityNumber );
 	quake4Mind.mind_passive = spawnArgs.GetBool( "passive" );
 	quake4CalmPrefix = "relaxed";
+	quake4Mind.heal_enabled = spawnArgs.FindKey( "healAmt" ) != NULL && !spawnArgs.GetBool( "disableHeal" );
+	ShowMeshes( spawnArgs.GetString( "flashlight_flaresurf" ), false );
 	if ( spawnArgs.GetString( "lipsync_talk_primary" )[ 0 ] ) {
 		talk_state = TALK_OK;
 	}
@@ -3075,6 +3103,13 @@ void idAI::Quake4Talk( void ) {
 		quake4Leader = quake4Leader.GetEntity() ? NULL : static_cast<idEntity *>( gameLocal.GetLocalPlayer() );
 	}
 
+	const idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( quake4Mind.heal_enabled && player && Quake4HealTo( true ) != player->health ) {
+		quake4Mind.heal_asked = 1;
+		quake4Mind.heal_ready = 0;
+		return;
+	}
+
 	if ( gameLocal.time < quake4Mind.mind_speak_end ) {
 		return;
 	}
@@ -3130,6 +3165,138 @@ idAI::Event_Quake4Follow
 Stays near who leads it: 0 where it is, 1 walks there, 2 runs
 =====================
 */
+void idAI::Event_Quake4LookAt( idEntity *ent ) {
+	// until it is told to look elsewhere
+	Event_LookAtEntity( ent, ent ? 100000.0f : 0.0f );
+}
+
+void idAI::Event_Quake4SetMoveSpeed( float pace ) {
+	quake4Mind.move_pace = idMath::FtoiFast( pace );
+}
+
+void idAI::Event_Quake4EnableMovement( void ) {
+	quake4Mind.move_none = 0;
+}
+
+void idAI::Event_Quake4DisableMovement( void ) {
+	quake4Mind.move_none = 1;
+	StopMove( MOVE_STATUS_DONE );
+}
+
+// whether enemies go for it
+void idAI::Event_Quake4EnableTarget( void ) {
+	fl.notarget = false;
+}
+
+void idAI::Event_Quake4DisableTarget( void ) {
+	fl.notarget = true;
+}
+
+void idAI::Event_Quake4EnableHeal( void ) {
+	quake4Mind.heal_enabled = 1;
+}
+
+void idAI::Event_Quake4DisableHeal( void ) {
+	quake4Mind.heal_enabled = 0;
+	quake4Mind.heal_asked = 0;
+}
+
+void idAI::Event_Quake4TakePatient( idEntity *patient ) {
+	quake4Mind.heal_asked = 1;
+	quake4Mind.heal_ready = 0;
+}
+
+// what it would make of the player's health
+int idAI::Quake4HealTo( bool asked ) const {
+	const idPlayer *player = gameLocal.GetLocalPlayer();
+
+	if ( !player ) {
+		return 0;
+	}
+	return quake4_ai_heal_to( player->health, player->inventory.maxHealth, spawnArgs.GetInt( "minMarineHeal", "35" ),
+		spawnArgs.GetInt( "maxMarineHeal", "75" ), spawnArgs.GetInt( "healAmt", "50" ), asked );
+}
+
+/*
+=====================
+idAI::Event_Quake4Heal
+
+The steps of a medic: 0 is whether there is something to do, 1 that it goes to
+the player, and is 0 on its way, 1 there and 2 if it can not, 2 that it heals
+=====================
+*/
+void idAI::Event_Quake4Heal( int step ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	int result = 0;
+
+	if ( !player || !spawnArgs.FindKey( "healAmt" ) ) {
+		idThread::ReturnInt( step == 1 ? 2 : 0 );
+		return;
+	}
+	const float away = ( player->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast();
+	const bool asked = quake4Mind.heal_asked != 0;
+
+	switch ( step ) {
+		case 0:
+			if ( ( quake4Mind.heal_enabled || asked ) && gameLocal.time >= quake4Mind.heal_ready
+					&& ( asked || ( !spawnArgs.GetBool( "noAutoHeal" ) && away < spawnArgs.GetFloat( "patientRange", "640" ) && CanSee( player, false ) ) )
+					&& Quake4HealTo( asked ) != player->health ) {
+				quake4Mind.heal_until = gameLocal.time + 8000;
+				result = 1;
+			} else {
+				quake4Mind.heal_asked = 0;
+			}
+			break;
+		case 1:
+			if ( away < 90.0f ) {
+				StopMove( MOVE_STATUS_DONE );
+				FaceEntity( player );
+				result = 1;
+			} else if ( gameLocal.time > quake4Mind.heal_until || quake4Mind.move_none || player->health <= 0 ) {
+				StopMove( MOVE_STATUS_DONE );
+				quake4Mind.heal_ready = gameLocal.time + 5000;
+				quake4Mind.heal_asked = 0;
+				result = 2;
+			} else if ( move.moveCommand != MOVE_TO_ENTITY || AI_MOVE_DONE ) {
+				MoveToEntity( player );
+			}
+			break;
+		case 2:
+			if ( away < 160.0f && player->health > 0 ) {
+				player->health = Quake4HealTo( true );
+				StartSound( "snd_med_gun_heal", SND_CHANNEL_ITEM, 0, false, NULL );
+				result = 1;
+			}
+			quake4Mind.heal_asked = 0;
+			quake4Mind.heal_ready = gameLocal.time + 3000 + SEC2MS( spawnArgs.GetFloat( "healWait" ) );
+			break;
+		default:
+			break;
+	}
+	idThread::ReturnInt( result );
+}
+
+// a script can have it that it always runs, or walks
+void idAI::Event_Quake4Pace( int pace ) {
+	if ( pace > 0 && quake4Mind.move_pace ) {
+		pace = quake4Mind.move_pace == 1 ? 2 : 1;
+	}
+	idThread::ReturnInt( pace );
+}
+
+void idAI::Event_Quake4Flashlight( int on ) {
+	if ( !quake4Lamp.Works() ) {
+		quake4Lamp.Setup( spawnArgs );
+	}
+	quake4Lamp.Turn( on != 0 );
+	ShowMeshes( spawnArgs.GetString( "flashlight_flaresurf" ), on != 0 );
+	gameLocal.quake4Effects->Stop( this, spawnArgs.GetString( "fx_flashlight", "none" ) );
+	if ( on ) {
+		Quake4PlayEffect( "fx_flashlight", spawnArgs.GetString( "joint_flashlight" ), true );
+	}
+	StartSound( "snd_flashlight", SND_CHANNEL_ITEM, 0, false, NULL );
+}
+
 void idAI::Event_Quake4Prey( void ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 
@@ -3179,7 +3346,7 @@ to be, 3 if it is there and what it is after is not
 void idAI::Event_Quake4Tether( void ) {
 	const idEntity *ent = quake4Tether.GetEntity();
 
-	if ( !ent ) {
+	if ( !ent || quake4Mind.move_none ) {
 		idThread::ReturnInt( 0 );
 		return;
 	}
@@ -3218,7 +3385,7 @@ void idAI::Event_Quake4Follow( void ) {
 	idEntity *leader = quake4Leader.GetEntity();
 	int pace = 0;
 
-	if ( leader && !quake4Mind.order_active ) {
+	if ( leader && !quake4Mind.order_active && !quake4Mind.move_none ) {
 		const float distance = ( leader->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast();
 		if ( distance > ( AI_FORWARD ? 110.0f : 200.0f ) ) {
 			pace = distance > 300.0f ? 2 : 1;
@@ -3318,6 +3485,11 @@ void idAI::Event_ScriptedDone( void ) {
 		quake4Mind.order_kind = QUAKE4_AI_ORDER_NONE;
 		idThread::ReturnInt( 1 );
 	}
+}
+
+void idAI::Event_SpeakRandom( const char *speech ) {
+	const char *one = spawnArgs.RandomPrefix( speech, gameLocal.random );
+	Quake4Speak( one[ 0 ] ? one : speech );
 }
 
 void idAI::Event_Speak( const char *speech ) {

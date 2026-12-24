@@ -179,6 +179,34 @@ private:
 /*
 ===============================================================================
 
+  The lamp on a gun of Quake 4, the player's or a marine's
+
+===============================================================================
+*/
+
+class idQuake4Lamp {
+public:
+							idQuake4Lamp();
+							~idQuake4Lamp();
+
+	void					Setup( const idDict &def );
+	bool					Works( void ) const { return light.shader != NULL; }
+	bool					IsOn( void ) const { return on; }
+	void					Turn( bool toOn );
+	// each frame, where it is
+	void					Present( const idVec3 &origin, const idMat3 &axis, bool hidden );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
+private:
+	bool					on;
+	qhandle_t				handle;
+	renderLight_t			light;
+};
+
+/*
+===============================================================================
+
   func_fx of Quake 4
 
 ===============================================================================

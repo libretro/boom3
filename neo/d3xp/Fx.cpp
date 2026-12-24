@@ -1477,6 +1477,86 @@ void idQuake4Effects::Restore( idRestoreGame *savefile ) {
 /*
 ===============================================================================
 
+  idQuake4Lamp
+
+===============================================================================
+*/
+
+idQuake4Lamp::idQuake4Lamp() {
+	on = false;
+	handle = -1;
+	memset( &light, 0, sizeof( light ) );
+}
+
+idQuake4Lamp::~idQuake4Lamp() {
+	Turn( false );
+}
+
+void idQuake4Lamp::Setup( const idDict &def ) {
+	const char *shader = def.GetString( "mtr_flashLightShader", def.GetString( "mtr_flashlight" ) );
+	const idVec3 color = def.GetVector( "flashlightColor", "1 1 1" );
+	const float radius = def.GetFloat( "flashlightRadius" );
+
+	memset( &light, 0, sizeof( light ) );
+	if ( !shader[ 0 ] ) {
+		return;
+	}
+	light.shader = declManager->FindMaterial( shader, false );
+	light.pointLight = def.GetBool( "flashlightPointLight", "1" );
+	light.lightRadius.Set( radius, radius, radius );
+	if ( !light.pointLight ) {
+		light.target = def.GetVector( "flashlightTarget" );
+		light.up = def.GetVector( "flashlightUp" );
+		light.right = def.GetVector( "flashlightRight" );
+		light.end = light.target;
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		light.shaderParms[ i ] = color[ i ];
+	}
+	light.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+}
+
+void idQuake4Lamp::Turn( bool toOn ) {
+	on = toOn;
+	if ( !on && handle != -1 ) {
+		if ( gameRenderWorld ) {
+			gameRenderWorld->FreeLightDef( handle );
+		}
+		handle = -1;
+	}
+}
+
+void idQuake4Lamp::Present( const idVec3 &origin, const idMat3 &axis, bool hidden ) {
+	if ( !on || hidden || !light.shader ) {
+		if ( handle != -1 ) {
+			gameRenderWorld->FreeLightDef( handle );
+			handle = -1;
+		}
+		return;
+	}
+	light.origin = origin;
+	light.axis = axis;
+	if ( handle == -1 ) {
+		handle = gameRenderWorld->AddLightDef( &light );
+	} else {
+		gameRenderWorld->UpdateLightDef( handle, &light );
+	}
+}
+
+void idQuake4Lamp::Save( idSaveGame *savefile ) const {
+	savefile->WriteBool( on );
+	savefile->WriteRenderLight( light );
+}
+
+void idQuake4Lamp::Restore( idRestoreGame *savefile ) {
+	savefile->ReadBool( on );
+	savefile->ReadRenderLight( light );
+	handle = -1;
+}
+
+/*
+===============================================================================
+
   idQuake4FxEntity
 
 ===============================================================================

@@ -146,6 +146,8 @@ const idEventDef EV_GuiNamedEvent ( "guiNamedEvent", "ds" );
 
 const idEventDef EV_PlayEffect( "playEffect", "ssf" );
 const idEventDef EV_StopEffect( "stopEffect", "s" );
+const idEventDef EV_Quake4GetHealth( "getHealth", NULL, 'f' );
+const idEventDef EV_Quake4SetHealth( "setHealth", "f" );
 
 ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_GetName,				idEntity::Event_GetName )
@@ -159,6 +161,8 @@ ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_RemoveBinds,			idEntity::Event_RemoveBinds )
 	EVENT( EV_Bind,					idEntity::Event_Bind )
 	EVENT( EV_PlayEffect,			idEntity::Event_PlayEffect )
+	EVENT( EV_Quake4GetHealth,		idEntity::Event_Quake4GetHealth )
+	EVENT( EV_Quake4SetHealth,		idEntity::Event_Quake4SetHealth )
 	EVENT( EV_StopEffect,			idEntity::Event_StopEffect )
 	EVENT( EV_BindPosition,			idEntity::Event_BindPosition )
 	EVENT( EV_Unbind,				idEntity::Event_Unbind )
@@ -3960,6 +3964,14 @@ void idEntity::Event_PlayEffect( const char *key, const char *jointName, float l
 	Quake4PlayEffect( key, jointName, loop != 0.0f );
 }
 
+void idEntity::Event_Quake4GetHealth( void ) {
+	idThread::ReturnFloat( health );
+}
+
+void idEntity::Event_Quake4SetHealth( float newHealth ) {
+	health = idMath::FtoiFast( newHealth );
+}
+
 void idEntity::Event_StopEffect( const char *key ) {
 	if ( gameLocal.quake4Effects ) {
 		const char *name = spawnArgs.GetString( key, key );
@@ -5206,11 +5218,22 @@ const idEventDef EV_SetJointAngle( "setJointAngle", "ddv" );
 const idEventDef EV_GetJointPos( "getJointPos", "d", 'v' );
 const idEventDef EV_GetJointAngle( "getJointAngle", "d", 'v' );
 
+extern const idEventDef AI_PlayAnim;
+extern const idEventDef AI_PlayCycle;
+extern const idEventDef AI_AnimDone;
+extern const idEventDef AI_HasAnim;
+extern const idEventDef EV_AnimDone;
+const idEventDef EV_SetAnimRate( "setAnimRate", "f" );
 const idEventDef EV_HideSurface( "hideSurface", "s" );
 const idEventDef EV_ShowSurface( "showSurface", "s" );
 
 CLASS_DECLARATION( idEntity, idAnimatedEntity )
 	EVENT( EV_HideSurface,				idAnimatedEntity::Event_HideSurface )
+	EVENT( AI_PlayAnim,					idAnimatedEntity::Event_Quake4PlayAnim )
+	EVENT( AI_PlayCycle,				idAnimatedEntity::Event_Quake4PlayCycle )
+	EVENT( AI_AnimDone,					idAnimatedEntity::Event_Quake4AnimDone )
+	EVENT( AI_HasAnim,					idAnimatedEntity::Event_Quake4HasAnim )
+	EVENT( EV_SetAnimRate,				idAnimatedEntity::Event_SetAnimRate )
 	EVENT( EV_ShowSurface,				idAnimatedEntity::Event_ShowSurface )
 	EVENT( EV_GetJointHandle,		idAnimatedEntity::Event_GetJointHandle )
 	EVENT( EV_ClearAllJoints,		idAnimatedEntity::Event_ClearAllJoints )
@@ -5395,6 +5418,50 @@ void idAnimatedEntity::Event_HideSurface( const char *names ) {
 
 void idAnimatedEntity::Event_ShowSurface( const char *names ) {
 	ShowMeshes( names, true );
+}
+
+/*
+=====================
+idAnimatedEntity::Event_Quake4PlayAnim
+
+Quake 4's scripts animate more than its characters
+=====================
+*/
+bool idAnimatedEntity::Quake4PlayAnim( const char *animName, bool cycle ) {
+	const int anim = animator.GetAnim( animName );
+
+	if ( !anim ) {
+		gameLocal.DPrintf( "missing '%s' animation on '%s' (%s)\n", animName, name.c_str(), GetEntityDefName() );
+		return false;
+	}
+	// what an idAnimated would do next
+	CancelEvents( &EV_AnimDone );
+	if ( cycle ) {
+		animator.CycleAnim( ANIMCHANNEL_ALL, anim, gameLocal.time, FRAME2MS( 4 ) );
+	} else {
+		animator.PlayAnim( ANIMCHANNEL_ALL, anim, gameLocal.time, FRAME2MS( 4 ) );
+	}
+	return true;
+}
+
+void idAnimatedEntity::Event_Quake4PlayAnim( int channel, const char *animName ) {
+	idThread::ReturnInt( Quake4PlayAnim( animName, false ) );
+}
+
+void idAnimatedEntity::Event_Quake4PlayCycle( int channel, const char *animName ) {
+	idThread::ReturnInt( Quake4PlayAnim( animName, true ) );
+}
+
+void idAnimatedEntity::Event_Quake4AnimDone( int channel, int blendFrames ) {
+	idThread::ReturnInt( animator.CurrentAnim( ANIMCHANNEL_ALL )->IsDone( gameLocal.time + FRAME2MS( blendFrames ) ) );
+}
+
+void idAnimatedEntity::Event_Quake4HasAnim( int channel, const char *animName ) {
+	idThread::ReturnFloat( animator.GetAnim( animName ) ? 1.0f : 0.0f );
+}
+
+void idAnimatedEntity::Event_SetAnimRate( float rate ) {
+	animator.SetQuake4Rate( rate );
 }
 
 /*

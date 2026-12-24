@@ -1855,6 +1855,9 @@ void idQuake4Tether::Event_Activate( idEntity *activator ) {
 		idEntity *ent = targets[ i ].GetEntity();
 
 		if ( ent && ent->IsType( idAI::Type ) ) {
+			if ( ent->IsHidden() && ent->spawnArgs.GetBool( "hide" ) ) {
+				ent->ProcessEvent( &EV_Activate, activator );
+			}
 			static_cast<idAI *>( ent )->Quake4SetTether( this );
 		} else if ( ent ) {
 			ent->ProcessEvent( &EV_Activate, activator );
@@ -1971,7 +1974,8 @@ void idQuake4AITrigger::Event_Check( void ) {
 		const idAI *character = ent ? static_cast<const idAI *>( ent ) : NULL;
 		const bool gone = !character || character->health <= 0;
 
-		if ( dead ? gone : !gone && ( !tether || character->Quake4InTether() ) && ( !stop || character->Quake4Stands() ) ) {
+		// one that has yet to come out is nowhere
+		if ( dead ? gone : !gone && !character->IsHidden() && ( !tether || character->Quake4InTether() ) && ( !stop || character->Quake4Stands() ) ) {
 			met++;
 		}
 	}

@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #define __AI_H__
 
 #include "ai/quake4_ai.h"
+#include "Fx.h"
 
 #include "physics/Physics_Monster.h"
 #include "Entity.h"
@@ -441,6 +442,7 @@ protected:
 	idEntityPtr<idEntity>	quake4OrderEnt;
 	idEntityPtr<idEntity>	quake4Leader;
 	idEntityPtr<idEntity>	quake4Tether;
+	idQuake4Lamp			quake4Lamp;
 
 	// script variables
 	idScriptBool			AI_TALK;
@@ -477,6 +479,19 @@ protected:
 	void					Event_Quake4Follow( void );
 	void					Event_Quake4Tether( void );
 	void					Event_Quake4Prey( void );
+	void					Event_Quake4LookAt( idEntity *ent );
+	void					Event_Quake4SetMoveSpeed( float pace );
+	void					Event_Quake4EnableMovement( void );
+	void					Event_Quake4DisableMovement( void );
+	void					Event_Quake4EnableTarget( void );
+	void					Event_Quake4DisableTarget( void );
+	void					Event_Quake4EnableHeal( void );
+	void					Event_Quake4DisableHeal( void );
+	void					Event_Quake4TakePatient( idEntity *patient );
+	void					Event_Quake4Heal( int step );
+	void					Event_Quake4Pace( int pace );
+	void					Event_Quake4Flashlight( int on );
+	int						Quake4HealTo( bool asked ) const;
 	void					Event_Quake4Order( int which );
 	void					Event_Quake4OrderAnim( void );
 	void					Event_Quake4OrderMove( void );
@@ -492,6 +507,7 @@ protected:
 	void					Event_ScriptedFace( idEntity *ent, float endWithIdle );
 	void					Event_ScriptedStop( void );
 	void					Event_Speak( const char *speech );
+	void					Event_SpeakRandom( const char *speech );
 	virtual void			Event_IsSpeaking( void );
 	void					Event_SetLeader( idEntity *ent );
 	void					Event_GetLeader( void );

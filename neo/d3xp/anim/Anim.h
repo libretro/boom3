@@ -551,6 +551,7 @@ public:
 	void						Clear( int channelNum, int currentTime, int cleartime );
 	void						SetFrame( int channelNum, int animnum, int frame, int currenttime, int blendtime );
 	void						CycleAnim( int channelNum, int animnum, int currenttime, int blendtime );
+	void						SetQuake4Rate( float rate );
 	void						PlayAnim( int channelNum, int animnum, int currenttime, int blendTime );
 
 								// copies the current anim from fromChannelNum to channelNum.
@@ -602,6 +603,7 @@ private:
 	mutable bool				stoppedAnimatingUpdate;
 	bool						removeOriginOffset;
 	bool						forceUpdate;
+	float						quake4Rate;
 
 	idBounds					frameBounds;
 

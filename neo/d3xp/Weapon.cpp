@@ -71,6 +71,8 @@ const idEventDef EV_Weapon_WeaponHolstered( "weaponHolstered" );
 const idEventDef EV_Weapon_WeaponRising( "weaponRising" );
 const idEventDef EV_Weapon_WeaponLowering( "weaponLowering" );
 const idEventDef EV_Weapon_Flashlight( "flashlight", "d" );
+const idEventDef EV_Weapon_Quake4Lamp( "quake4Lamp", NULL, 'd' );
+const idEventDef EV_Weapon_Quake4Alt( "quake4Alt", "d" );
 const idEventDef EV_Weapon_LaunchProjectiles( "launchProjectiles", "dffff" );
 const idEventDef EV_Weapon_CreateProjectile( "createProjectile", NULL, 'e' );
 const idEventDef EV_Weapon_EjectBrass( "ejectBrass" );
@@ -124,6 +126,8 @@ CLASS_DECLARATION( idAnimatedEntity, idWeapon )
 	EVENT( EV_Weapon_Next,						idWeapon::Event_Next )
 	EVENT( EV_SetSkin,							idWeapon::Event_SetSkin )
 	EVENT( EV_Weapon_Flashlight,				idWeapon::Event_Flashlight )
+	EVENT( EV_Weapon_Quake4Lamp,				idWeapon::Event_Quake4Lamp )
+	EVENT( EV_Weapon_Quake4Alt,					idWeapon::Event_Quake4Alt )
 	EVENT( EV_Light_GetLightParm,				idWeapon::Event_GetLightParm )
 	EVENT( EV_Light_SetLightParm,				idWeapon::Event_SetLightParm )
 	EVENT( EV_Light_SetLightParms,				idWeapon::Event_SetLightParms )
@@ -305,6 +309,9 @@ idWeapon::Save
 void idWeapon::Save( idSaveGame *savefile ) const {
 	if ( com_quake4 ) {
 		savefile->WriteInt( quake4Beam );
+		quake4Lamp.Save( savefile );
+		savefile->WriteJoint( quake4LampJoint );
+		savefile->WriteDict( &quake4AltDict );
 	}
 
 	savefile->WriteInt( status );
@@ -462,6 +469,11 @@ idWeapon::Restore
 void idWeapon::Restore( idRestoreGame *savefile ) {
 	if ( com_quake4 ) {
 		savefile->ReadInt( quake4Beam );
+		quake4Lamp.Restore( savefile );
+		savefile->ReadJoint( quake4LampJoint );
+		savefile->ReadDict( &quake4AltDict );
+		quake4LampPressed = false;
+		quake4Alt = false;
 	}
 
 	savefile->ReadInt( (int &)status );
@@ -685,6 +697,9 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 		}
 	}
 #endif
+	if ( com_quake4 ) {
+		Quake4FindZoomGui();
+	}
 }
 
 /***********************************************************************
@@ -703,6 +718,10 @@ void idWeapon::Clear( void ) {
 		gameLocal.quake4Effects->Stop( this, "" );
 	}
 	quake4Beam = 0;
+	quake4LampPressed = false;
+	quake4Alt = false;
+	quake4LampJoint = INVALID_JOINT;
+	quake4ZoomGui = NULL;
 	CancelEvents( &EV_Weapon_Clear );
 
 #if defined(BOOM3_VR)
@@ -1043,6 +1062,15 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		barrelJointView = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_barrel", flash ) );
 		flashJointView = animator.GetJointHandle( flash );
 		ejectJointView = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_eject", "eject" ) );
+		quake4LampJoint = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_flashlight" ) );
+		quake4Lamp.Setup( weaponDef->dict );
+		ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
+		Quake4FindZoomGui();
+		quake4AltDict.Clear();
+		const idDict *alt = gameLocal.FindEntityDefDict( weaponDef->dict.GetString( "def_altProjectile" ), false );
+		if ( alt ) {
+			quake4AltDict = *alt;
+		}
 	}
 	guiLightJointView = animator.GetJointHandle( "guiLight" );
 	ventLightJointView = animator.GetJointHandle( "ventLight" );
@@ -1244,6 +1272,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	spawnArgs = weaponDef->dict;
 	if ( com_quake4 ) {
 		HideMeshes();
+		ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
 	}
 
 	shader = spawnArgs.GetString( "snd_hum" );
@@ -2430,6 +2459,16 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		grabberState = grabber.Update( owner, hide );
 	}
 
+	if ( com_quake4 ) {
+		// at the gun, the way the player looks
+		idVec3 lampOrigin = playerViewOrigin;
+		idMat3 lampAxis;
+		if ( quake4LampJoint != INVALID_JOINT ) {
+			GetGlobalJointTransform( true, quake4LampJoint, lampOrigin, lampAxis );
+		}
+		quake4Lamp.Present( lampOrigin, playerViewAxis, IsHidden() || ( !showViewModel && !owner->Quake4ScopeUp() ) );
+	}
+
 	// remove the muzzle flash light when it's done
 	if ( ( !lightOn && ( gameLocal.time >= muzzleFlashEnd ) ) || IsHidden() ) {
 		if ( muzzleFlashHandle != -1 ) {
@@ -3405,6 +3444,10 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		return;
 	}
 
+	if ( com_quake4 && owner->Quake4ScopeUp() && weaponDef->dict.FindKey( "spreadZoom" ) ) {
+		spread = weaponDef->dict.GetFloat( "spreadZoom" );
+	}
+
 	if ( !projectileDict.GetNumKeyVals() ) {
 		const char *classname = weaponDef->dict.GetString( "classname" );
 		gameLocal.Warning( "No projectile defined on '%s'", classname );
@@ -3577,6 +3620,57 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 
 /*
 ================
+idWeapon::Quake4FindZoomGui
+================
+*/
+void idWeapon::Quake4FindZoomGui( void ) {
+	quake4ZoomGui = NULL;
+	if ( weaponDef && weaponDef->dict.GetFloat( "zoomFov" ) > 0.0f && weaponDef->dict.GetString( "gui_zoom" )[ 0 ] ) {
+		quake4ZoomGui = uiManager->FindGui( weaponDef->dict.GetString( "gui_zoom" ), true );
+	}
+}
+
+/*
+================
+idWeapon::Quake4ToggleLamp
+================
+*/
+void idWeapon::Quake4ToggleLamp( void ) {
+	if ( !quake4Lamp.Works() || IsHidden() ) {
+		return;
+	}
+	quake4Lamp.Turn( !quake4Lamp.IsOn() );
+	quake4LampPressed = true;
+	ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
+	StartSoundShader( declManager->FindSound( weaponDef->dict.GetString( "snd_flashlight", "weapon_blaster_flashlight" ) ), SND_CHANNEL_ITEM, 0, false, NULL );
+}
+
+void idWeapon::Event_Quake4Lamp( void ) {
+	idThread::ReturnInt( quake4LampPressed );
+	quake4LampPressed = false;
+}
+
+void idWeapon::Event_Quake4Alt( int alt ) {
+	if ( ( alt != 0 ) == quake4Alt || !quake4AltDict.GetNumKeyVals() ) {
+		return;
+	}
+	idDict other;
+	other.TransferKeyValues( projectileDict );
+	projectileDict.TransferKeyValues( quake4AltDict );
+	quake4AltDict.TransferKeyValues( other );
+	quake4Alt = !quake4Alt;
+}
+
+bool idWeapon::Quake4Zooms( void ) const {
+	return weaponDef && weaponDef->dict.GetFloat( "zoomFov" ) > 0.0f && !IsHidden();
+}
+
+float idWeapon::Quake4ZoomTime( void ) const {
+	return SEC2MS( weaponDef ? weaponDef->dict.GetFloat( "zoomTime", "0.1" ) : 0.1f );
+}
+
+/*
+================
 idWeapon::Quake4Fire
 
 What is seen of a shot at the weapon
@@ -3584,7 +3678,7 @@ What is seen of a shot at the weapon
 */
 void idWeapon::Quake4Fire( const idVec3 &from, const idVec3 &dir ) {
 	const idDict &def = weaponDef->dict;
-	const char *flash = def.GetString( "fx_muzzleflash", def.GetString( "fx_normalflash" ) );
+	const char *flash = def.GetString( "fx_muzzleflash", def.GetString( quake4Alt ? "fx_chargedflash" : "fx_normalflash" ) );
 	const char *beam = def.GetString( "fx_trail" );
 
 	if ( flash[ 0 ] ) {

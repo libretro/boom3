@@ -1000,6 +1000,7 @@ void idForceField::Event_FindTargets( void ) {
 const idEventDef EV_Animated_Start( "<start>" );
 const idEventDef EV_LaunchMissiles( "launchMissiles", "ssssdf" );
 const idEventDef EV_LaunchMissilesUpdate( "<launchMissiles>", "dddd" );
+extern const idEventDef EV_AnimDone;
 const idEventDef EV_AnimDone( "<AnimDone>", "d" );
 const idEventDef EV_StartRagdoll( "startRagdoll" );
 const idEventDef EV_SetAnimation( "setAnimation", "s" );
