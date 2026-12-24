@@ -335,8 +335,22 @@ reference frames stay the same.
   code for leaves something of its name for scripts to find
   (`idGameLocal::SpawnEntityDef`), a script event nothing responds to
   does nothing (`idEventDef::DefineScriptEvents`), and the level goes on.
-- Its player and weapons are script objects, as Doom 3's are:
-  `neo/d3xp/script/quake4_script.c`.
+- Its player, weapons and characters are script objects, as Doom 3's
+  are: `neo/d3xp/script/quake4_script.c`. All characters are one object,
+  `quake4_actor` on `idAI`. What one can do is in its def (`action_*`
+  keys), and which of it comes next is decided in
+  `neo/d3xp/ai/quake4_ai.c`, tested by `tools/quake4_ai`.
+- **A character has its place in saves.** What is added to `idAI` or any
+  other class for it is saved behind `com_quake4`, so Doom 3's saves
+  stay as they are.
+
+## Copies of the scene
+
+`_currentRender`, `_scratch` and the like count rows from the bottom in
+materials and in the game, as GL has them. The Vulkan and Direct3D
+renderers keep them from the top; `RB_VK_CopyTextureMatrix` turns a
+stage's texture coordinates round, by `idImage::copyHeight`. A shader
+that reads one by screen position does it by itself.
 
 ## libretro-common: RetroArch first
 

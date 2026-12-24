@@ -171,7 +171,57 @@ const idEventDef AI_GetEmitter( "getEmitter", "s", 'e' );
 const idEventDef AI_StopEmitter( "stopEmitter", "s" );
 
 
+// Quake 4's, and those its characters' script has of what the def says
+const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
+const idEventDef AI_Quake4Reach( "quake4Reach", NULL, 'f' );
+const idEventDef AI_Quake4Follow( "quake4Follow", NULL, 'd' );
+const idEventDef AI_Quake4Order( "quake4Order", "d", 'd' );
+const idEventDef AI_Quake4OrderAnim( "quake4OrderAnim", NULL, 's' );
+const idEventDef AI_Quake4OrderMove( "quake4OrderMove" );
+const idEventDef AI_Quake4Calm( "quake4Calm", NULL, 's' );
+const idEventDef AI_ForcePosture( "forcePosture", "d" );
+const idEventDef AI_SetPassivePrefix( "setPassivePrefix", "s" );
+const idEventDef AI_Quake4OrderFace( "quake4OrderFace" );
+const idEventDef AI_Quake4OrderNear( "quake4OrderNear", NULL, 'd' );
+const idEventDef AI_Quake4OrderDone( "quake4OrderDone" );
+const idEventDef AI_Quake4RunKey( "quake4RunKey", "s" );
+const idEventDef AI_ScriptedAnim( "scriptedAnim", "sfff" );
+const idEventDef AI_ScriptedMove( "scriptedMove", "eff" );
+const idEventDef AI_ScriptedFace( "scriptedFace", "ef" );
+const idEventDef AI_ScriptedStop( "scriptedStop" );
+const idEventDef AI_Speak( "speak", "s" );
+const idEventDef AI_SetLeader( "setLeader", "E" );
+const idEventDef AI_GetLeader( "getLeader", NULL, 'e' );
+const idEventDef AI_BecomePassive( "becomePassive", "f" );
+const idEventDef AI_BecomeAggressive( "becomeAggressive" );
+const idEventDef AI_SetUndying( "setUndying", "f" );
+const idEventDef AI_TakeDamage( "takeDamage", "f" );
+
 CLASS_DECLARATION( idActor, idAI )
+	EVENT( AI_Quake4Action,						idAI::Event_Quake4Action )
+	EVENT( AI_Quake4Reach,						idAI::Event_Quake4Reach )
+	EVENT( AI_Quake4Follow,						idAI::Event_Quake4Follow )
+	EVENT( AI_Quake4Order,						idAI::Event_Quake4Order )
+	EVENT( AI_Quake4OrderAnim,					idAI::Event_Quake4OrderAnim )
+	EVENT( AI_Quake4OrderMove,					idAI::Event_Quake4OrderMove )
+	EVENT( AI_Quake4Calm,						idAI::Event_Quake4Calm )
+	EVENT( AI_ForcePosture,						idAI::Event_ForcePosture )
+	EVENT( AI_SetPassivePrefix,					idAI::Event_SetPassivePrefix )
+	EVENT( AI_Quake4OrderFace,					idAI::Event_Quake4OrderFace )
+	EVENT( AI_Quake4OrderNear,					idAI::Event_Quake4OrderNear )
+	EVENT( AI_Quake4OrderDone,					idAI::Event_Quake4OrderDone )
+	EVENT( AI_Quake4RunKey,						idAI::Event_Quake4RunKey )
+	EVENT( AI_ScriptedAnim,						idAI::Event_ScriptedAnim )
+	EVENT( AI_ScriptedMove,						idAI::Event_ScriptedMove )
+	EVENT( AI_ScriptedFace,						idAI::Event_ScriptedFace )
+	EVENT( AI_ScriptedStop,						idAI::Event_ScriptedStop )
+	EVENT( AI_Speak,							idAI::Event_Speak )
+	EVENT( AI_SetLeader,						idAI::Event_SetLeader )
+	EVENT( AI_GetLeader,						idAI::Event_GetLeader )
+	EVENT( AI_BecomePassive,					idAI::Event_BecomePassive )
+	EVENT( AI_BecomeAggressive,					idAI::Event_BecomeAggressive )
+	EVENT( AI_SetUndying,						idAI::Event_SetUndying )
+	EVENT( AI_TakeDamage,						idAI::Event_TakeDamage )
 	EVENT( EV_Activate,							idAI::Event_Activate )
 	EVENT( EV_Touch,							idAI::Event_Touch )
 	EVENT( AI_FindEnemy,						idAI::Event_FindEnemy )
@@ -528,6 +578,9 @@ idAI::Event_SetEnemy
 */
 void idAI::Event_SetEnemy( idEntity *ent ) {
 	if ( !ent ) {
+		ClearEnemy();
+	} else if ( com_quake4 && !ent->IsType( idActor::Type ) ) {
+		// a place to shoot at, for shots its script leads
 		ClearEnemy();
 	} else if ( !ent->IsType( idActor::Type ) ) {
 		gameLocal.Error( "'%s' is not an idActor (player or ai controlled character)", ent->name.c_str() );
@@ -1440,6 +1493,12 @@ idAI::Event_SetTalkState
 ================
 */
 void idAI::Event_SetTalkState( int state ) {
+	if ( com_quake4 ) {
+		// it has two more: 3 has it follow whoever speaks to it, or stop, and
+		// 5 is another kind of busy
+		quake4Mind.mind_follows = state == 3;
+		state = state < 3 ? state : state == 3 ? TALK_OK : TALK_BUSY;
+	}
 	if ( ( state < 0 ) || ( state >= NUM_TALK_STATES ) ) {
 		gameLocal.Error( "Invalid talk state (%d)", state );
 	}
@@ -2865,4 +2924,336 @@ void idAI::Event_GetEmitter( const char* name ) {
 
 void idAI::Event_StopEmitter( const char* name ) {
 	StopEmitter(name);
+}
+
+/*
+===============================================================================
+
+	Quake 4's characters. What one does next is chosen in quake4_ai.c, and
+	carried out by the script object "quake4_actor".
+
+===============================================================================
+*/
+
+/*
+=====================
+idAI::Quake4Init
+=====================
+*/
+void idAI::Quake4Init( void ) {
+	const char *actionName;
+
+	quake4_ai_init( &quake4Mind, gameLocal.random.RandomInt( 32768 ) + entityNumber );
+	quake4Mind.mind_passive = spawnArgs.GetBool( "passive" );
+	quake4CalmPrefix = "relaxed";
+	if ( spawnArgs.GetString( "lipsync_talk_primary" )[ 0 ] ) {
+		talk_state = TALK_OK;
+	}
+	quake4Mind.mind_undying = spawnArgs.GetBool( "undying" );
+	for ( int i = 0; ( actionName = quake4_ai_action_name( i ) ) != NULL; i++ ) {
+		const idStr key = va( "action_%s", actionName );
+		if ( !spawnArgs.GetBool( key ) || !animator.HasAnim( spawnArgs.GetString( key + "_anim" ) ) ) {
+			continue;
+		}
+		float rate = spawnArgs.GetFloat( key + "_rate" );
+		if ( rate <= 0.0f && !idStr::Icmp( actionName, "rangedAttack" ) ) {
+			rate = spawnArgs.GetFloat( "actionTimer_rangedAttack_rate" );
+		}
+		quake4_ai_enable( &quake4Mind, i, spawnArgs.GetFloat( key + "_minRange" ), spawnArgs.GetFloat( key + "_maxRange", "-1" ),
+			rate, spawnArgs.GetFloat( key + "_chance" ) );
+	}
+}
+
+/*
+=====================
+idAI::Quake4Attack
+
+One shot or blow of an attack: "def_attack_<name>" says what it is
+=====================
+*/
+void idAI::Quake4Attack( const char *attackName, const char *jointName ) {
+	const char *defName = spawnArgs.GetString( va( "def_attack_%s", attackName ) );
+	const idDict *def = defName[ 0 ] ? gameLocal.FindEntityDefDict( defName, false ) : NULL;
+	idEntity *ent;
+	idVec3 muzzle, dir;
+	idMat3 axis = viewAxis;
+	if ( !def || ( health <= 0 ) ) {
+		return;
+	}
+	if ( !jointName[ 0 ] ) {
+		AttackMelee( defName );
+		return;
+	}
+
+	idDict args = *def;
+	if ( !args.GetString( "spawnclass" )[ 0 ] || !idStr::Icmp( args.GetString( "spawnclass" ), "rvHitScan" ) ) {
+		idProjectile::MakeHitscan( args );
+	}
+	if ( animator.GetJointHandle( jointName ) == INVALID_JOINT ) {
+		jointName = "";
+	}
+	GetMuzzle( jointName, muzzle, axis );
+
+	idActor *target = enemy.GetEntity();
+	dir = axis[ 0 ];
+	if ( target && !spawnArgs.GetBool( va( "attack_%s_lockToJoint", attackName ) ) ) {
+		idVec3 chest, eyes;
+		target->GetAIAimTargets( AI_ENEMY_VISIBLE ? target->GetPhysics()->GetOrigin() : lastVisibleEnemyPos, chest, eyes );
+		dir = chest - muzzle;
+		dir.Normalize();
+	}
+	// how many degrees it can be off by
+	const float off = idMath::Sin( DEG2RAD( spawnArgs.GetFloat( va( "attack_%s_accuracy", attackName ), "2" )
+		+ spawnArgs.GetFloat( va( "attack_%s_spread", attackName ) ) ) );
+	dir += off * idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() );
+	dir.Normalize();
+
+	gameLocal.SpawnEntityDef( args, &ent, false );
+	if ( !ent || !ent->IsType( idProjectile::Type ) ) {
+		delete ent;
+		return;
+	}
+	// from inside of it, so not through a wall it stands against
+	trace_t tr;
+	idProjectile *shot = static_cast<idProjectile *>( ent );
+	const idVec3 center = physicsObj.GetAbsBounds().GetCenter();
+	shot->Create( this, muzzle, dir );
+	gameLocal.clip.Translation( tr, center, muzzle, shot->GetPhysics()->GetClipModel(), shot->GetPhysics()->GetClipModel()->GetAxis(), MASK_SHOT_RENDERMODEL, this );
+	shot->Launch( tr.endpos, dir, vec3_origin );
+	TriggerWeaponEffects( tr.endpos );
+	lastAttackTime = gameLocal.time;
+}
+
+/*
+=====================
+idAI::Quake4Speak
+
+A line is a sound of the name of its lip movements, or a key of the def
+that has it
+=====================
+*/
+void idAI::Quake4Speak( const char *speech ) {
+	const idSoundShader *shader;
+	int length;
+
+	quake4Mind.mind_speak_end = gameLocal.time + 500;
+	speech = spawnArgs.GetString( speech, speech );
+	if ( !speech[ 0 ] ) {
+		return;
+	}
+	shader = declManager->FindSound( speech, false );
+	if ( !shader ) {
+		return;
+	}
+	idEntity *mouth = head.GetEntity() ? static_cast<idEntity *>( head.GetEntity() ) : this;
+	mouth->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, &length );
+	quake4Mind.mind_speak_end = gameLocal.time + length;
+}
+
+/*
+=====================
+idAI::Quake4Talk
+
+The player speaks to it
+=====================
+*/
+void idAI::Quake4Talk( void ) {
+	const int count = quake4Mind.mind_talked++;
+	const char *speech = "";
+
+	if ( quake4Mind.mind_follows ) {
+		quake4Leader = quake4Leader.GetEntity() ? NULL : static_cast<idEntity *>( gameLocal.GetLocalPlayer() );
+	}
+
+	if ( gameLocal.time < quake4Mind.mind_speak_end ) {
+		return;
+	}
+	if ( count == 0 ) {
+		speech = spawnArgs.GetString( "lipsync_talk_primary" );
+	} else if ( count == 1 ) {
+		speech = spawnArgs.GetString( "lipsync_talk_secondary" );
+	}
+	for ( int i = 0; !speech[ 0 ] && i < 3; i++ ) {
+		speech = spawnArgs.GetString( va( "lipsync_talk_loop%d", ( count + i ) % 3 + 1 ) );
+	}
+	Quake4Speak( speech );
+}
+
+/*
+=====================
+idAI::Quake4Order
+
+What a script says goes before what it would do
+=====================
+*/
+void idAI::Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animName, bool loop, bool endWithIdle, float blendFrames, float distance ) {
+	if ( AI_DEAD ) {
+		return;
+	}
+	quake4_ai_order( &quake4Mind, kind, loop, endWithIdle, idMath::FtoiFast( blendFrames ), distance );
+	quake4OrderEnt = ent;
+	quake4OrderAnim = animName;
+	SetState( kind == QUAKE4_AI_ORDER_NONE ? "state_Idle" : "state_Ordered" );
+}
+
+void idAI::Event_Quake4Action( void ) {
+	const idActor *target = enemy.GetEntity();
+	int action = -1;
+	if ( target ) {
+		// between the two of them, not their centers
+		const float range = ( target->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast()
+			- 0.5f * ( target->GetPhysics()->GetBounds()[ 1 ].x + physicsObj.GetBounds()[ 1 ].x );
+		action = quake4_ai_choose( &quake4Mind, gameLocal.time, range, AI_ENEMY_VISIBLE, AI_DAMAGE );
+		AI_DAMAGE = false;
+	}
+	idThread::ReturnString( action >= 0 ? spawnArgs.GetString( va( "action_%s_anim", quake4_ai_action_name( action ) ) ) : "" );
+}
+
+void idAI::Event_Quake4Reach( void ) {
+	idThread::ReturnFloat( 0.75f * quake4_ai_reach( &quake4Mind ) );
+}
+
+/*
+=====================
+idAI::Event_Quake4Follow
+
+Stays near who leads it: 0 where it is, 1 walks there, 2 runs
+=====================
+*/
+void idAI::Event_Quake4Follow( void ) {
+	idEntity *leader = quake4Leader.GetEntity();
+	int pace = 0;
+
+	if ( leader && !quake4Mind.order_active ) {
+		const float distance = ( leader->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast();
+		if ( distance > ( AI_FORWARD ? 110.0f : 200.0f ) ) {
+			pace = distance > 300.0f ? 2 : 1;
+			MoveToEntity( leader );
+		} else if ( AI_FORWARD ) {
+			StopMove( MOVE_STATUS_DONE );
+		}
+	}
+	idThread::ReturnInt( pace );
+}
+
+void idAI::Event_Quake4Order( int which ) {
+	const int values[] = { quake4Mind.order_kind, quake4Mind.order_loop, quake4Mind.order_end_idle, quake4Mind.order_blend, quake4Mind.mind_passive };
+
+	idThread::ReturnInt( which >= 0 && which < 5 ? values[ which ] : 0 );
+}
+
+void idAI::Event_Quake4OrderAnim( void ) {
+	idThread::ReturnString( quake4OrderAnim );
+}
+
+void idAI::Event_Quake4Calm( void ) {
+	idThread::ReturnString( quake4CalmPrefix );
+}
+
+void idAI::Event_ForcePosture( int posture ) {
+	static const char * const prefixes[] = { "relaxed", "unarmed", "at_attention" };
+
+	quake4CalmPrefix = posture >= 7 && posture <= 9 ? prefixes[ posture - 7 ] : "relaxed";
+}
+
+void idAI::Event_SetPassivePrefix( const char *animNamePrefix ) {
+	quake4CalmPrefix = animNamePrefix;
+}
+
+void idAI::Event_Quake4OrderMove( void ) {
+	MoveToEntity( quake4OrderEnt.GetEntity() );
+}
+
+void idAI::Event_Quake4OrderFace( void ) {
+	FaceEntity( quake4OrderEnt.GetEntity() );
+}
+
+void idAI::Event_Quake4OrderNear( void ) {
+	const idEntity *ent = quake4OrderEnt.GetEntity();
+
+	idThread::ReturnInt( !ent || AI_MOVE_DONE
+		|| ( ent->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast() < Max( quake4Mind.order_distance, 24.0f ) );
+}
+
+void idAI::Event_Quake4OrderDone( void ) {
+	quake4_ai_order_done( &quake4Mind );
+}
+
+void idAI::Event_Quake4RunKey( const char *keyName ) {
+	const char *funcname = spawnArgs.GetString( keyName );
+	const function_t *func = funcname[ 0 ] ? gameLocal.program.FindFunction( funcname ) : NULL;
+
+	if ( func ) {
+		idThread *thread = new idThread();
+		if ( func->type->NumParameters() == 1 ) {
+			thread->CallFunction( this, func, false );
+		} else {
+			thread->CallFunction( func, false );
+		}
+		thread->DelayedStart( 0 );
+	}
+}
+
+void idAI::Event_ScriptedAnim( const char *animName, float blendFrames, float loop, float endWithIdle ) {
+	if ( !animator.HasAnim( animName ) ) {
+		gameLocal.DPrintf( "no '%s' for '%s' to play\n", animName, name.c_str() );
+		return;
+	}
+	Quake4Order( QUAKE4_AI_ORDER_ANIM, NULL, animName, loop != 0.0f, endWithIdle != 0.0f, blendFrames, 0.0f );
+}
+
+void idAI::Event_ScriptedMove( idEntity *ent, float minDist, float endWithIdle ) {
+	Quake4Order( QUAKE4_AI_ORDER_MOVE, ent, "", false, endWithIdle != 0.0f, 0.0f, minDist );
+}
+
+void idAI::Event_ScriptedFace( idEntity *ent, float endWithIdle ) {
+	Quake4Order( QUAKE4_AI_ORDER_FACE, ent, "", false, endWithIdle != 0.0f, 0.0f, 0.0f );
+}
+
+void idAI::Event_ScriptedStop( void ) {
+	Quake4Order( QUAKE4_AI_ORDER_NONE, NULL, "", false, false, 0.0f, 0.0f );
+}
+
+void idAI::Event_ScriptedDone( void ) {
+	if ( quake4Mind.order_active && quake4Mind.order_loop == 0 ) {
+		idThread::ReturnInt( 0 );
+	} else if ( quake4Mind.order_kind == QUAKE4_AI_ORDER_NONE ) {
+		idEntity::Event_ScriptedDone();
+	} else {
+		quake4Mind.order_kind = QUAKE4_AI_ORDER_NONE;
+		idThread::ReturnInt( 1 );
+	}
+}
+
+void idAI::Event_Speak( const char *speech ) {
+	Quake4Speak( speech );
+}
+
+void idAI::Event_IsSpeaking( void ) {
+	idThread::ReturnInt( gameLocal.time < quake4Mind.mind_speak_end );
+}
+
+void idAI::Event_SetLeader( idEntity *ent ) {
+	quake4Leader = ent;
+}
+
+void idAI::Event_GetLeader( void ) {
+	idThread::ReturnEntity( quake4Leader.GetEntity() );
+}
+
+void idAI::Event_BecomePassive( float ignoreEnemies ) {
+	quake4Mind.mind_passive = 1;
+	ClearEnemy();
+}
+
+void idAI::Event_BecomeAggressive( void ) {
+	quake4Mind.mind_passive = 0;
+}
+
+void idAI::Event_SetUndying( float yes ) {
+	quake4Mind.mind_undying = yes != 0.0f;
+}
+
+void idAI::Event_TakeDamage( float yes ) {
+	fl.takedamage = yes != 0.0f;
 }

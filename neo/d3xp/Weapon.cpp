@@ -1060,6 +1060,9 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		} else {
 			const char *spawnclass = projectileDef->dict.GetString( "spawnclass" );
 			idTypeInfo *cls = idClass::GetClass( spawnclass );
+			if ( !cls && com_quake4 ) {
+				cls = idGameLocal::Quake4Class( spawnclass );
+			}
 			if ( !cls || !cls->IsType( idProjectile::Type ) ) {
 				gameLocal.Warning( "Invalid spawnclass '%s' on projectile '%s' (used by weapon '%s')", spawnclass, projectileName, objectname );
 			} else {
@@ -1080,14 +1083,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 			projectileDict.Set( "def_damage", weaponDef->dict.GetString( "def_damage" ) );
 			projectileDict.Set( "range", weaponDef->dict.GetString( "range", "1600" ) );
 		}
-		projectileDict.Set( "spawnclass", "idProjectile" );
-		projectileDict.Set( "mins", "-1 -1 -1" );
-		projectileDict.Set( "maxs", "1 1 1" );
-		projectileDict.Set( "velocity", "20000 0 0" );
-		projectileDict.SetFloat( "fuse", projectileDict.GetFloat( "range", "10000" ) / 20000.0f );
-		projectileDict.Set( "mass", "1" );
-		projectileDict.Set( "detonate_on_world", "1" );
-		projectileDict.Set( "detonate_on_actor", "1" );
+		idProjectile::MakeHitscan( projectileDict );
 	}
 
 	// set up muzzleflash render light
@@ -1226,6 +1222,9 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	WEAPON_LOWERWEAPON.LinkTo(	scriptObject, "WEAPON_LOWERWEAPON" );
 
 	spawnArgs = weaponDef->dict;
+	if ( com_quake4 ) {
+		HideMeshes();
+	}
 
 	shader = spawnArgs.GetString( "snd_hum" );
 	if ( shader && *shader ) {

@@ -1026,6 +1026,25 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 
 /*
 ================
+idProjectile::MakeHitscan
+
+Of the def of a bullet that has no flight, as Quake 4's are, one that is
+there the same frame
+================
+*/
+void idProjectile::MakeHitscan( idDict &projectile ) {
+	projectile.Set( "spawnclass", "idProjectile" );
+	projectile.Set( "mins", "-1 -1 -1" );
+	projectile.Set( "maxs", "1 1 1" );
+	projectile.Set( "velocity", "20000 0 0" );
+	projectile.SetFloat( "fuse", projectile.GetFloat( "range", "10000" ) / 20000.0f );
+	projectile.Set( "mass", "1" );
+	projectile.Set( "detonate_on_world", "1" );
+	projectile.Set( "detonate_on_actor", "1" );
+}
+
+/*
+================
 idProjectile::GetVelocity
 ================
 */

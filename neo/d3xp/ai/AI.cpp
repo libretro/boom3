@@ -289,6 +289,7 @@ idAI::idAI
 =====================
 */
 idAI::idAI() {
+	quake4_ai_init( &quake4Mind, 0 );
 	aas					= NULL;
 	travelFlags			= TFL_WALK|TFL_AIR;
 
@@ -550,6 +551,14 @@ void idAI::Save( idSaveGame *savefile ) const {
 	}
 
 	harvestEnt.Save( savefile);
+
+	if ( com_quake4 ) {
+		savefile->Write( &quake4Mind, sizeof( quake4Mind ) );
+		savefile->WriteString( quake4OrderAnim );
+		savefile->WriteString( quake4CalmPrefix );
+		quake4OrderEnt.Save( savefile );
+		quake4Leader.Save( savefile );
+	}
 }
 
 /*
@@ -746,6 +755,14 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	}
 
 	harvestEnt.Restore(savefile);
+
+	if ( com_quake4 ) {
+		savefile->Read( &quake4Mind, sizeof( quake4Mind ) );
+		savefile->ReadString( quake4OrderAnim );
+		savefile->ReadString( quake4CalmPrefix );
+		quake4OrderEnt.Restore( savefile );
+		quake4Leader.Restore( savefile );
+	}
 }
 
 /*
@@ -982,6 +999,13 @@ void idAI::Spawn( void ) {
 	StopMove( MOVE_STATUS_DONE );
 
 	spawnArgs.GetBool( "spawnClearMoveables", "0", spawnClearMoveables );
+
+	if ( com_quake4 ) {
+		Quake4Init();
+		if ( spawnArgs.GetString( "script_init" )[ 0 ] ) {
+			PostEventMS( &AI_Quake4RunKey, 0, "script_init" );
+		}
+	}
 }
 
 
@@ -3361,6 +3385,11 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	idAngles ang;
 	const char *modelDeath;
 
+	if ( quake4Mind.mind_undying ) {
+		health = 1;		// one the story needs
+		return;
+	}
+
 	// make sure the monster is activated
 	EndAttack();
 
@@ -3567,6 +3596,11 @@ void idAI::Activate( idEntity *activator ) {
 	if ( num_cinematics ) {
 		PlayCinematic();
 	} else {
+		if ( com_quake4 && IsHidden() && spawnArgs.GetBool( "hide" ) ) {
+			// it was waiting for this
+			Event_BecomeSolid();
+			Show();
+		}
 		AI_ACTIVATED = true;
 		if ( !activator || !activator->IsType( idPlayer::Type ) ) {
 			player = gameLocal.GetLocalPlayer();
@@ -3628,6 +3662,11 @@ void idAI::TalkTo( idActor *actor ) {
 	// Wake up monsters that are pretending to be NPC's
 	if ( team == 1 && actor->team != team )
 		ProcessEvent( &EV_Activate, actor );
+
+	if ( com_quake4 ) {
+		Quake4Talk();
+		return;
+	}
 
 	talkTarget = actor;
 	if ( actor )

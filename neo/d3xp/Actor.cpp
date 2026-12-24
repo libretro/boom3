@@ -738,7 +738,8 @@ void idActor::SetupHead( void ) {
 		origin = renderEntity.origin + ( origin + modelOffset ) * renderEntity.axis;
 		attach.ent = headEnt;
 		headEnt->SetOrigin( origin );
-		headEnt->SetAxis( renderEntity.axis );
+		// Quake 4's heads are modelled from the joint they are on
+		headEnt->SetAxis( com_quake4 ? axis * renderEntity.axis : renderEntity.axis );
 		headEnt->BindToJoint( this, joint, true );
 	}
 }

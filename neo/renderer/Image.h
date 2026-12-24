@@ -318,6 +318,7 @@ public:
 
 	// data for listImages
 	int					uploadWidth, uploadHeight, uploadDepth;	// after power of two, downsample, and MAX_TEXTURE_SIZE
+	int					copyHeight;				// rows of the last copy of the scene in here, 0 if it is no copy
 	int					internalFormat;
 
 	idImage				*cacheUsagePrev, *cacheUsageNext;	// for dynamic cache purging of old images
@@ -356,6 +357,7 @@ ID_INLINE idImage::idImage() {
 	bindCount = 0;
 	uploadWidth = uploadHeight = uploadDepth = 0;
 	internalFormat = 0;
+	copyHeight = 0;
 	cacheUsagePrev = cacheUsageNext = NULL;
 	hashNext = NULL;
 	refCount = 0;

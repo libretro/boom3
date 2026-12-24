@@ -1,0 +1,167 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+#include <stddef.h>
+#include <string.h>
+
+#include "quake4_ai.h"
+
+typedef struct {
+	const char			*name;
+	quake4_ai_kind_t	kind;
+	float				rate;		/* seconds, where the def has none */
+} quake4_ai_table_t;
+
+/* In the order they are thought of. */
+static const quake4_ai_table_t quake4_ai_table[QUAKE4_AI_ACTIONS] = {
+	{ "meleeAttack",		QUAKE4_AI_MELEE,	0.2f },
+	{ "elbowAttack",		QUAKE4_AI_MELEE,	1.0f },
+	{ "meleeMoveAttack",	QUAKE4_AI_MELEE,	0.5f },
+	{ "popupAttack",		QUAKE4_AI_MELEE,	4.0f },
+	{ "leapAttack",			QUAKE4_AI_SPECIAL,	3.0f },
+	{ "chargeAttack",		QUAKE4_AI_SPECIAL,	4.0f },
+	{ "specialAttack",		QUAKE4_AI_SPECIAL,	5.0f },
+	{ "grenadeAttack",		QUAKE4_AI_SPECIAL,	4.0f },
+	{ "rocketAttack",		QUAKE4_AI_SPECIAL,	3.0f },
+	{ "missileAttack",		QUAKE4_AI_SPECIAL,	4.0f },
+	{ "railgunAttack",		QUAKE4_AI_SPECIAL,	6.0f },
+	{ "plasmaAttack",		QUAKE4_AI_SPECIAL,	3.0f },
+	{ "nailgunAttack",		QUAKE4_AI_RANGED,	1.0f },
+	{ "blasterAttack",		QUAKE4_AI_RANGED,	1.0f },
+	{ "mgunAttack",			QUAKE4_AI_RANGED,	1.0f },
+	{ "rangedAttack",		QUAKE4_AI_RANGED,	1.0f },
+	{ "jumpBack",			QUAKE4_AI_EVADE,	4.0f },
+	{ "evadeLeft",			QUAKE4_AI_EVADE,	3.0f },
+	{ "evadeRight",			QUAKE4_AI_EVADE,	3.0f },
+	{ "strafe",				QUAKE4_AI_EVADE,	3.0f },
+	{ "sidestepLeft",		QUAKE4_AI_EVADE,	5.0f },
+	{ "sidestepRight",		QUAKE4_AI_EVADE,	5.0f },
+	{ "dodge",				QUAKE4_AI_EVADE,	4.0f },
+	{ "angry",				QUAKE4_AI_EVADE,	10.0f }
+};
+
+const char *quake4_ai_action_name( int action ) {
+	if ( action < 0 || action >= QUAKE4_AI_ACTIONS ) {
+		return NULL;
+	}
+	return quake4_ai_table[action].name;
+}
+
+quake4_ai_kind_t quake4_ai_action_kind( int action ) {
+	return quake4_ai_table[action].kind;
+}
+
+/* 0 to just under 1. Every character has its own, so what one does is not
+ * changed by how many others there are. */
+static float quake4_ai_random( quake4_ai_mind_t *mind ) {
+	mind->mind_seed = ( mind->mind_seed * 1103515245U + 12345U ) & 0xffffffffU;
+	return (float)( ( mind->mind_seed >> 16 ) & 0x7fffU ) / 32768.0f;
+}
+
+void quake4_ai_init( quake4_ai_mind_t *mind, unsigned int seed ) {
+	memset( mind, 0, sizeof( *mind ) );
+	mind->mind_seed = seed;
+}
+
+void quake4_ai_enable( quake4_ai_mind_t *mind, int action, float min_range, float max_range, float rate, float chance ) {
+	quake4_ai_action_t *a;
+
+	if ( action < 0 || action >= QUAKE4_AI_ACTIONS ) {
+		return;
+	}
+	a = &mind->mind_actions[action];
+	if ( rate <= 0.0f ) {
+		rate = quake4_ai_table[action].rate;
+	}
+	/* some defs have a least distance beyond the greatest */
+	if ( max_range >= 0.0f && min_range > max_range ) {
+		min_range = 0.0f;
+	}
+	a->action_min_range = min_range;
+	a->action_max_range = max_range;
+	a->action_chance = chance > 0.0f ? chance : 1.0f;
+	a->action_delay = (int)( rate * 1000.0f );
+	a->action_ready = 0;
+	a->action_enabled = 1;
+}
+
+int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_seen, int hurt ) {
+	int i;
+
+	for ( i = 0; i < QUAKE4_AI_ACTIONS; i++ ) {
+		quake4_ai_action_t *a = &mind->mind_actions[i];
+		const quake4_ai_kind_t kind = quake4_ai_table[i].kind;
+
+		if ( !a->action_enabled || now < a->action_ready ) {
+			continue;
+		}
+		if ( range < a->action_min_range || ( a->action_max_range >= 0.0f && range > a->action_max_range ) ) {
+			continue;
+		}
+		if ( kind == QUAKE4_AI_EVADE ? !hurt : !enemy_seen ) {
+			continue;
+		}
+		/* asked again after as long whether it does it or not, or a small
+		 * chance would come up within a few frames */
+		a->action_ready = now + (int)( (float)a->action_delay * ( 0.75f + 0.5f * quake4_ai_random( mind ) ) );
+		if ( quake4_ai_random( mind ) >= a->action_chance ) {
+			continue;
+		}
+		return i;
+	}
+	return -1;
+}
+
+float quake4_ai_reach( const quake4_ai_mind_t *mind ) {
+	float reach = 0.0f;
+	int i;
+
+	for ( i = 0; i < QUAKE4_AI_ACTIONS; i++ ) {
+		const quake4_ai_action_t *a = &mind->mind_actions[i];
+
+		if ( !a->action_enabled || quake4_ai_table[i].kind != QUAKE4_AI_RANGED ) {
+			continue;
+		}
+		if ( a->action_max_range < 0.0f ) {
+			return 2000.0f;
+		}
+		if ( a->action_max_range > reach ) {
+			reach = a->action_max_range;
+		}
+	}
+	return reach;
+}
+
+void quake4_ai_order( quake4_ai_mind_t *mind, quake4_ai_order_t kind, int loop, int end_idle, int blend, float distance ) {
+	mind->order_kind = kind;
+	mind->order_active = kind != QUAKE4_AI_ORDER_NONE;
+	mind->order_loop = loop;
+	mind->order_end_idle = end_idle;
+	mind->order_blend = blend;
+	mind->order_distance = distance;
+}
+
+void quake4_ai_order_done( quake4_ai_mind_t *mind ) {
+	mind->order_active = 0;
+}

@@ -398,6 +398,11 @@ private:
 
 	int						mpGUIState;							// local cache to avoid systematic SetStateInt
 
+protected:
+	bool					ScriptedSecondOver( void );
+	virtual void			Event_ScriptedDone( void );
+	virtual void			Event_IsSpeaking( void );
+
 private:
 	void					FixupLocalizedStrings();
 
@@ -494,7 +499,6 @@ private:
 	void					Event_ClearTargetList( float destroy );
 	void					Event_AppendTarget( idEntity *ent );
 	void					Event_RemoveTarget( idEntity *ent );
-	void					Event_ScriptedDone( void );
 	void					Event_SetGui( int guiNum, const char *guiName);
 	void					Event_PrecacheGui( const char *guiName );
 	void					Event_GetGuiParm(int guiNum, const char *key);
@@ -551,6 +555,11 @@ public:
 		EVENT_ADD_DAMAGE_EFFECT = idEntity::EVENT_MAXEVENTS,
 		EVENT_MAXEVENTS
 	};
+
+	void						HideMeshes( void );
+	void						ShowMeshes( const char *names, bool show );
+	void						Event_HideSurface( const char *names );
+	void						Event_ShowSurface( const char *names );
 
 protected:
 	idAnimator			animator;

@@ -372,6 +372,7 @@ private:
 
 public:
 	int			dvFinishTime;		// double vision will be stopped at this time
+	float		dvScale;			// how far apart the two are
 	const idMaterial *	dvMaterial;		// material to take the double vision screen shot
 
 	int			kickFinishTime;		// view kick will be stopped at this time

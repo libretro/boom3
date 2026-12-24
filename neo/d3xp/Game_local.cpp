@@ -3267,6 +3267,14 @@ idGameLocal::CallFrameCommand
 ================
 */
 void idGameLocal::CallFrameCommand( idEntity *ent, const function_t *frameCommand ) {
+	if ( com_quake4 ) {
+		// one of its functions may wait, and goes on by itself then
+		idThread *thread = new idThread();
+		thread->SetThreadName( frameCommand->Name() );
+		thread->CallFunction( ent, frameCommand, true );
+		thread->Start();
+		return;
+	}
 	frameCommandThread->CallFunction( ent, frameCommand, true );
 	frameCommandThread->Execute();
 }
@@ -3719,6 +3727,30 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
 
 /*
 ===================
+idGameLocal::Quake4Class
+
+The class here that is the same as one of Quake 4 under another name
+===================
+*/
+idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
+	static const char * const names[][ 2 ] = {
+		{ "rvCameraPortalSky",		"idPortalSky" },
+		{ "rvPusher",				"idMover" },
+		{ "rvDriftingProjectile",	"idProjectile" },
+		{ "rvDarkMatterProjectile",	"idProjectile" },
+		{ "rvMIRVProjectile",		"idProjectile" },
+		{ "rvSpawnerProjectile",	"idProjectile" }
+	};
+	for ( int i = 0; i < (int)( sizeof( names ) / sizeof( names[ 0 ] ) ); i++ ) {
+		if ( !idStr::Icmp( name, names[ i ][ 0 ] ) ) {
+			return idClass::GetClass( names[ i ][ 1 ] );
+		}
+	}
+	return NULL;
+}
+
+/*
+===================
 idGameLocal::SpawnEntityDef
 
 Finds the spawn function for the entity and calls it,
@@ -3775,19 +3807,18 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 
 	// check if we should spawn a class object
 	spawnArgs.GetString( "spawnclass", NULL, &spawn );
+	if ( spawn && com_quake4 && spawnArgs.GetString( "use_aas" )[ 0 ] && spawnArgs.GetString( "model" )[ 0 ]
+			&& !spawnArgs.GetString( "scriptobject" )[ 0 ] ) {
+		// its characters are classes each; here they are one, and the def says
+		// what they can do
+		spawn = "idAI";
+		spawnArgs.Set( "scriptobject", "quake4_actor" );
+	}
 	if ( spawn ) {
 
 		cls = idClass::GetClass( spawn );
 		if ( !cls && com_quake4 ) {
-			static const char * const names[][ 2 ] = {	// the same under another name
-				{ "rvCameraPortalSky",		"idPortalSky" },
-				{ "rvPusher",				"idMover" }
-			};
-			for ( int i = 0; !cls && i < (int)( sizeof( names ) / sizeof( names[ 0 ] ) ); i++ ) {
-				if ( !idStr::Icmp( spawn, names[ i ][ 0 ] ) ) {
-					cls = idClass::GetClass( names[ i ][ 1 ] );
-				}
-			}
+			cls = Quake4Class( spawn );
 		}
 		if ( !cls && com_quake4 ) {
 			// Quake 4 has classes there is no code for here: something of the

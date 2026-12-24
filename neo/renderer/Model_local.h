@@ -185,6 +185,7 @@ public:
 	virtual const char *		GetJointName( jointHandle_t handle ) const;
 	virtual const idJointQuat *	GetDefaultPose( void ) const;
 	virtual int					NearestJoint( int surfaceNum, int a, int b, int c ) const;
+	virtual int					MeshesWithShader( const char *shaderName ) const;
 
 private:
 	idList<idMD5Joint>			joints;

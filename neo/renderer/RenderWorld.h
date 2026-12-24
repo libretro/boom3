@@ -111,6 +111,7 @@ typedef struct renderEntity_s {
 	// security cameras could suppress their model in their subviews if we add a way
 	// of specifying a view number for a remoteRenderMap view
 	int						suppressSurfaceInViewID;
+	int						suppressMeshes;			// a bit for each mesh of an animated model that is not to be seen
 	int						suppressShadowInViewID;
 
 	// world models for the player and weapons will not cast shadows from view weapon

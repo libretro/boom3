@@ -506,6 +506,20 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 		}
 		fc.type = FC_TRIGGER_SMOKE_PARTICLE;
 		fc.string = new idStr( token );
+	} else if ( com_quake4 && ( token == "ai_attack" || token == "ai_attack_melee" ) ) {
+		// the name of the attack in the def, and the joint it comes from
+		fc.type = FC_QUAKE4_ATTACK;
+		fc.string = new idStr();
+		src.ReadRestOfLine( *fc.string );
+	} else if ( com_quake4 && ( token == "speak" || token == "speak_random" ) ) {
+		if( !src.ReadTokenOnLine( &token ) ) {
+			return "Unexpected end of line";
+		}
+		fc.type = FC_QUAKE4_SPEAK;
+		fc.string = new idStr( token );
+	} else if ( com_quake4 && ( token == "ai_disablePain" || token == "ai_enablePain" ) ) {
+		fc.type = FC_EVENTFUNCTION;
+		fc.string = new idStr( token.c_str() + 3 );
 	} else if ( token == "melee" ) {
 		if( !src.ReadTokenOnLine( &token ) ) {
 			return "Unexpected end of line";
@@ -897,6 +911,22 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				}
 				case FC_TRIGGER_SMOKE_PARTICLE: {
 					ent->ProcessEvent( &AI_TriggerParticles, command.string->c_str() );
+					break;
+				}
+				case FC_QUAKE4_ATTACK: {
+					if ( ent->IsType( idAI::Type ) ) {
+						idToken attackName, attackJoint;
+						idLexer line( command.string->c_str(), command.string->Length(), "ai_attack" );
+						line.ReadToken( &attackName );
+						line.ReadToken( &attackJoint );
+						static_cast<idAI *>( ent )->Quake4Attack( attackName, attackJoint );
+					}
+					break;
+				}
+				case FC_QUAKE4_SPEAK: {
+					if ( ent->IsType( idAI::Type ) ) {
+						static_cast<idAI *>( ent )->Quake4Speak( command.string->c_str() );
+					}
 					break;
 				}
 				case FC_MELEE: {

@@ -1493,7 +1493,8 @@ void idAFEntity_WithAttachedHead::SetupHead( void ) {
 		animator.GetJointTransform( joint, gameLocal.time, origin, axis );
 		origin = renderEntity.origin + origin * renderEntity.axis;
 		headEnt->SetOrigin( origin );
-		headEnt->SetAxis( renderEntity.axis );
+		// Quake 4's heads are modelled from the joint they are on
+		headEnt->SetAxis( com_quake4 ? axis * renderEntity.axis : renderEntity.axis );
 		headEnt->BindToJoint( this, joint, true );
 	}
 }

@@ -29,6 +29,8 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __AI_H__
 #define __AI_H__
 
+#include "ai/quake4_ai.h"
+
 #include "physics/Physics_Monster.h"
 #include "Entity.h"
 #include "Actor.h"
@@ -165,6 +167,7 @@ extern const idEventDef AI_DisableGravity;
 extern const idEventDef AI_TriggerParticles;
 extern const idEventDef AI_RandomPath;
 extern const idEventDef AI_SetHealth;
+extern const idEventDef AI_Quake4RunKey;
 
 class idPathCorner;
 
@@ -265,6 +268,10 @@ public:
 
 	void					Save( idSaveGame *savefile ) const;
 	void					Restore( idRestoreGame *savefile );
+
+	void					Quake4Attack( const char *attackName, const char *jointName );
+	void					Quake4Speak( const char *speech );
+	void					Quake4Talk( void );
 
 	void					Spawn( void );
 	void					HeardSound( idEntity *ent, const char *action );
@@ -420,6 +427,13 @@ protected:
 
 	idEntityPtr<idHarvestable>	harvestEnt;
 
+	// Quake 4: what it can do and is told to do, by the def and the scripts
+	quake4_ai_mind_t		quake4Mind;
+	idStr					quake4OrderAnim;
+	idStr					quake4CalmPrefix;		// of the animations it has while there is no enemy
+	idEntityPtr<idEntity>	quake4OrderEnt;
+	idEntityPtr<idEntity>	quake4Leader;
+
 	// script variables
 	idScriptBool			AI_TALK;
 	idScriptBool			AI_DAMAGE;
@@ -445,6 +459,35 @@ protected:
 	// ai/ai.cpp
 	//
 	void					SetAAS( void );
+
+	// Quake 4's characters
+	void					Quake4Init( void );
+	void					Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animName, bool loop, bool endWithIdle, float blendFrames, float distance );
+	void					Event_Quake4Action( void );
+	void					Event_Quake4Reach( void );
+	void					Event_Quake4Follow( void );
+	void					Event_Quake4Order( int which );
+	void					Event_Quake4OrderAnim( void );
+	void					Event_Quake4OrderMove( void );
+	void					Event_Quake4Calm( void );
+	void					Event_ForcePosture( int posture );
+	void					Event_SetPassivePrefix( const char *animNamePrefix );
+	void					Event_Quake4OrderFace( void );
+	void					Event_Quake4OrderNear( void );
+	void					Event_Quake4OrderDone( void );
+	void					Event_Quake4RunKey( const char *keyName );
+	void					Event_ScriptedAnim( const char *animName, float blendFrames, float loop, float endWithIdle );
+	void					Event_ScriptedMove( idEntity *ent, float minDist, float endWithIdle );
+	void					Event_ScriptedFace( idEntity *ent, float endWithIdle );
+	void					Event_ScriptedStop( void );
+	void					Event_Speak( const char *speech );
+	virtual void			Event_IsSpeaking( void );
+	void					Event_SetLeader( idEntity *ent );
+	void					Event_GetLeader( void );
+	void					Event_BecomePassive( float ignoreEnemies );
+	void					Event_BecomeAggressive( void );
+	void					Event_SetUndying( float yes );
+	void					Event_TakeDamage( float yes );
 	virtual	void			DormantBegin( void );	// called when entity becomes dormant
 	virtual	void			DormantEnd( void );		// called when entity wakes from being dormant
 	void					Think( void );
@@ -698,6 +741,7 @@ protected:
 	void					Event_StartEmitter( const char* name, const char* joint, const char* particle );
 	void					Event_GetEmitter( const char* name );
 	void					Event_StopEmitter( const char* name );
+	virtual void			Event_ScriptedDone( void );
 };
 
 class idCombatNode : public idEntity {

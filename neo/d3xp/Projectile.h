@@ -72,6 +72,7 @@ public :
 	virtual void			Explode( const trace_t &collision, idEntity *ignore );
 	void					Fizzle( void );
 
+	static void				MakeHitscan( idDict &projectile );
 	static idVec3			GetVelocity( const idDict *projectile );
 	static idVec3			GetGravity( const idDict *projectile );
 

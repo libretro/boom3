@@ -789,7 +789,7 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 
 		shader = R_RemapShaderBySkin( shader, ent->customSkin, ent->customShader );
 
-		if ( !shader || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+		if ( !shader || ( i < 32 && ( ent->suppressMeshes & ( 1 << i ) ) ) || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
 			staticModel->DeleteSurfaceWithId( i );
 			mesh->surfaceNum = -1;
 			continue;
@@ -887,6 +887,22 @@ const char *idRenderModelMD5::GetJointName( jointHandle_t handle ) const {
 	}
 
 	return joints[ handle ].name;
+}
+
+/*
+====================
+idRenderModelMD5::MeshesWithShader
+====================
+*/
+int idRenderModelMD5::MeshesWithShader( const char *shaderName ) const {
+	int found = 0;
+
+	for ( int i = 0; i < meshes.Num() && i < 32; i++ ) {
+		if ( meshes[i].shader && !idStr::Icmp( meshes[i].shader->GetName(), shaderName ) ) {
+			found |= 1 << i;
+		}
+	}
+	return found;
 }
 
 /*

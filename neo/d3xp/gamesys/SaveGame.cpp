@@ -511,6 +511,9 @@ void idSaveGame::WriteRenderEntity( const renderEntity_t &renderEntity ) {
 	// callback is set by class's Restore function
 
 	WriteInt( renderEntity.suppressSurfaceInViewID );
+	if ( com_quake4 ) {
+		WriteInt( renderEntity.suppressMeshes );
+	}
 	WriteInt( renderEntity.suppressShadowInViewID );
 	WriteInt( renderEntity.suppressShadowInLightID );
 	WriteInt( renderEntity.allowSurfaceInViewID );
@@ -1284,6 +1287,10 @@ void idRestoreGame::ReadRenderEntity( renderEntity_t &renderEntity ) {
 	renderEntity.callbackData = NULL;
 
 	ReadInt( renderEntity.suppressSurfaceInViewID );
+	renderEntity.suppressMeshes = 0;
+	if ( com_quake4 ) {
+		ReadInt( renderEntity.suppressMeshes );
+	}
 	ReadInt( renderEntity.suppressShadowInViewID );
 	ReadInt( renderEntity.suppressShadowInLightID );
 	ReadInt( renderEntity.allowSurfaceInViewID );

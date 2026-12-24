@@ -46,6 +46,10 @@ static int MakePowerOfTwo( int num )
 	return pot;
 }
 
+// the renderer's: a copy of the scene is of the scene's own size, or of the
+// next power of two where the GL has nothing else
+int R_CopySize( int num );
+
 const int IMPULSE_DELAY = 150;
 /*
 ==============
@@ -66,6 +70,7 @@ idPlayerView::idPlayerView() {
 	lagoMaterial = declManager->FindMaterial( LAGO_MATERIAL, false );
 	bfgVision = false;
 	dvFinishTime = 0;
+	dvScale = 1.0f;
 	kickFinishTime = 0;
 	kickAngles.Zero();
 	lastDamageTime = 0.0f;
@@ -120,6 +125,9 @@ void idPlayerView::Save( idSaveGame *savefile ) const {
 	}
 
 	savefile->WriteInt( dvFinishTime );
+	if ( com_quake4 ) {
+		savefile->WriteFloat( dvScale );
+	}
 	savefile->WriteMaterial( dvMaterial );
 	savefile->WriteInt( kickFinishTime );
 	savefile->WriteAngles( kickAngles );
@@ -174,6 +182,9 @@ void idPlayerView::Restore( idRestoreGame *savefile ) {
 	}
 
 	savefile->ReadInt( dvFinishTime );
+	if ( com_quake4 ) {
+		savefile->ReadFloat( dvScale );
+	}
 	savefile->ReadMaterial( dvMaterial );
 	savefile->ReadInt( kickFinishTime );
 	savefile->ReadAngles( kickAngles );
@@ -270,6 +281,9 @@ void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )
 				dvFinishTime = gameLocal.fast.time;
 			}
 			dvFinishTime += g_dvTime.GetFloat() * dvTime;
+			if ( com_quake4 ) {
+				dvScale = damageDef->GetFloat( "dv_scale", "1" );
+			}
 			// don't let it add up too much in god mode
 			if ( dvFinishTime > gameLocal.fast.time + 5000 ) {
 				dvFinishTime = gameLocal.fast.time + 5000;
@@ -1364,6 +1378,12 @@ FullscreenFX_DoubleVision::Initialize
 ==================
 */
 void FullscreenFX_DoubleVision::Initialize() {
+	if ( !declManager->FindMaterial( "textures/smf/doubleVision", false ) ) {
+		// only Resurrection of Evil has it in its data
+		idDecl *made = declManager->CreateNewDecl( DECL_MATERIAL, "textures/smf/doubleVision", "materials/_doublevision.mtr" );
+		made->SetText( "material textures/smf/doubleVision { sort gui noshadows { blend blend map _currentRender colored } }" );
+		made->Invalidate();
+	}
 	material = declManager->FindMaterial( "textures/smf/doubleVision" );
 }
 
@@ -1412,7 +1432,7 @@ void FullscreenFX_DoubleVision::HighQuality() {
 	if ( scale > 0.5f ) {
 		scale = 0.5f;
 	}
-	float shift = scale * sin( sqrtf( (float)offset ) * g_dvFrequency.GetFloat() );
+	float shift = scale * fxman->GetPlayerView()->dvScale * sin( sqrtf( (float)offset ) * g_dvFrequency.GetFloat() );
 	shift = fabs( shift );
 
 	// carry red tint if in berserk mode
@@ -1820,11 +1840,11 @@ void FullscreenFXManager::Process( const renderView_t *view ) {
 
 		float pot;
 		int	 w = vidWidth;
-		pot = MakePowerOfTwo( w );
+		pot = R_CopySize( w );
 		shiftScale.x = (float)w / pot;
 
 		int	 h = vidHeight;
-		pot = MakePowerOfTwo( h );
+		pot = R_CopySize( h );
 		shiftScale.y = (float)h / pot;
 	}
 	else {

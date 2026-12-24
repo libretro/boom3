@@ -135,6 +135,7 @@ const idEventDef EV_AppendTarget( "appendTarget", "E", 'f' );
 const idEventDef EV_RemoveTarget( "removeTarget", "E" );
 const idEventDef EV_IsActive( "isActive", NULL, 'd' );
 const idEventDef EV_ScriptedDone( "scriptedDone", NULL, 'd' );
+const idEventDef EV_IsSpeaking( "isSpeaking", NULL, 'd' );
 const idEventDef EV_SetGui ( "setGui", "ds" );
 const idEventDef EV_PrecacheGui ( "precacheGui", "s" );
 const idEventDef EV_GetGuiParm ( "getGuiParm", "ds", 's' );
@@ -220,6 +221,7 @@ ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_AppendTarget,			idEntity::Event_AppendTarget )
 	EVENT( EV_RemoveTarget,			idEntity::Event_RemoveTarget )
 	EVENT( EV_ScriptedDone,			idEntity::Event_ScriptedDone )
+	EVENT( EV_IsSpeaking,			idEntity::Event_IsSpeaking )
 	EVENT( EV_SetGui,				idEntity::Event_SetGui )
 	EVENT( EV_PrecacheGui,			idEntity::Event_PrecacheGui )
 	EVENT( EV_GetGuiParm,			idEntity::Event_GetGuiParm )
@@ -923,6 +925,10 @@ off from the player can skip all of their work
 bool idEntity::DoDormantTests( void ) {
 
 	if ( fl.neverDormant ) {
+		return false;
+	}
+	if ( com_quake4 && cinematic && gameLocal.inCinematic ) {
+		// has its part in it wherever the camera is
 		return false;
 	}
 
@@ -4730,16 +4736,24 @@ void idEntity::Event_AppendTarget( idEntity *ent ) {
 	idThread::ReturnFloat( index );
 }
 
-void idEntity::Event_ScriptedDone( void ) {
-	// nothing does yet what a script tells it to. That is over within a
-	// second, and once at a time: scripts have loops of such orders
+bool idEntity::ScriptedSecondOver( void ) {
+	// what it is told to and can not do is over within a second, and once at
+	// a time: scripts have loops of such orders
 	const int second = gameLocal.time / 1000;
-	const bool done = second != scriptedSecond;
 
-	if ( done ) {
-		scriptedSecond = second;
+	if ( second == scriptedSecond ) {
+		return false;
 	}
-	idThread::ReturnInt( done );
+	scriptedSecond = second;
+	return true;
+}
+
+void idEntity::Event_ScriptedDone( void ) {
+	idThread::ReturnInt( ScriptedSecondOver() );
+}
+
+void idEntity::Event_IsSpeaking( void ) {
+	idThread::ReturnInt( !ScriptedSecondOver() );
 }
 
 void idEntity::Event_RemoveTarget( idEntity *ent ) {
@@ -5154,7 +5168,12 @@ const idEventDef EV_SetJointAngle( "setJointAngle", "ddv" );
 const idEventDef EV_GetJointPos( "getJointPos", "d", 'v' );
 const idEventDef EV_GetJointAngle( "getJointAngle", "d", 'v' );
 
+const idEventDef EV_HideSurface( "hideSurface", "s" );
+const idEventDef EV_ShowSurface( "showSurface", "s" );
+
 CLASS_DECLARATION( idEntity, idAnimatedEntity )
+	EVENT( EV_HideSurface,				idAnimatedEntity::Event_HideSurface )
+	EVENT( EV_ShowSurface,				idAnimatedEntity::Event_ShowSurface )
 	EVENT( EV_GetJointHandle,		idAnimatedEntity::Event_GetJointHandle )
 	EVENT( EV_ClearAllJoints,		idAnimatedEntity::Event_ClearAllJoints )
 	EVENT( EV_ClearJoint,			idAnimatedEntity::Event_ClearJoint )
@@ -5298,6 +5317,49 @@ idAnimator *idAnimatedEntity::GetAnimator( void ) {
 }
 
 /*
+=====================
+idAnimatedEntity::HideMeshes
+
+What the def says is not to be seen of the model
+=====================
+*/
+void idAnimatedEntity::HideMeshes( void ) {
+	renderEntity.suppressMeshes = 0;
+	for ( const idKeyValue *kv = spawnArgs.MatchPrefix( "hidesurface" ); kv; kv = spawnArgs.MatchPrefix( "hidesurface", kv ) ) {
+		ShowMeshes( kv->GetValue(), false );
+	}
+}
+
+/*
+=====================
+idAnimatedEntity::ShowMeshes
+=====================
+*/
+void idAnimatedEntity::ShowMeshes( const char *names, bool show ) {
+	idLexer src( names, strlen( names ), "surfaces", LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGCONCAT );
+	idToken token;
+
+	while ( renderEntity.hModel && src.ReadToken( &token ) ) {
+		const int meshes = renderEntity.hModel->MeshesWithShader( token );
+		if ( show ) {
+			renderEntity.suppressMeshes &= ~meshes;
+		} else {
+			renderEntity.suppressMeshes |= meshes;
+		}
+	}
+	animator.ForceUpdate();
+	UpdateVisuals();
+}
+
+void idAnimatedEntity::Event_HideSurface( const char *names ) {
+	ShowMeshes( names, false );
+}
+
+void idAnimatedEntity::Event_ShowSurface( const char *names ) {
+	ShowMeshes( names, true );
+}
+
+/*
 ================
 idAnimatedEntity::SetModel
 ================
@@ -5319,6 +5381,10 @@ void idAnimatedEntity::SetModel( const char *modelname ) {
 	renderEntity.callback = idEntity::ModelCallback;
 	animator.GetJoints( &renderEntity.numJoints, &renderEntity.joints );
 	animator.GetBounds( gameLocal.time, renderEntity.bounds );
+
+	if ( com_quake4 ) {
+		HideMeshes();
+	}
 
 	UpdateVisuals();
 }

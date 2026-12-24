@@ -445,6 +445,7 @@ void R_VK_CopyFramebuffer( idImage *image, int x, int y, int width, int height, 
 	if ( image->texnum == idImage::TEXTURE_NOT_LOADED ) {
 		return;
 	}
+	image->copyHeight = height;
 	if ( rect ) {
 		// the part that will be read; the backend copies all of an image
 		// that holds nothing yet
@@ -493,6 +494,24 @@ static unsigned RB_VK_Image( idImage *image ) {
 		return 0;
 	}
 	return image->texnum;
+}
+
+/*
+====================
+RB_VK_CopyTextureMatrix
+
+A copy of the scene has its rows from the top here, and what the
+materials and the game ask of it counts from the bottom, as GL has it.
+====================
+*/
+static void RB_VK_CopyTextureMatrix( const idImage *image, float *matrix ) {
+	if ( !image || !image->copyHeight || image->uploadHeight <= 0 ) {
+		return;
+	}
+	matrix[1] = -matrix[1];
+	matrix[5] = -matrix[5];
+	matrix[9] = -matrix[9];
+	matrix[13] = (float)image->copyHeight / image->uploadHeight - matrix[13];
 }
 
 /*
@@ -999,10 +1018,14 @@ static void RB_VK_T_RenderShaderPasses( const drawSurf_t *surf ) {
 			break;
 		}
 		default:
-			draw.program = guiLut ? VKB_PROGRAM_DIFFUSE_GUI : VKB_PROGRAM_DIFFUSE;
-			draw.image[1] = guiLut;
+			// a copy of the scene has been through the output transform
+			draw.image[1] = !pStage->texture.cinematic && pStage->texture.image->copyHeight ? 0 : guiLut;
+			draw.program = draw.image[1] ? VKB_PROGRAM_DIFFUSE_GUI : VKB_PROGRAM_DIFFUSE;
 			if ( pStage->texture.hasMatrix ) {
 				RB_GetShaderTextureMatrix( regs, &pStage->texture, block.textureMatrix );
+			}
+			if ( !pStage->texture.cinematic ) {
+				RB_VK_CopyTextureMatrix( pStage->texture.image, block.textureMatrix );
 			}
 			break;
 		}
