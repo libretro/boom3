@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Camera.h"
 
 #include "script/Script_Thread.h"
+#include "Fx.h"
 
 const idEventDef EV_Thread_Execute( "<execute>", NULL );
 const idEventDef EV_Thread_SetCallback( "<script_setcallback>", NULL );
@@ -49,6 +50,7 @@ const idEventDef EV_Thread_PrintLn( "println", "s" );
 const idEventDef EV_Thread_Say( "say", "s" );
 const idEventDef EV_Thread_Assert( "assert", "f" );
 const idEventDef EV_Thread_Trigger( "trigger", "e" );
+const idEventDef EV_Thread_PlayWorldEffect( "playWorldEffect", "svv" );
 const idEventDef EV_Thread_SetCvar( "setcvar", "ss" );
 const idEventDef EV_Thread_GetCvar( "getcvar", "s", 's' );
 const idEventDef EV_Thread_Random( "random", "f", 'f' );
@@ -142,6 +144,7 @@ CLASS_DECLARATION( idClass, idThread )
 	EVENT( EV_Thread_Say,					idThread::Event_Say )
 	EVENT( EV_Thread_Assert,				idThread::Event_Assert )
 	EVENT( EV_Thread_Trigger,				idThread::Event_Trigger )
+	EVENT( EV_Thread_PlayWorldEffect,		idThread::Event_PlayWorldEffect )
 	EVENT( EV_Thread_SetCvar,				idThread::Event_SetCvar )
 	EVENT( EV_Thread_GetCvar,				idThread::Event_GetCvar )
 	EVENT( EV_Thread_Random,				idThread::Event_Random )
@@ -1060,6 +1063,22 @@ idThread::Event_Assert
 */
 void idThread::Event_Assert( float value ) {
 	assert( value );
+}
+
+/*
+================
+idThread::Event_PlayWorldEffect
+================
+*/
+void idThread::Event_PlayWorldEffect( const char *name, const idVec3 &origin, const idVec3 &way ) {
+	idVec3 dir = way;
+
+	if ( gameLocal.quake4Effects ) {
+		if ( dir.Normalize() < 0.001f ) {
+			dir.Set( 1.0f, 0.0f, 0.0f );
+		}
+		gameLocal.quake4Effects->Play( name, origin, dir.ToMat3() );
+	}
 }
 
 /*

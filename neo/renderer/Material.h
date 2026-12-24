@@ -523,6 +523,8 @@ public:
 
 						// get material description
 	const char *		GetDescription( void ) const { return desc; }
+	// what Quake 4 says the surface is made of, or ""
+	const char *		GetQuake4Type( void ) const;
 
 						// get sort order
 	const float			GetSort( void ) const { return sort; }
@@ -642,6 +644,8 @@ private:
 
 private:
 	idStr				desc;				// description
+	int					quake4Type;			// what it is made of
+	static int			Quake4TypeFor( const char *name );
 	idStr				renderBump;			// renderbump command options, without the "renderbump" at the start
 
 	idImage	*			lightFalloffImage;

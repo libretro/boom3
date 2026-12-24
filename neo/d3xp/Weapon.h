@@ -313,6 +313,8 @@ private:
 	jointHandle_t			barrelJointView;
 	jointHandle_t			flashJointView;
 	jointHandle_t			ejectJointView;
+	int						quake4Beam;			// the effect that is seen while it fires
+	void					Quake4Fire( const idVec3 &from, const idVec3 &dir );
 	jointHandle_t			guiLightJointView;
 	jointHandle_t			ventLightJointView;
 

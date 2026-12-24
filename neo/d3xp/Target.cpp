@@ -39,6 +39,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Sound.h"
 
+#include "Fx.h"
+#include "Projectile.h"
+#include "ai/AI.h"
 #include "Target.h"
 
 /*
@@ -1795,4 +1798,514 @@ void idTarget_FadeSoundClass::Event_RestoreVolume() {
 	float fadeDB = spawnArgs.GetFloat( "fadeDB" );
 	// restore volume
 	gameSoundWorld->FadeSoundClasses( 0, fadeDB, fadeTime );
+}
+
+/*
+===============================================================================
+
+idQuake4Tether
+
+===============================================================================
+*/
+
+const idEventDef EV_Quake4Check( "<quake4Check>", NULL );
+const idEventDef EV_Quake4Launch( "<quake4Launch>", NULL );
+
+CLASS_DECLARATION( idEntity, idQuake4Tether )
+	EVENT( EV_Activate,		idQuake4Tether::Event_Activate )
+END_CLASS
+
+void idQuake4Tether::Spawn( void ) {
+	const char *kind = spawnArgs.GetString( "spawnclass" );
+
+	memset( &tether, 0, sizeof( tether ) );
+	if ( !idStr::Icmp( kind, "rvAITetherRadius" ) ) {
+		tether.tether_kind = QUAKE4_AI_TETHER_RADIUS;
+		tether.tether_range = spawnArgs.GetFloat( "radius", spawnArgs.GetString( "tetherRadius", "128" ) );
+	} else if ( !idStr::Icmp( kind, "rvAITetherBehind" ) ) {
+		tether.tether_kind = QUAKE4_AI_TETHER_BEHIND;
+		tether.tether_range = spawnArgs.GetFloat( "range" );
+	}
+	Tether();
+}
+
+// it can be bound to something that moves
+const quake4_ai_tether_t &idQuake4Tether::Tether( void ) const {
+	const idVec3 &origin = GetPhysics()->GetOrigin();
+	const idMat3 &axis = GetPhysics()->GetAxis();
+
+	memcpy( tether.tether_origin, origin.ToFloatPtr(), sizeof( tether.tether_origin ) );
+	memcpy( tether.tether_forward, axis[ 0 ].ToFloatPtr(), sizeof( tether.tether_forward ) );
+	return tether;
+}
+
+void idQuake4Tether::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( tether.tether_kind );
+	savefile->WriteFloat( tether.tether_range );
+}
+
+void idQuake4Tether::Restore( idRestoreGame *savefile ) {
+	memset( &tether, 0, sizeof( tether ) );
+	savefile->ReadInt( tether.tether_kind );
+	savefile->ReadFloat( tether.tether_range );
+}
+
+void idQuake4Tether::Event_Activate( idEntity *activator ) {
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		idEntity *ent = targets[ i ].GetEntity();
+
+		if ( ent && ent->IsType( idAI::Type ) ) {
+			static_cast<idAI *>( ent )->Quake4SetTether( this );
+		} else if ( ent ) {
+			ent->ProcessEvent( &EV_Activate, activator );
+		}
+	}
+	if ( activator && activator->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( activator )->Quake4SetTether( this );
+	}
+}
+
+/*
+===============================================================================
+
+idQuake4Mood
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idEntity, idQuake4Mood )
+	EVENT( EV_Activate,		idQuake4Mood::Event_Activate )
+END_CLASS
+
+void idQuake4Mood::Event_Activate( idEntity *activator ) {
+	const bool passive = !idStr::Icmp( spawnArgs.GetString( "spawnclass" ), "rvAIBecomePassive" );
+
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		idEntity *ent = targets[ i ].GetEntity();
+
+		if ( ent && ent->IsType( idAI::Type ) ) {
+			static_cast<idAI *>( ent )->Quake4SetPassive( passive );
+		}
+	}
+}
+
+/*
+===============================================================================
+
+idQuake4AITrigger
+
+Triggers its targets once those of them that are characters are dead, where
+they are to be, or stand still
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idEntity, idQuake4AITrigger )
+	EVENT( EV_Quake4Check,	idQuake4AITrigger::Event_Check )
+	EVENT( EV_Activate,		idQuake4AITrigger::Event_Activate )
+END_CLASS
+
+idQuake4AITrigger::idQuake4AITrigger() {
+	found = false;
+}
+
+void idQuake4AITrigger::Spawn( void ) {
+	if ( !spawnArgs.GetBool( "triggerFirst" ) ) {
+		PostEventMS( &EV_Quake4Check, 500 );
+	}
+}
+
+void idQuake4AITrigger::Save( idSaveGame *savefile ) const {
+	savefile->WriteBool( found );
+	savefile->WriteInt( tested.Num() );
+	for ( int i = 0; i < tested.Num(); i++ ) {
+		tested[ i ].Save( savefile );
+	}
+}
+
+void idQuake4AITrigger::Restore( idRestoreGame *savefile ) {
+	int num;
+
+	savefile->ReadBool( found );
+	savefile->ReadInt( num );
+	tested.SetNum( num );
+	for ( int i = 0; i < num; i++ ) {
+		tested[ i ].Restore( savefile );
+	}
+}
+
+void idQuake4AITrigger::Event_Activate( idEntity *activator ) {
+	// what triggers it is one more to look at
+	if ( activator && activator->IsType( idAI::Type ) ) {
+		idEntityPtr<idEntity> ptr;
+		bool known = false;
+
+		for ( int i = 0; i < tested.Num(); i++ ) {
+			known = known || tested[ i ].GetEntity() == activator;
+		}
+		if ( !known ) {
+			ptr = activator;
+			tested.Append( ptr );
+		}
+	}
+	CancelEvents( &EV_Quake4Check );
+	PostEventMS( &EV_Quake4Check, 0 );
+}
+
+void idQuake4AITrigger::Event_Check( void ) {
+	const bool dead = spawnArgs.GetBool( "condition_dead" );
+	const bool tether = spawnArgs.GetBool( "condition_tether" );
+	const bool stop = spawnArgs.GetBool( "condition_stop" );
+	int met = 0;
+
+	if ( !found ) {
+		found = true;
+		for ( int i = 0; i < targets.Num(); i++ ) {
+			if ( targets[ i ].GetEntity() && targets[ i ].GetEntity()->IsType( idAI::Type ) ) {
+				tested.Append( targets[ i ] );
+			}
+		}
+	}
+	for ( int i = 0; i < tested.Num(); i++ ) {
+		const idEntity *ent = tested[ i ].GetEntity();
+		const idAI *character = ent ? static_cast<const idAI *>( ent ) : NULL;
+		const bool gone = !character || character->health <= 0;
+
+		if ( dead ? gone : !gone && ( !tether || character->Quake4InTether() ) && ( !stop || character->Quake4Stands() ) ) {
+			met++;
+		}
+	}
+	if ( !tested.Num() || met < tested.Num() * spawnArgs.GetFloat( "percent", "1" ) || ( !dead && !tether && !stop ) ) {
+		PostEventMS( &EV_Quake4Check, 250 );
+		return;
+	}
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		idEntity *ent = targets[ i ].GetEntity();
+
+		if ( ent && !ent->IsType( idAI::Type ) ) {
+			ent->ProcessEvent( &EV_Activate, this );
+		}
+	}
+	const float wait = spawnArgs.GetFloat( "wait", "-1" );
+	if ( wait >= 0.0f ) {
+		PostEventSec( &EV_Quake4Check, Max( 0.25f, wait ) );
+	} else {
+		PostEventMS( &EV_Remove, 0 );
+	}
+}
+
+/*
+===============================================================================
+
+idQuake4Launcher
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idEntity, idQuake4Launcher )
+	EVENT( EV_Activate,		idQuake4Launcher::Event_Activate )
+	EVENT( EV_Quake4Launch,	idQuake4Launcher::Event_Launch )
+END_CLASS
+
+idQuake4Launcher::idQuake4Launcher() {
+	on = false;
+}
+
+void idQuake4Launcher::Spawn( void ) {
+	if ( spawnArgs.GetBool( "start_on" ) ) {
+		PostEventMS( &EV_Activate, 100, this );
+	}
+}
+
+void idQuake4Launcher::Save( idSaveGame *savefile ) const {
+	savefile->WriteBool( on );
+}
+
+void idQuake4Launcher::Restore( idRestoreGame *savefile ) {
+	savefile->ReadBool( on );
+}
+
+void idQuake4Launcher::Event_Activate( idEntity *activator ) {
+	if ( spawnArgs.GetFloat( "loop_interval" ) > 0.0f ) {
+		on = !on;
+		if ( !on ) {
+			CancelEvents( &EV_Quake4Launch );
+			return;
+		}
+	}
+	Quake4PlayEffect( "fx_launch", "", false );
+	PostEventSec( &EV_Quake4Launch, spawnArgs.GetFloat( "delay" ) );
+}
+
+void idQuake4Launcher::Event_Launch( void ) {
+	const idDict *def = gameLocal.FindEntityDefDict( spawnArgs.GetString( "def_projectile" ), false );
+	const float again = spawnArgs.GetFloat( "loop_interval" );
+	const idVec3 origin = GetPhysics()->GetOrigin();
+	idVec3 dir = GetPhysics()->GetAxis()[ 0 ];
+	idEntity *ent;
+
+	if ( on ) {
+		PostEventSec( &EV_Quake4Launch, Max( 0.05f, again ) );
+	}
+	if ( !def ) {
+		return;
+	}
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		ent = targets[ i ].GetEntity();
+		if ( ent && ent->IsType( idQuake4FxEntity::Type ) ) {
+			ent->ProcessEvent( &EV_Activate, this );
+		} else if ( ent && ( i == 0 || !targets[ 0 ].GetEntity() ) ) {
+			dir = ent->GetPhysics()->GetOrigin() - origin;
+			dir.Normalize();
+		}
+	}
+
+	idDict args = *def;
+	if ( !args.GetString( "spawnclass" )[ 0 ] || !idStr::Icmp( args.GetString( "spawnclass" ), "rvHitScan" ) ) {
+		idProjectile::MakeHitscan( args );
+	}
+	gameLocal.SpawnEntityDef( args, &ent, false );
+	if ( !ent || !ent->IsType( idProjectile::Type ) ) {
+		delete ent;
+		return;
+	}
+	idProjectile *shot = static_cast<idProjectile *>( ent );
+	shot->Create( this, origin, dir );
+	shot->Launch( origin, dir, vec3_origin );
+	// what is in a cinematic goes on in it
+	shot->cinematic = cinematic;
+}
+
+/*
+===============================================================================
+
+idQuake4Spawner
+
+===============================================================================
+*/
+
+const idEventDef EV_Quake4NumActive( "numActiveEntities", NULL, 'f' );
+const idEventDef EV_Quake4GetActive( "getActiveEntity", "f", 'e' );
+
+CLASS_DECLARATION( idEntity, idQuake4Spawner )
+	EVENT( EV_Activate,			idQuake4Spawner::Event_Activate )
+	EVENT( EV_Quake4Check,		idQuake4Spawner::Event_Check )
+	EVENT( EV_Quake4NumActive,	idQuake4Spawner::Event_NumActive )
+	EVENT( EV_Quake4GetActive,	idQuake4Spawner::Event_GetActive )
+END_CLASS
+
+void idQuake4Spawner::Spawn( void ) {
+	memset( &spawner, 0, sizeof( spawner ) );
+	spawner.spawner_left = spawnArgs.GetInt( "count", "-1" );
+	spawner.spawner_max_active = spawnArgs.GetInt( "max_active", "4" );
+	spawner.spawner_wave = Max( 1, spawnArgs.GetInt( "waves", "1" ) );
+	spawner.spawner_delay = SEC2MS( spawnArgs.GetFloat( "delay", "2" ) );
+	spawner.spawner_each_trigger = spawnArgs.GetBool( "trigger_only" );
+}
+
+void idQuake4Spawner::Save( idSaveGame *savefile ) const {
+	savefile->Write( &spawner, sizeof( spawner ) );
+	savefile->WriteInt( spawned.Num() );
+	for ( int i = 0; i < spawned.Num(); i++ ) {
+		spawned[ i ].Save( savefile );
+	}
+}
+
+void idQuake4Spawner::Restore( idRestoreGame *savefile ) {
+	int num;
+
+	savefile->Read( &spawner, sizeof( spawner ) );
+	savefile->ReadInt( num );
+	spawned.SetNum( num );
+	for ( int i = 0; i < num; i++ ) {
+		spawned[ i ].Restore( savefile );
+	}
+}
+
+void idQuake4Spawner::Event_Activate( idEntity *activator ) {
+	quake4_ai_spawner_trigger( &spawner, gameLocal.time );
+	CancelEvents( &EV_Quake4Check );
+	if ( spawner.spawner_on ) {
+		PostEventMS( &EV_Quake4Check, 0 );
+	} else {
+		if ( spawnArgs.GetBool( "remove", "1" ) ) {
+			PostEventMS( &EV_Remove, 0 );
+		}
+	}
+}
+
+int idQuake4Spawner::NumActive( void ) {
+	int active = 0;
+
+	for ( int i = spawned.Num() - 1; i >= 0; i-- ) {
+		const idEntity *ent = spawned[ i ].GetEntity();
+		if ( !ent || ent->health <= 0 ) {
+			spawned.RemoveIndex( i );
+		} else {
+			active++;
+		}
+	}
+	// enemies it has as targets are some of those it makes up the number of
+	for ( int i = 0; i < targets.Num(); i++ ) {
+		const idEntity *ent = targets[ i ].GetEntity();
+		if ( ent && ent->IsType( idAI::Type ) && ent->health > 0 && !ent->IsHidden() ) {
+			active++;
+		}
+	}
+	return active;
+}
+
+void idQuake4Spawner::Call( const char *key, idEntity *ent ) {
+	const char *name = spawnArgs.GetString( key );
+
+	if ( !name[ 0 ] ) {
+		return;
+	}
+	const function_t *func = gameLocal.program.FindFunction( name );
+	if ( !func ) {
+		gameLocal.Warning( "spawner '%s' has no function '%s'", this->name.c_str(), name );
+		return;
+	}
+	idThread *thread = new idThread();
+	if ( func->type->NumParameters() > 0 && ent ) {
+		thread->CallFunction( ent, func, true );
+	} else {
+		thread->CallFunction( func, false );
+	}
+	thread->DelayedStart( 0 );
+}
+
+bool idQuake4Spawner::SpawnOne( void ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	idEntity *place = NULL;
+	idEntity *ent;
+	int seen = 0, num = 0;
+
+	// one of the places the player does not see
+	const int first = targets.Num() ? gameLocal.random.RandomInt( targets.Num() ) : 0;
+	for ( int i = 0; i < targets.Num() && !place; i++ ) {
+		idEntity *target = targets[ ( first + i ) % targets.Num() ].GetEntity();
+
+		if ( !target || target->IsType( idAI::Type ) || target->IsType( idQuake4Tether::Type ) ) {
+			continue;
+		}
+		num++;
+		const idVec3 origin = target->GetPhysics()->GetOrigin();
+		if ( spawnArgs.GetBool( "skipVisible", "1" ) && player ) {
+			idVec3 way = origin + idVec3( 0.0f, 0.0f, 40.0f ) - player->GetEyePosition();
+			trace_t tr;
+			if ( way * player->viewAxis[ 0 ] > 0.0f ) {
+				gameLocal.clip.TracePoint( tr, player->GetEyePosition(), origin + idVec3( 0.0f, 0.0f, 40.0f ), MASK_OPAQUE, player );
+				if ( tr.fraction >= 1.0f ) {
+					seen++;
+					continue;
+				}
+			}
+		}
+		if ( !spawnArgs.GetBool( "ignoreSpawnPointValidation" ) ) {
+			// not into somebody
+			const idBounds bounds = idBounds( idVec3( -20.0f, -20.0f, 4.0f ), idVec3( 20.0f, 20.0f, 72.0f ) ).Translate( origin );
+			idEntity *others[ MAX_GENTITIES ];
+			bool taken = false;
+			const int count = gameLocal.clip.EntitiesTouchingBounds( bounds, CONTENTS_BODY, others, MAX_GENTITIES );
+			for ( int j = 0; j < count; j++ ) {
+				taken = taken || ( others[ j ]->IsType( idActor::Type ) && others[ j ]->health > 0 );
+			}
+			if ( taken ) {
+				continue;
+			}
+		}
+		place = target;
+	}
+	if ( !place && num > 0 ) {
+		return false;
+	}
+
+	// what comes, by chance of those it has
+	idStr classname = place ? place->spawnArgs.GetString( "def_spawn" ) : "";
+	if ( !classname.Length() ) {
+		int count = 0;
+		for ( const idKeyValue *kv = spawnArgs.MatchPrefix( "def_spawn" ); kv; kv = spawnArgs.MatchPrefix( "def_spawn", kv ) ) {
+			count++;
+			if ( gameLocal.random.RandomInt( count ) == 0 ) {
+				classname = kv->GetValue();
+			}
+		}
+	}
+	const idDict *def = gameLocal.FindEntityDefDict( classname, false );
+	if ( !def ) {
+		return false;
+	}
+
+	idDict args;
+	const idEntity *from = place ? place : this;
+	args.Set( "classname", classname );
+	args.SetVector( "origin", from->GetPhysics()->GetOrigin() );
+	float yaw = from->GetPhysics()->GetAxis()[ 0 ].ToYaw();
+	if ( spawnArgs.GetBool( "face_enemy" ) && player ) {
+		yaw = ( player->GetPhysics()->GetOrigin() - from->GetPhysics()->GetOrigin() ).ToYaw();
+	}
+	args.SetFloat( "angle", yaw );
+	for ( int i = 0; i < 2; i++ ) {
+		const idDict &extra = i ? from->spawnArgs : spawnArgs;
+		for ( const idKeyValue *kv = extra.MatchPrefix( "spawn_" ); kv; kv = extra.MatchPrefix( "spawn_", kv ) ) {
+			args.Set( kv->GetKey().c_str() + 6, kv->GetValue() );
+		}
+	}
+	if ( !gameLocal.SpawnEntityDef( args, &ent ) || !ent ) {
+		return false;
+	}
+
+	idEntityPtr<idEntity> ptr;
+	ptr = ent;
+	spawned.Append( ptr );
+	if ( spawnArgs.GetString( "fx_spawning" )[ 0 ] ) {
+		gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_spawning" ), ent->GetPhysics()->GetOrigin(), mat3_identity );
+	}
+	if ( ent->IsType( idAI::Type ) ) {
+		idAI *character = static_cast<idAI *>( ent );
+		idEntity *tether = gameLocal.FindEntity( args.GetString( "target_tether", args.GetString( "tether_target", args.GetString( "target" ) ) ) );
+
+		if ( tether && tether->IsType( idQuake4Tether::Type ) ) {
+			character->Quake4SetTether( tether );
+		}
+		if ( spawnArgs.GetBool( "auto_target", "1" ) ) {
+			character->Quake4Hunt();
+		}
+	}
+	ent->PostEventMS( &EV_Activate, 0, this );
+	Call( "call", this );
+	Call( "call_spawned", ent );
+	if ( place && place->spawnArgs.GetBool( "remove" ) ) {
+		place->PostEventMS( &EV_Remove, 0 );
+	}
+	return true;
+}
+
+void idQuake4Spawner::Event_Check( void ) {
+	int count = 0;
+
+	for ( int due = quake4_ai_spawner_due( &spawner, gameLocal.time, NumActive() ); due > 0 && SpawnOne(); due-- ) {
+		count++;
+	}
+	quake4_ai_spawner_came( &spawner, gameLocal.time, count );
+	if ( spawner.spawner_left == 0 ) {
+		Call( "script_used_up", this );
+		return;
+	}
+	if ( spawner.spawner_on ) {
+		PostEventMS( &EV_Quake4Check, 250 );
+	}
+}
+
+void idQuake4Spawner::Event_NumActive( void ) {
+	NumActive();
+	idThread::ReturnFloat( spawned.Num() );
+}
+
+void idQuake4Spawner::Event_GetActive( float index ) {
+	const int i = idMath::FtoiFast( index );
+
+	NumActive();
+	idThread::ReturnEntity( i >= 0 && i < spawned.Num() ? spawned[ i ].GetEntity() : NULL );
 }

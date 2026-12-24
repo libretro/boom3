@@ -85,6 +85,7 @@ idMaterial::CommonInit
 */
 void idMaterial::CommonInit() {
 	desc = "<none>";
+	quake4Type = 0;
 	renderBump = "";
 	contentFlags = CONTENTS_SOLID;
 	surfaceFlags = SURFTYPE_NONE;
@@ -1826,6 +1827,32 @@ void idMaterial::SortInteractionStages() {
 }
 
 /*
+===============
+idMaterial::Quake4TypeFor
+
+The names Quake 4 has for what a surface is made of
+===============
+*/
+static const char * const quake4TypeNames[] = {
+	"", "none", "solidmetal", "hollowmetal", "flesh", "dirt", "sand", "gravel", "glass", "concrete", "water",
+	"gelatinousfluid", "oil", "bpglass", "rock", "rubber", "plastic", "armor", "electronics", "monstermetal",
+	"cardboard", "wood", "ice", "fabric", "forcefield", "harvmetal"
+};
+
+int idMaterial::Quake4TypeFor( const char *name ) {
+	for ( int i = 0; i < (int)( sizeof( quake4TypeNames ) / sizeof( quake4TypeNames[ 0 ] ) ); i++ ) {
+		if ( !idStr::Icmp( quake4TypeNames[ i ], name ) ) {
+			return i;
+		}
+	}
+	return 0;
+}
+
+const char *idMaterial::GetQuake4Type( void ) const {
+	return quake4TypeNames[ quake4Type ];
+}
+
+/*
 =================
 idMaterial::ParseMaterial
 
@@ -1885,7 +1912,14 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 
 		// Quake 4, the game's: what the surface is made of, a map of that, and
 		// what a portal fades to
-		else if ( !token.Icmp( "materialType" ) || !token.Icmp( "materialImage" ) || !token.Icmp( "portalImage" )
+		else if ( !token.Icmp( "materialType" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				quake4Type = Quake4TypeFor( token );
+			}
+			src.SkipRestOfLine();
+			continue;
+		}
+		else if ( !token.Icmp( "materialImage" ) || !token.Icmp( "portalImage" )
 				|| !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) {
 			src.SkipRestOfLine();
 			continue;

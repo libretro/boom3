@@ -73,6 +73,11 @@ public :
 	void					Fizzle( void );
 
 	static void				MakeHitscan( idDict &projectile );
+	void					Quake4StopFly( const char *next );
+	void					Quake4Impact( const trace_t &collision, const idVec3 &velocity );
+	int						quake4Fly;			// the effect it flies with
+	idVec3					quake4From;			// where what is seen of its way begins
+
 	static idVec3			GetVelocity( const idDict *projectile );
 	static idVec3			GetGravity( const idDict *projectile );
 

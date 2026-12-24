@@ -241,6 +241,7 @@ public:
 	virtual bool			CanPlayChatterSounds( void ) const;
 	bool					StartSound( const char *soundName, const s_channelType channel, int soundShaderFlags, bool broadcast, int *length );
 	bool					StartSoundShader( const idSoundShader *shader, const s_channelType channel, int soundShaderFlags, bool broadcast, int *length );
+	void					Quake4PlayEffect( const char *key, const char *jointName, bool loop );
 	void					StopSound( const s_channelType channel, bool broadcast );	// pass SND_CHANNEL_ANY to stop all sounds
 	void					SetSoundVolume( float volume );
 	void					UpdateSound( void );
@@ -431,6 +432,8 @@ private:
 	void					Event_GetTarget( float index );
 	void					Event_RandomTarget( const char *ignore );
 	void					Event_Bind( idEntity *master );
+	void					Event_PlayEffect( const char *key, const char *jointName, float loop );
+	void					Event_StopEffect( const char *key );
 	void					Event_BindPosition( idEntity *master );
 	void					Event_BindToJoint( idEntity *master, const char *jointname, float orientated );
 	void					Event_Unbind( void );

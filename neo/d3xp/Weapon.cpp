@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Misc.h"
 
+#include "Fx.h"
 #include "Weapon.h"
 
 /***********************************************************************
@@ -302,6 +303,9 @@ idWeapon::Save
 ================
 */
 void idWeapon::Save( idSaveGame *savefile ) const {
+	if ( com_quake4 ) {
+		savefile->WriteInt( quake4Beam );
+	}
 
 	savefile->WriteInt( status );
 	savefile->WriteObject( thread );
@@ -456,6 +460,9 @@ idWeapon::Restore
 ================
 */
 void idWeapon::Restore( idRestoreGame *savefile ) {
+	if ( com_quake4 ) {
+		savefile->ReadInt( quake4Beam );
+	}
 
 	savefile->ReadInt( (int &)status );
 	savefile->ReadObject( reinterpret_cast<idClass *&>( thread ) );
@@ -692,6 +699,10 @@ idWeapon::Clear
 ================
 */
 void idWeapon::Clear( void ) {
+	if ( gameLocal.quake4Effects ) {
+		gameLocal.quake4Effects->Stop( this, "" );
+	}
+	quake4Beam = 0;
 	CancelEvents( &EV_Weapon_Clear );
 
 #if defined(BOOM3_VR)
@@ -1027,6 +1038,12 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	barrelJointView = animator.GetJointHandle( "barrel" );
 	flashJointView = animator.GetJointHandle( "flash" );
 	ejectJointView = animator.GetJointHandle( "eject" );
+	if ( com_quake4 ) {
+		const char *flash = weaponDef->dict.GetString( "joint_view_flash", "flash" );
+		barrelJointView = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_barrel", flash ) );
+		flashJointView = animator.GetJointHandle( flash );
+		ejectJointView = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_eject", "eject" ) );
+	}
 	guiLightJointView = animator.GetJointHandle( "guiLight" );
 	ventLightJointView = animator.GetJointHandle( "ventLight" );
 #if defined(BOOM3_VR)
@@ -1082,6 +1099,9 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 			projectileDict.Set( "classname", weaponDef->dict.GetString( "def_projectile", "hitscan_bullet" ) );
 			projectileDict.Set( "def_damage", weaponDef->dict.GetString( "def_damage" ) );
 			projectileDict.Set( "range", weaponDef->dict.GetString( "range", "1600" ) );
+			for ( const idKeyValue *kv = weaponDef->dict.MatchPrefix( "fx_impact" ); kv; kv = weaponDef->dict.MatchPrefix( "fx_impact", kv ) ) {
+				projectileDict.Set( kv->GetKey(), kv->GetValue() );
+			}
 		}
 		idProjectile::MakeHitscan( projectileDict );
 	}
@@ -3530,6 +3550,13 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 			}
 
 			proj->Launch( muzzle_pos, dir, pushVelocity, fuseOffset, launchPower, dmgPower );
+			if ( com_quake4 && flashJointView != INVALID_JOINT ) {
+				idMat3 flashAxis;
+				GetGlobalJointTransform( true, flashJointView, proj->quake4From, flashAxis );
+			}
+		}
+		if ( com_quake4 ) {
+			Quake4Fire( muzzleOrigin, playerViewAxis[ 0 ] );
 		}
 
 		// toss the brass
@@ -3546,6 +3573,34 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 
 	// reset muzzle smoke
 	weaponSmokeStartTime = gameLocal.realClientTime;
+}
+
+/*
+================
+idWeapon::Quake4Fire
+
+What is seen of a shot at the weapon
+================
+*/
+void idWeapon::Quake4Fire( const idVec3 &from, const idVec3 &dir ) {
+	const idDict &def = weaponDef->dict;
+	const char *flash = def.GetString( "fx_muzzleflash", def.GetString( "fx_normalflash" ) );
+	const char *beam = def.GetString( "fx_trail" );
+
+	if ( flash[ 0 ] ) {
+		gameLocal.quake4Effects->PlayBound( flash, this, flashJointView, vec3_origin, mat3_identity );
+	}
+	if ( beam[ 0 ] && def.GetFloat( "range" ) > 0.0f ) {
+		// there for as long as it is fired
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, from, from + dir * def.GetFloat( "range" ), MASK_SHOT_RENDERMODEL, owner );
+		if ( !gameLocal.quake4Effects->IsPlaying( quake4Beam ) ) {
+			quake4Beam = gameLocal.quake4Effects->PlayBound( beam, this, flashJointView, vec3_origin, mat3_identity, true );
+			gameLocal.quake4Effects->Aim( quake4Beam );
+		}
+		gameLocal.quake4Effects->SetEnd( quake4Beam, tr.endpos );
+		gameLocal.quake4Effects->Keep( quake4Beam, SEC2MS( def.GetFloat( "fireRate", "0.1" ) ) + 50 );
+	}
 }
 
 /*

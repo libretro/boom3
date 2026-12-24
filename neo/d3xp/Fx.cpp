@@ -818,3 +818,787 @@ void idTeleporter::Event_DoAction( idEntity *activator ) {
 	idAngles a( 0, spawnArgs.GetFloat( "angle" ), 0 );
 	activator->Teleport( GetPhysics()->GetOrigin(), a, NULL );
 }
+
+/*
+===============================================================================
+
+  idQuake4Effects
+
+===============================================================================
+*/
+
+// all is as the sound shader has it
+static const soundShaderParms_t quake4FxSound = { 0 };
+
+idQuake4Effects::idQuake4Effects() {
+	for ( int i = 0; i < QUAKE4_MAX_EFFECTS; i++ ) {
+		effects[ i ].serial = 0;
+	}
+	lastSerial = 0;
+	numUsed = 0;
+}
+
+void idQuake4Effects::Clear( void ) {
+	for ( int i = 0; i < numUsed; i++ ) {
+		if ( effects[ i ].serial ) {
+			Free( effects[ i ] );
+		}
+	}
+	numUsed = 0;
+}
+
+quake4Effect_t *idQuake4Effects::Get( int handle ) {
+	quake4Effect_t &effect = effects[ ( handle & 0xffff ) % QUAKE4_MAX_EFFECTS ];
+
+	return handle && effect.serial == handle >> 16 ? &effect : NULL;
+}
+
+void idQuake4Effects::Aim( int handle ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		effect->aims = true;
+	}
+}
+
+bool idQuake4Effects::IsPlaying( int handle ) const {
+	return handle && effects[ ( handle & 0xffff ) % QUAKE4_MAX_EFFECTS ].serial == handle >> 16;
+}
+
+idRenderModel *idQuake4Effects::Find( const char *name ) {
+	if ( !name[ 0 ] ) {
+		return NULL;
+	}
+	idStr file = name;
+	file.DefaultFileExtension( ".fx" );
+	idRenderModel *model = renderModelManager->FindModel( file );
+	return model && model->Quake4Effect() ? model : NULL;
+}
+
+const char *idQuake4Effects::ImpactName( const idDict &dict, const idMaterial *material ) {
+	if ( material ) {
+		const char *type = material->GetQuake4Type();
+		if ( type[ 0 ] ) {
+			if ( !idStr::Icmp( type, "none" ) ) {
+				return "";
+			}
+			const char *name = dict.GetString( va( "fx_impact_%s", type ) );
+			if ( name[ 0 ] ) {
+				return name;
+			}
+		}
+	}
+	return dict.GetString( "fx_impact" );
+}
+
+int idQuake4Effects::Start( const char *name, bool loop ) {
+	idRenderModel *model = Find( name );
+	int i;
+
+	if ( !model ) {
+		return 0;
+	}
+	for ( i = 0; i < QUAKE4_MAX_EFFECTS && effects[ i ].serial; i++ ) {
+	}
+	if ( i == QUAKE4_MAX_EFFECTS ) {
+		return 0;
+	}
+	if ( i >= numUsed ) {
+		numUsed = i + 1;
+	}
+	lastSerial = ( lastSerial + 1 ) & 0x7fff;
+	if ( !lastSerial ) {
+		lastSerial = 1;
+	}
+
+	const quake4fx_def_t *	def = model->Quake4Effect();
+	quake4Effect_t &		effect = effects[ i ];
+
+	effect.serial = lastSerial;
+	effect.model = model;
+	effect.owner = NULL;
+	effect.joint = INVALID_JOINT;
+	effect.offset.Zero();
+	effect.axis.Identity();
+	effect.bound = false;
+	effect.leaves = false;
+	effect.aims = false;
+	effect.keepUntil = 0;
+	effect.seenTime = gameLocal.time - 1;
+	effect.entityHandle = -1;
+	effect.sound = NULL;
+	for ( int j = 0; j < QUAKE4_MAX_FX_LIGHTS; j++ ) {
+		effect.lightHandles[ j ] = -1;
+	}
+	for ( int j = 0; j < def->numSegments; j++ ) {
+		if ( def->segments[ j ].kind == QUAKE4FX_EMITTER && !def->segments[ j ].locked ) {
+			effect.leaves = true;
+		}
+	}
+	memset( &effect.renderEntity, 0, sizeof( effect.renderEntity ) );
+	effect.renderEntity.hModel = model;
+	effect.renderEntity.axis.Identity();
+	effect.renderEntity.noShadow = true;
+	effect.renderEntity.noSelfShadow = true;
+	effect.renderEntity.quake4Fx = &effect.run;
+	memset( &effect.run, 0, sizeof( effect.run ) );
+	effect.run.places = effect.places;
+	effect.run.loop = loop;
+	effect.run.seed = (unsigned)( lastSerial * 7919 + i );
+	effect.run.began = MS2SEC( gameLocal.time );
+	effect.run.strength = 1.0f;
+	for ( int j = 0; j < 4; j++ ) {
+		effect.run.color[ j ] = 1.0f;
+		effect.renderEntity.shaderParms[ j ] = 1.0f;
+	}
+	effect.renderEntity.shaderParms[ SHADERPARM_TIMEOFFSET ] = -effect.run.began;
+	return ( lastSerial << 16 ) | i;
+}
+
+int idQuake4Effects::Play( const char *name, const idVec3 &origin, const idMat3 &axis, bool loop, const idVec3 *end ) {
+	const int handle = Start( name, loop );
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		effect->offset = origin;
+		effect->axis = axis;
+		SetEnd( handle, end ? *end : origin );
+		Present( *effect );
+	}
+	return handle;
+}
+
+int idQuake4Effects::PlayBound( const char *name, idEntity *owner, jointHandle_t joint, const idVec3 &offset, const idMat3 &axis, bool loop ) {
+	const int handle = Start( name, loop );
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		effect->owner = owner;
+		effect->bound = true;
+		effect->joint = joint;
+		effect->offset = offset;
+		effect->axis = axis;
+		Present( *effect );
+		if ( effect->serial ) {
+			SetEnd( handle, effect->renderEntity.origin );
+		}
+	}
+	return handle;
+}
+
+void idQuake4Effects::Free( quake4Effect_t &effect ) {
+	if ( effect.entityHandle != -1 ) {
+		gameRenderWorld->FreeEntityDef( effect.entityHandle );
+	}
+	for ( int i = 0; i < QUAKE4_MAX_FX_LIGHTS; i++ ) {
+		if ( effect.lightHandles[ i ] != -1 ) {
+			gameRenderWorld->FreeLightDef( effect.lightHandles[ i ] );
+		}
+	}
+	if ( effect.sound ) {
+		effect.sound->Free( false );
+	}
+	effect.sound = NULL;
+	effect.serial = 0;
+}
+
+void idQuake4Effects::Stop( int handle ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect && effect->run.stopped <= 0.0f ) {
+		effect->run.stopped = MS2SEC( gameLocal.time );
+		if ( effect->sound && effect->run.loop ) {
+			effect->sound->StopSound( SND_CHANNEL_ANY );
+		}
+	}
+}
+
+void idQuake4Effects::Stop( const idEntity *owner, const char *name ) {
+	const idRenderModel *model = Find( name );
+
+	for ( int i = 0; i < numUsed; i++ ) {
+		if ( effects[ i ].serial && effects[ i ].owner.GetEntity() == owner && ( !name[ 0 ] || effects[ i ].model == model ) ) {
+			Stop( ( effects[ i ].serial << 16 ) | i );
+		}
+	}
+}
+
+void idQuake4Effects::SetEnd( int handle, const idVec3 &end ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		effect->run.end[ 0 ] = end.x;
+		effect->run.end[ 1 ] = end.y;
+		effect->run.end[ 2 ] = end.z;
+	}
+}
+
+void idQuake4Effects::SetStrength( int handle, float strength ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		effect->run.strength = strength;
+	}
+}
+
+void idQuake4Effects::SetColor( int handle, const idVec4 &color ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		for ( int i = 0; i < 4; i++ ) {
+			effect->run.color[ i ] = color[ i ];
+		}
+	}
+}
+
+void idQuake4Effects::Keep( int handle, int msec ) {
+	quake4Effect_t *effect = Get( handle );
+
+	if ( effect ) {
+		effect->keepUntil = gameLocal.time + msec;
+	}
+}
+
+/*
+================
+idQuake4Effects::Place
+
+Where it is now, and where it was, for what it leaves behind
+================
+*/
+void idQuake4Effects::Place( quake4Effect_t &effect ) {
+	renderEntity_t &renderEntity = effect.renderEntity;
+	idEntity *owner = effect.bound ? effect.owner.GetEntity() : NULL;
+
+	if ( effect.bound && !owner ) {
+		// it stays where its owner went
+		effect.bound = false;
+		effect.offset = renderEntity.origin;
+		effect.axis = renderEntity.axis;
+		if ( effect.run.loop && effect.run.stopped <= 0.0f ) {
+			effect.run.stopped = MS2SEC( gameLocal.time );
+			if ( effect.sound ) {
+				effect.sound->StopSound( SND_CHANNEL_ANY );
+			}
+		}
+	}
+	if ( !owner ) {
+		renderEntity.origin = effect.offset;
+		renderEntity.axis = effect.axis;
+		return;
+	}
+
+	const renderEntity_t *of = owner->GetRenderEntity();
+	idVec3 origin = owner->GetPhysics()->GetOrigin();
+	idMat3 axis = owner->GetPhysics()->GetAxis();
+	if ( effect.joint != INVALID_JOINT && owner->GetAnimator() ) {
+		idVec3 jointOrigin;
+		idMat3 jointAxis;
+		if ( owner->GetAnimator()->GetJointTransform( effect.joint, gameLocal.time, jointOrigin, jointAxis ) ) {
+			origin = of->origin + jointOrigin * of->axis;
+			axis = jointAxis * of->axis;
+		}
+	} else if ( owner->IsType( idActor::Type ) ) {
+		origin = of->origin;
+		axis = of->axis;
+	}
+	renderEntity.origin = origin + effect.offset * axis;
+	renderEntity.axis = effect.axis * axis;
+	if ( effect.aims ) {
+		idVec3 way = idVec3( effect.run.end[ 0 ], effect.run.end[ 1 ], effect.run.end[ 2 ] ) - renderEntity.origin;
+		if ( way.Normalize() > 0.1f ) {
+			renderEntity.axis = way.ToMat3();
+		}
+	}
+	renderEntity.weaponDepthHack = of->weaponDepthHack;
+	renderEntity.allowSurfaceInViewID = of->allowSurfaceInViewID;
+	renderEntity.suppressSurfaceInViewID = of->suppressSurfaceInViewID;
+
+	if ( !effect.leaves ) {
+		return;
+	}
+	const float time = MS2SEC( gameLocal.time );
+	int &num = effect.run.numPlaces;
+	if ( num > 0 && time - effect.places[ num - 1 ].time < 0.033f ) {
+		return;
+	}
+	if ( num == QUAKE4_MAX_PLACES ) {
+		memmove( &effect.places[ 0 ], &effect.places[ 1 ], ( num - 1 ) * sizeof( effect.places[ 0 ] ) );
+		num--;
+	}
+	effect.places[ num ].time = time;
+	memcpy( effect.places[ num ].origin, renderEntity.origin.ToFloatPtr(), sizeof( effect.places[ num ].origin ) );
+	memcpy( effect.places[ num ].axis, renderEntity.axis.ToFloatPtr(), sizeof( effect.places[ num ].axis ) );
+	num++;
+}
+
+/*
+================
+idQuake4Effects::Happen
+
+What began since the last frame
+================
+*/
+void idQuake4Effects::Happen( quake4Effect_t &effect ) {
+	const quake4fx_def_t *	def = effect.model->Quake4Effect();
+	const idVec3			origin = effect.renderEntity.origin;
+	const idMat3			axis = effect.renderEntity.axis;
+	const float				before = MS2SEC( effect.seenTime ) - effect.run.began;
+	const float				now = MS2SEC( gameLocal.time ) - effect.run.began;
+	idPlayer *				player = gameLocal.GetLocalPlayer();
+	const int				serial = effect.serial;
+
+	effect.seenTime = gameLocal.time;
+	if ( effect.run.stopped > 0.0f ) {
+		return;
+	}
+	for ( int i = 0; i < def->numSegments && effect.serial == serial; i++ ) {
+		const quake4fx_segment_t &segment = def->segments[ i ];
+
+		if ( segment.kind != QUAKE4FX_SOUND && segment.kind != QUAKE4FX_DECAL_SEGMENT && segment.kind != QUAKE4FX_SHAKE
+				&& segment.kind != QUAKE4FX_DOUBLE_VISION && segment.kind != QUAKE4FX_EFFECT ) {
+			continue;
+		}
+		if ( quake4fx_begins( def, effect.run.seed, effect.run.loop, i, before, now ) < 0.0f ) {
+			continue;
+		}
+		switch ( segment.kind ) {
+			case QUAKE4FX_SOUND: {
+				const idSoundShader *shader = declManager->FindSound( segment.other );
+				if ( !shader || ( effect.sound && effect.run.loop && ( shader->GetParms()->soundShaderFlags & SSF_LOOPING ) ) ) {
+					break;
+				}
+				if ( !effect.sound ) {
+					effect.sound = gameSoundWorld->AllocSoundEmitter();
+				}
+				effect.sound->UpdateEmitter( origin, 0, &quake4FxSound );
+				effect.sound->StartSound( shader, (s_channelType)( SND_CHANNEL_ANY + 1 + ( i & 7 ) ), gameLocal.random.RandomFloat() );
+				break;
+			}
+			case QUAKE4FX_DECAL_SEGMENT: {
+				quake4fx_view_t view;
+				quake4fx_state_t state;
+
+				memset( &view, 0, sizeof( view ) );
+				view.def = def;
+				view.age = now;
+				view.stopped = -1.0f;
+				view.strength = effect.run.strength;
+				view.seed = effect.run.seed;
+				view.now.axis[ 0 ] = view.now.axis[ 4 ] = view.now.axis[ 8 ] = 1.0f;
+				quake4fx_segment_t mark = segment;
+				memset( mark.envelope, 0, sizeof( mark.envelope ) );
+				mark.life[ 0 ] = mark.life[ 1 ] = 1000.0f;
+				quake4fx_def_t one = *def;
+				one.segments = &mark;
+				one.numSegments = 1;
+				view.def = &one;
+				view.loop = 0;
+				view.age = mark.start[ 1 ] + 0.001f;
+				if ( quake4fx_state( &view, 0, &state ) ) {
+					gameLocal.ProjectDecal( origin + axis[ 0 ] * 2.0f, -axis[ 0 ], 8.0f, true, 2.0f * state.size[ 0 ], segment.material,
+						state.rotate * idMath::TWO_PI + 0.001f );
+				}
+				break;
+			}
+			case QUAKE4FX_SHAKE:
+			case QUAKE4FX_DOUBLE_VISION: {
+				if ( !player ) {
+					break;
+				}
+				const float away = ( player->GetEyePosition() - origin ).Length();
+				float much = quake4fx_range( effect.run.seed + i, segment.scale );
+				if ( segment.attenuation[ 1 ] > 0.0f ) {
+					if ( away >= segment.attenuation[ 1 ] ) {
+						break;
+					}
+					if ( away > segment.attenuation[ 0 ] ) {
+						much *= ( segment.attenuation[ 1 ] - away ) / ( segment.attenuation[ 1 ] - segment.attenuation[ 0 ] );
+					}
+				}
+				const float msec = SEC2MS( quake4fx_range( effect.run.seed + i, segment.duration ) );
+				if ( segment.kind == QUAKE4FX_SHAKE ) {
+					player->playerView.Quake4Shake( msec, much );
+				} else {
+					player->playerView.Quake4DoubleVision( msec, much );
+				}
+				break;
+			}
+			case QUAKE4FX_EFFECT:
+				if ( idStr::Icmp( Find( segment.other ) ? Find( segment.other )->Name() : "", effect.model->Name() ) ) {
+					Play( segment.other, origin, axis );
+				}
+				break;
+			default:
+				break;
+		}
+	}
+}
+
+void idQuake4Effects::Present( quake4Effect_t &effect ) {
+	const quake4fx_def_t *def = effect.model->Quake4Effect();
+	const float now = MS2SEC( gameLocal.time );
+	const int serial = effect.serial;
+	const idVec3 wasAt = effect.renderEntity.origin;
+	const idMat3 wasAxis = effect.renderEntity.axis;
+	const idBounds wasBounds = effect.renderEntity.bounds;
+
+	Place( effect );
+	Happen( effect );
+	if ( effect.serial != serial ) {
+		return;
+	}
+	if ( effect.sound ) {
+		effect.sound->UpdateEmitter( effect.renderEntity.origin, 0, &quake4FxSound );
+	}
+
+	const idEntity *owner = effect.bound ? effect.owner.GetEntity() : NULL;
+	if ( owner && owner->IsHidden() ) {
+		if ( effect.entityHandle != -1 ) {
+			gameRenderWorld->FreeEntityDef( effect.entityHandle );
+			effect.entityHandle = -1;
+		}
+	} else {
+		effect.renderEntity.bounds = effect.model->Bounds( &effect.renderEntity );
+		if ( effect.entityHandle == -1 ) {
+			effect.entityHandle = gameRenderWorld->AddEntityDef( &effect.renderEntity );
+		} else if ( effect.renderEntity.origin != wasAt || effect.renderEntity.axis != wasAxis || effect.renderEntity.bounds != wasBounds ) {
+			// the renderer works out its particles for every view it is in
+			gameRenderWorld->UpdateEntityDef( effect.entityHandle, &effect.renderEntity );
+		}
+	}
+
+	int lights = 0;
+	for ( int i = 0; i < def->numSegments && lights < QUAKE4_MAX_FX_LIGHTS; i++ ) {
+		const quake4fx_segment_t &segment = def->segments[ i ];
+		quake4fx_view_t view;
+		quake4fx_state_t state;
+
+		if ( segment.kind != QUAKE4FX_LIGHT_SEGMENT ) {
+			continue;
+		}
+		memset( &view, 0, sizeof( view ) );
+		view.def = def;
+		view.table = Table;
+		view.age = now - effect.run.began;
+		view.stopped = effect.run.stopped > 0.0f ? effect.run.stopped - effect.run.began : -1.0f;
+		view.strength = effect.run.strength;
+		view.seed = effect.run.seed;
+		view.loop = effect.run.loop;
+		memcpy( view.color, effect.run.color, sizeof( view.color ) );
+
+		qhandle_t &handle = effect.lightHandles[ lights++ ];
+		if ( ( owner && owner->IsHidden() ) || !quake4fx_state( &view, i, &state ) ) {
+			if ( handle != -1 ) {
+				gameRenderWorld->FreeLightDef( handle );
+				handle = -1;
+			}
+			continue;
+		}
+		renderLight_t light;
+		memset( &light, 0, sizeof( light ) );
+		light.shader = declManager->FindMaterial( segment.material );
+		light.pointLight = true;
+		light.noShadows = !segment.shadows;
+		light.origin = effect.renderEntity.origin + idVec3( state.origin[ 0 ], state.origin[ 1 ], state.origin[ 2 ] ) * effect.renderEntity.axis;
+		light.axis = effect.renderEntity.axis;
+		light.lightRadius.Set( Max( 1.0f, state.size[ 0 ] ), Max( 1.0f, state.size[ 1 ] ), Max( 1.0f, state.size[ 2 ] ) );
+		light.shaderParms[ SHADERPARM_RED ] = state.tint[ 0 ];
+		light.shaderParms[ SHADERPARM_GREEN ] = state.tint[ 1 ];
+		light.shaderParms[ SHADERPARM_BLUE ] = state.tint[ 2 ];
+		light.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+		light.shaderParms[ SHADERPARM_TIMEOFFSET ] = -effect.run.began;
+		if ( handle == -1 ) {
+			handle = gameRenderWorld->AddLightDef( &light );
+		} else {
+			gameRenderWorld->UpdateLightDef( handle, &light );
+		}
+	}
+}
+
+float idQuake4Effects::Table( const void *table, float x ) {
+	return static_cast<const idDeclTable *>( table )->TableLookup( x );
+}
+
+void idQuake4Effects::Think( void ) {
+	for ( int i = 0; i < numUsed; i++ ) {
+		quake4Effect_t &effect = effects[ i ];
+
+		if ( !effect.serial ) {
+			continue;
+		}
+		if ( effect.keepUntil && gameLocal.time > effect.keepUntil ) {
+			Stop( ( effect.serial << 16 ) | i );
+		}
+
+		const quake4fx_run_t &run = effect.run;
+		const float length = effect.model->Quake4Effect()->length + 0.1f;
+		const float age = MS2SEC( gameLocal.time ) - ( run.loop ? run.stopped : run.began );
+		if ( ( !run.loop || run.stopped > 0.0f ) && age > length ) {
+			Free( effect );
+			continue;
+		}
+		Present( effect );
+	}
+	while ( numUsed > 0 && !effects[ numUsed - 1 ].serial ) {
+		numUsed--;
+	}
+}
+
+void idQuake4Effects::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( lastSerial );
+	savefile->WriteInt( numUsed );
+	for ( int i = 0; i < numUsed; i++ ) {
+		const quake4Effect_t &effect = effects[ i ];
+
+		savefile->WriteInt( effect.serial );
+		if ( !effect.serial ) {
+			continue;
+		}
+		savefile->WriteString( effect.model->Name() );
+		effect.owner.Save( savefile );
+		savefile->WriteJoint( effect.joint );
+		savefile->WriteVec3( effect.offset );
+		savefile->WriteMat3( effect.axis );
+		savefile->WriteBool( effect.bound );
+		savefile->WriteBool( effect.aims );
+		savefile->WriteInt( effect.keepUntil );
+		savefile->WriteInt( effect.seenTime );
+		savefile->WriteInt( effect.sound ? effect.sound->Index() : 0 );
+		savefile->WriteVec3( effect.renderEntity.origin );
+		savefile->WriteMat3( effect.renderEntity.axis );
+		savefile->WriteInt( effect.renderEntity.allowSurfaceInViewID );
+		savefile->WriteInt( effect.renderEntity.suppressSurfaceInViewID );
+		savefile->WriteBool( effect.renderEntity.weaponDepthHack );
+		savefile->WriteInt( effect.run.loop );
+		savefile->WriteInt( (int)effect.run.seed );
+		savefile->WriteFloat( effect.run.began );
+		savefile->WriteFloat( effect.run.stopped );
+		savefile->WriteFloat( effect.run.strength );
+		for ( int j = 0; j < 4; j++ ) {
+			savefile->WriteFloat( effect.run.color[ j ] );
+		}
+		for ( int j = 0; j < 3; j++ ) {
+			savefile->WriteFloat( effect.run.end[ j ] );
+		}
+		savefile->WriteInt( effect.run.numPlaces );
+		for ( int j = 0; j < effect.run.numPlaces; j++ ) {
+			savefile->WriteFloat( effect.places[ j ].time );
+			for ( int k = 0; k < 3; k++ ) {
+				savefile->WriteFloat( effect.places[ j ].origin[ k ] );
+			}
+			for ( int k = 0; k < 9; k++ ) {
+				savefile->WriteFloat( effect.places[ j ].axis[ k ] );
+			}
+		}
+	}
+}
+
+void idQuake4Effects::Restore( idRestoreGame *savefile ) {
+	int serial, used, number;
+
+	savefile->ReadInt( serial );
+	savefile->ReadInt( used );
+	numUsed = 0;
+	for ( int i = 0; i < used; i++ ) {
+		idStr name;
+		int saved;
+
+		savefile->ReadInt( saved );
+		if ( !saved ) {
+			continue;
+		}
+		savefile->ReadString( name );
+		// at its place, for those that hold a handle
+		for ( int j = 0; j < i; j++ ) {
+			if ( !effects[ j ].serial ) {
+				effects[ j ].serial = -1;
+			}
+		}
+		const int handle = Start( name, false );
+		for ( int j = 0; j < i; j++ ) {
+			if ( effects[ j ].serial == -1 ) {
+				effects[ j ].serial = 0;
+			}
+		}
+		if ( !handle ) {
+			savefile->Error( "idQuake4Effects::Restore: no effect '%s'", name.c_str() );
+		}
+		quake4Effect_t &effect = effects[ i ];
+		effect.serial = saved;
+		effect.owner.Restore( savefile );
+		savefile->ReadJoint( effect.joint );
+		savefile->ReadVec3( effect.offset );
+		savefile->ReadMat3( effect.axis );
+		savefile->ReadBool( effect.bound );
+		savefile->ReadBool( effect.aims );
+		savefile->ReadInt( effect.keepUntil );
+		savefile->ReadInt( effect.seenTime );
+		savefile->ReadInt( number );
+		effect.sound = number > 0 ? gameSoundWorld->EmitterForIndex( number ) : NULL;
+		savefile->ReadVec3( effect.renderEntity.origin );
+		savefile->ReadMat3( effect.renderEntity.axis );
+		savefile->ReadInt( effect.renderEntity.allowSurfaceInViewID );
+		savefile->ReadInt( effect.renderEntity.suppressSurfaceInViewID );
+		savefile->ReadBool( effect.renderEntity.weaponDepthHack );
+		savefile->ReadInt( effect.run.loop );
+		savefile->ReadInt( number );
+		effect.run.seed = (unsigned)number;
+		savefile->ReadFloat( effect.run.began );
+		savefile->ReadFloat( effect.run.stopped );
+		savefile->ReadFloat( effect.run.strength );
+		for ( int j = 0; j < 4; j++ ) {
+			savefile->ReadFloat( effect.run.color[ j ] );
+		}
+		for ( int j = 0; j < 3; j++ ) {
+			savefile->ReadFloat( effect.run.end[ j ] );
+		}
+		savefile->ReadInt( effect.run.numPlaces );
+		if ( effect.run.numPlaces < 0 || effect.run.numPlaces > QUAKE4_MAX_PLACES ) {
+			savefile->Error( "idQuake4Effects::Restore: bad save" );
+		}
+		for ( int j = 0; j < effect.run.numPlaces; j++ ) {
+			savefile->ReadFloat( effect.places[ j ].time );
+			for ( int k = 0; k < 3; k++ ) {
+				savefile->ReadFloat( effect.places[ j ].origin[ k ] );
+			}
+			for ( int k = 0; k < 9; k++ ) {
+				savefile->ReadFloat( effect.places[ j ].axis[ k ] );
+			}
+		}
+		effect.renderEntity.shaderParms[ SHADERPARM_TIMEOFFSET ] = -effect.run.began;
+		effect.renderEntity.bounds = effect.model->Bounds( &effect.renderEntity );
+		effect.entityHandle = gameRenderWorld->AddEntityDef( &effect.renderEntity );
+	}
+	numUsed = used;
+	lastSerial = serial;
+}
+
+/*
+===============================================================================
+
+  idQuake4FxEntity
+
+===============================================================================
+*/
+
+
+
+const idEventDef EV_Quake4FxStartNamed( "start", NULL );
+const idEventDef EV_Quake4FxStopNamed( "stop", NULL );
+const idEventDef EV_Quake4FxStart( "<quake4FxStart>", NULL );
+const idEventDef EV_Quake4FxIsOn( "isOn", NULL, 'f' );
+
+CLASS_DECLARATION( idEntity, idQuake4FxEntity )
+	EVENT( EV_Quake4FxStart,		idQuake4FxEntity::Event_Start )
+	EVENT( EV_Quake4FxIsOn,			idQuake4FxEntity::Event_IsOn )
+	EVENT( EV_Activate,				idQuake4FxEntity::Event_Activate )
+	EVENT( EV_Quake4FxStartNamed,			idQuake4FxEntity::Event_Start )
+	EVENT( EV_Quake4FxStopNamed,			idQuake4FxEntity::Event_Stop )
+END_CLASS
+
+idQuake4FxEntity::idQuake4FxEntity() {
+	effect = 0;
+	loop = false;
+	lookAt = NULL;
+}
+
+idQuake4FxEntity::~idQuake4FxEntity() {
+	if ( effect ) {
+		gameLocal.quake4Effects->Stop( effect );
+	}
+}
+
+void idQuake4FxEntity::Spawn( void ) {
+	loop = spawnArgs.GetBool( "loop" );
+	idQuake4Effects::Find( spawnArgs.GetString( "fx" ) );
+	if ( spawnArgs.GetBool( "start_on" ) && !spawnArgs.GetBool( "triggered" ) ) {
+		// after what it is bound to is there
+		PostEventMS( &EV_Quake4FxStart, 0 );
+	}
+}
+
+void idQuake4FxEntity::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( effect );
+	savefile->WriteBool( loop );
+	lookAt.Save( savefile );
+}
+
+void idQuake4FxEntity::Restore( idRestoreGame *savefile ) {
+	savefile->ReadInt( effect );
+	savefile->ReadBool( loop );
+	lookAt.Restore( savefile );
+}
+
+void idQuake4FxEntity::Start( void ) {
+	idVec4 color;
+
+	effect = gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( "fx" ), this, INVALID_JOINT, vec3_origin, mat3_identity, loop );
+	if ( !effect ) {
+		return;
+	}
+	color[ 0 ] = color[ 1 ] = color[ 2 ] = 1.0f;
+	idVec3 rgb;
+	if ( spawnArgs.GetVector( "_color", "1 1 1", rgb ) ) {
+		color[ 0 ] = rgb.x;
+		color[ 1 ] = rgb.y;
+		color[ 2 ] = rgb.z;
+	}
+	const float brightness = spawnArgs.GetFloat( "_brightness", "1" );
+	color[ 0 ] *= brightness;
+	color[ 1 ] *= brightness;
+	color[ 2 ] *= brightness;
+	color[ 3 ] = spawnArgs.GetFloat( "_alpha", "1" );
+	gameLocal.quake4Effects->SetColor( effect, color );
+	if ( targets.Num() && targets[ 0 ].GetEntity() ) {
+		gameLocal.quake4Effects->SetEnd( effect, targets[ 0 ].GetEntity()->GetPhysics()->GetOrigin() );
+		if ( spawnArgs.GetBool( "lookAtTarget" ) ) {
+			lookAt = targets[ 0 ].GetEntity();
+			BecomeActive( TH_THINK );
+			Think();
+		}
+	}
+	if ( !loop && spawnArgs.GetBool( "remove" ) ) {
+		const idRenderModel *model = idQuake4Effects::Find( spawnArgs.GetString( "fx" ) );
+		PostEventSec( &EV_Remove, model->Quake4Effect()->length + 0.1f );
+	}
+}
+
+void idQuake4FxEntity::Think( void ) {
+	idEntity *at = lookAt.GetEntity();
+
+	if ( ( thinkFlags & TH_THINK ) && at ) {
+		const idVec3 end = at->GetPhysics()->GetOrigin();
+		idVec3 way = end - GetPhysics()->GetOrigin();
+		if ( way.Normalize() > 0.1f ) {
+			SetAxis( way.ToMat3() );
+		}
+		gameLocal.quake4Effects->SetEnd( effect, end );
+	}
+	RunPhysics();
+	Present();
+}
+
+void idQuake4FxEntity::Event_Start( void ) {
+	if ( !loop || !gameLocal.quake4Effects->IsPlaying( effect ) ) {
+		Start();
+	}
+}
+
+void idQuake4FxEntity::Event_Stop( void ) {
+	gameLocal.quake4Effects->Stop( effect );
+	effect = 0;
+}
+
+void idQuake4FxEntity::Event_Activate( idEntity *activator ) {
+	if ( loop && gameLocal.quake4Effects->IsPlaying( effect ) ) {
+		gameLocal.quake4Effects->Stop( effect );
+		effect = 0;
+		return;
+	}
+	Start();
+}
+
+void idQuake4FxEntity::Event_IsOn( void ) {
+	idThread::ReturnFloat( gameLocal.quake4Effects->IsPlaying( effect ) ? 1.0f : 0.0f );
+}

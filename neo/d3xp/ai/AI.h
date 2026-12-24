@@ -263,6 +263,13 @@ class idAI : public idActor {
 public:
 	CLASS_PROTOTYPE( idAI );
 
+	// Quake 4's levels tell its characters
+	void					Quake4SetTether( idEntity *tether );
+	void					Quake4SetPassive( bool passive );
+	void					Quake4Hunt( void ) { quake4Hunts = true; }
+	bool					Quake4InTether( void ) const;
+	bool					Quake4Stands( void ) const { return AI_MOVE_DONE != 0; }
+
 							idAI();
 							~idAI();
 
@@ -433,6 +440,7 @@ protected:
 	idStr					quake4CalmPrefix;		// of the animations it has while there is no enemy
 	idEntityPtr<idEntity>	quake4OrderEnt;
 	idEntityPtr<idEntity>	quake4Leader;
+	idEntityPtr<idEntity>	quake4Tether;
 
 	// script variables
 	idScriptBool			AI_TALK;
@@ -462,10 +470,13 @@ protected:
 
 	// Quake 4's characters
 	void					Quake4Init( void );
+	bool					quake4Hunts;			// goes for the player without having seen it
 	void					Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animName, bool loop, bool endWithIdle, float blendFrames, float distance );
 	void					Event_Quake4Action( void );
 	void					Event_Quake4Reach( void );
 	void					Event_Quake4Follow( void );
+	void					Event_Quake4Tether( void );
+	void					Event_Quake4Prey( void );
 	void					Event_Quake4Order( int which );
 	void					Event_Quake4OrderAnim( void );
 	void					Event_Quake4OrderMove( void );

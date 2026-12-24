@@ -312,6 +312,7 @@ public:
 	idMultiplayerGame		mpGame;					// handles rules for standard dm
 
 	idSmokeParticles *		smokeParticles;			// global smoke trails
+	class idQuake4Effects *	quake4Effects;			// NULL but for Quake 4
 	idEditEntities *		editEntities;			// in game editing
 
 	int						cinematicSkipTime;		// don't allow skipping cinemetics until this time has passed so player doesn't skip out accidently from a firefight

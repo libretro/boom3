@@ -1,0 +1,201 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+/* quake4_fx.c on its own, with an effect of its own. */
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "renderer/quake4_fx.h"
+
+static int quake4_fx_failed;
+
+#define CHECK( x ) do { if ( !( x ) ) { printf( "%s:%d: %s\n", __FILE__, __LINE__, #x ); quake4_fx_failed = 1; } } while ( 0 )
+
+static const char quake4_fx_text[] =
+	"// a comment\n"
+	"effect effects/test\n{\n"
+	"	size 50\n"
+	"	unknown \"thing\" { what { ever 1,2 } }\n"
+	"	sound \"s\" { start 0.25,0.25 soundShader \"some_sound\" }\n"
+	"	spawner \"ring\" { count 8,8 locked sprite { duration 1,1 blend add material \"m\"\n"
+	"		start { position { cylinder 0,-10,-10,0,10,10 surface linearSpacing } size { point 2,2 } }\n"
+	"		motion { fade { envelope \"linear\" } size { envelope linear } } end { size { point 4,4 relative } } } }\n"
+	"	emitter \"rain\" { duration 1,1 count 20,20 line { duration 0.5,0.5 material \"m\" gravity 1,1\n"
+	"		start { velocity { point 100,0,0 } length { point 5,0,0 } } } }\n"
+	"	spawner \"beam\" { count 1,1 constant line { duration 2,2 material \"m\" tiling 10\n"
+	"		start { length { line 0,0,0,0,0,0 useEndOrigin } } } }\n"
+	"	spawner \"bolt\" { count 1,1 electricity { duration 1,1 fork 2 jitterSize 1,2,2 jitterRate 0.1 material \"m\"\n"
+	"		start { length { point 40,0,0 } } } }\n"
+	"	spawner \"rock\" { count 2,2 sprite { duration 1,1 material \"m\" trailType smoke\n"
+	"		start { velocity { point 100,0,0 } } } }\n"
+	"	trail \"smoke\" { count 10,10 sprite { duration 0.5,0.5 material \"m\" } }\n"
+	"	light \"l\" { light { duration 0.5,0.5 material \"m\" start { size { point 90,80,70 } tint { point 1,0.5,0 } }\n"
+	"		motion { tint { envelope linear } } } }\n"
+	"}\n";
+
+static float quake4_fx_table( const void *table, float x ) {
+	(void)table;
+	return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+}
+
+static quake4fx_vertex_t quake4_fx_verts[QUAKE4FX_MAX_QUADS * 4];
+static quake4fx_vertex_t quake4_fx_again[QUAKE4FX_MAX_QUADS * 4];
+
+/* the text cut anywhere, or with a byte changed: read or refused, no more */
+static void quake4_fx_broken( void ) {
+	char text[sizeof( quake4_fx_text )];
+	char name[32], error[64];
+	unsigned state = 1;
+	size_t i;
+
+	for ( i = 0; i < sizeof( quake4_fx_text ); i++ ) {
+		quake4fx_free( quake4fx_parse( quake4_fx_text, (int)i, name, sizeof( name ), error, sizeof( error ) ) );
+	}
+	for ( i = 0; i < 3000; i++ ) {
+		memcpy( text, quake4_fx_text, sizeof( text ) );
+		state = state * 1103515245u + 12345u;
+		text[( state >> 8 ) % ( sizeof( text ) - 1 )] = "{}\",9 -."[( state >> 24 ) & 7];
+		quake4fx_free( quake4fx_parse( text, (int)sizeof( text ) - 1, name, sizeof( name ), error, sizeof( error ) ) );
+	}
+}
+
+int main( void ) {
+	char name[32], error[64];
+	quake4fx_def_t *def;
+	quake4fx_view_t view;
+	quake4fx_place_t places[2];
+	quake4fx_state_t state;
+	int i, j, n;
+
+	CHECK( quake4fx_parse( "table x { 1 }", 13, name, sizeof( name ), error, sizeof( error ) ) == NULL && error[0] );
+	quake4_fx_broken();
+
+	def = quake4fx_parse( quake4_fx_text, (int)sizeof( quake4_fx_text ) - 1, name, sizeof( name ), error, sizeof( error ) );
+	CHECK( def != NULL );
+	if ( !def ) {
+		return 1;
+	}
+	CHECK( !strcmp( name, "effects/test" ) && def->numSegments == 8 && def->size == 50.0f && def->period == 1.0f );
+
+	memset( &view, 0, sizeof( view ) );
+	view.def = def;
+	view.table = quake4_fx_table;
+	view.stopped = -1.0f;
+	view.strength = 1.0f;
+	view.now.axis[0] = view.now.axis[4] = view.now.axis[8] = 1.0f;
+	view.gravity[2] = -100.0f;
+	view.eye[1] = -200.0f;
+	view.left[0] = -1.0f;
+	view.up[2] = 1.0f;
+	view.end[0] = 100.0f;
+	view.seed = 5;
+	for ( i = 0; i < 4; i++ ) {
+		view.color[i] = 1.0f;
+	}
+
+	/* a ring of sprites, half gone and grown by half at half of its life */
+	view.age = 0.5f;
+	CHECK( quake4fx_draw( &view, 1, 0, 1, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) == 8 );
+	for ( i = 0; i < 8; i++ ) {
+		const quake4fx_vertex_t *v = quake4_fx_verts + i * 4;
+		const float y = ( v[0].xyz[1] + v[3].xyz[1] ) * 0.5f, z = ( v[0].xyz[2] + v[3].xyz[2] ) * 0.5f;
+
+		CHECK( fabs( sqrt( y * y + z * z ) - 10.0 ) < 0.01 );
+		CHECK( fabs( v[0].xyz[2] - v[2].xyz[2] - 8.0f ) < 0.01f );
+		CHECK( v[0].color[0] == 128 && v[0].color[3] == 128 );
+	}
+	view.age = 1.1f;
+	CHECK( quake4fx_draw( &view, 1, 0, 1, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) == 0 );
+	view.loop = 1;
+	CHECK( quake4fx_draw( &view, 1, 0, 1, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) == 8 );
+	view.loop = 0;
+
+	/* ten of the twenty in a second are there at a time, and they fall */
+	view.age = 0.99f;
+	n = quake4fx_draw( &view, 2, 0, 0, quake4_fx_verts, QUAKE4FX_MAX_QUADS );
+	CHECK( n >= 9 && n <= 11 );
+	CHECK( quake4_fx_verts[0].xyz[0] > 40.0f && quake4_fx_verts[0].xyz[2] < -9.0f );
+
+	/* to where it ends, with the texture ten times over */
+	view.loop = 1;
+	view.age = 77.0f;
+	CHECK( quake4fx_draw( &view, 3, 0, 0, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) == 1 );
+	CHECK( fabs( quake4_fx_verts[1].xyz[0] - 100.0f ) < 0.01f && fabs( quake4_fx_verts[1].st[0] - 10.0f ) < 0.01f );
+	view.stopped = 76.0f;
+	CHECK( quake4fx_draw( &view, 3, 0, 0, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) == 0 );
+	view.stopped = -1.0f;
+	view.loop = 0;
+
+	/* never more than it says, no number that is none, the same every time */
+	for ( j = 0; j < def->numSegments; j++ ) {
+		for ( i = 0; i < 400; i++ ) {
+			int k;
+
+			view.loop = i & 1;
+			view.age = (float)i * 0.013f;
+			n = quake4fx_draw( &view, j, 0, 0, quake4_fx_verts, QUAKE4FX_MAX_QUADS );
+			CHECK( n <= def->segments[j].quads );
+			for ( k = 0; k < n * 4; k++ ) {
+				CHECK( fabs( quake4_fx_verts[k].xyz[0] ) < 10000.0f );
+			}
+			CHECK( quake4fx_draw( &view, j, 0, 0, quake4_fx_again, QUAKE4FX_MAX_QUADS ) == n );
+			CHECK( !memcmp( quake4_fx_verts, quake4_fx_again, (size_t)n * 4 * sizeof( quake4_fx_verts[0] ) ) );
+			CHECK( quake4fx_draw( &view, j, 0, 0, quake4_fx_verts, 1 ) <= 1 );
+		}
+	}
+
+	/* what is left behind stays where the effect was */
+	memset( places, 0, sizeof( places ) );
+	places[0].axis[0] = places[0].axis[4] = places[0].axis[8] = 1.0f;
+	places[1] = places[0];
+	places[0].time = 9.5f;
+	places[1].time = 9.9f;
+	places[1].origin[1] = 400.0f;
+	view.places = places;
+	view.numPlaces = 2;
+	view.loop = 0;
+	view.age = 0.5f;
+	view.now.time = 10.0f;
+	view.now.origin[1] = 500.0f;
+	CHECK( quake4fx_draw( &view, 2, 0, 0, quake4_fx_verts, QUAKE4FX_MAX_QUADS ) > 5 );
+	CHECK( fabs( quake4_fx_verts[0].xyz[1] + 500.0f ) < 2.0f );
+	view.numPlaces = 0;
+
+	/* the light, and when the sound begins */
+	view.age = 0.25f;
+	CHECK( quake4fx_state( &view, 7, &state ) && state.size[1] == 80.0f && fabs( state.tint[0] - 0.5f ) < 0.01f );
+	view.age = 0.6f;
+	CHECK( !quake4fx_state( &view, 7, &state ) );
+	CHECK( quake4fx_begins( def, 5, 0, 0, 0.0f, 0.2f ) < 0.0f );
+	CHECK( quake4fx_begins( def, 5, 0, 0, 0.2f, 0.3f ) == 0.25f );
+	CHECK( quake4fx_begins( def, 5, 0, 0, 1.2f, 1.3f ) < 0.0f );
+	CHECK( quake4fx_begins( def, 5, 1, 0, 1.2f, 1.3f ) == 1.25f );
+
+	quake4fx_free( def );
+	printf( "quake4_fx: %s\n", quake4_fx_failed ? "FAILED" : "ok" );
+	return quake4_fx_failed;
+}

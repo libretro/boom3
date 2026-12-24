@@ -143,7 +143,13 @@ void idTrigger::CallScript( void ) const {
 	idThread *thread;
 
 	if ( scriptFunction ) {
-		thread = new idThread( scriptFunction );
+		if ( com_quake4 && scriptFunction->type->NumParameters() > 0 ) {
+			// one that asks who calls it
+			thread = new idThread();
+			thread->CallFunction( const_cast<idTrigger *>( this ), scriptFunction, true );
+		} else {
+			thread = new idThread( scriptFunction );
+		}
 		thread->DelayedStart( 0 );
 	}
 }

@@ -350,6 +350,30 @@ void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )
 
 /*
 ==================
+idPlayerView::Quake4Shake
+
+An effect's
+==================
+*/
+void idPlayerView::Quake4Shake( float msec, float scale ) {
+	const float limit = Min( msec, 600.0f );
+
+	if ( limit <= 0.0f || kickFinishTime > gameLocal.slow.time + limit ) {
+		return;
+	}
+	kickFinishTime = gameLocal.slow.time + idMath::FtoiFast( limit );
+	// some two degrees at its most
+	const float much = 2.0f * scale / ( limit * limit * g_kickAmplitude.GetFloat() );
+	kickAngles.Set( much * gameLocal.random.CRandomFloat(), much * gameLocal.random.CRandomFloat() * 0.5f, much * gameLocal.random.CRandomFloat() );
+}
+
+void idPlayerView::Quake4DoubleVision( float msec, float scale ) {
+	dvFinishTime = Max( dvFinishTime, gameLocal.fast.time + idMath::FtoiFast( msec ) );
+	dvScale = scale;
+}
+
+/*
+==================
 idPlayerView::AddBloodSpray
 
 If we need a more generic way to add blobs then we can do that

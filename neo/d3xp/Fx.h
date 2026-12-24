@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #define __GAME_FX_H__
 
 #include "renderer/RenderWorld.h"
+#include "renderer/quake4_fx.h"
 
 #include "Entity.h"
 
@@ -96,6 +97,115 @@ protected:
 	const idDeclFX *		fxEffect;				// GetFX() should be called before using fxEffect as a pointer
 	idList<idFXLocalAction>	actions;
 	idStr					systemName;
+};
+
+/*
+===============================================================================
+
+  Quake 4's effects (*.fx) that run in the level
+
+  They are no entities: a shot makes several of them. What one looks like is
+  the renderer's (idRenderModelQuake4Fx), its sounds, lights, marks and
+  shakes are made here.
+
+===============================================================================
+*/
+
+const int QUAKE4_MAX_EFFECTS	= 384;
+const int QUAKE4_MAX_PLACES		= 40;		// kept of one that is on its way
+const int QUAKE4_MAX_FX_LIGHTS	= 2;		// that one effect has
+
+typedef struct quake4Effect_s {
+	int						serial;			// 0 where there is none
+	idRenderModel *			model;
+	idEntityPtr<idEntity>	owner;
+	jointHandle_t			joint;
+	idVec3					offset;			// to the owner, or its joint, or in the world
+	idMat3					axis;
+	bool					bound;
+	bool					aims;			// points to its end
+	bool					leaves;			// has particles that stay where they were born
+	int						keepUntil;		// a beam's, that is made as long as it is asked for
+	int						seenTime;		// what it did until then has been done
+	qhandle_t				entityHandle;
+	qhandle_t				lightHandles[ QUAKE4_MAX_FX_LIGHTS ];
+	idSoundEmitter *		sound;
+	renderEntity_t			renderEntity;
+	quake4fx_run_t			run;
+	quake4fx_place_t		places[ QUAKE4_MAX_PLACES ];
+} quake4Effect_t;
+
+class idQuake4Effects {
+public:
+							idQuake4Effects();
+
+	void					Clear( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+	void					Think( void );
+
+	static idRenderModel *	Find( const char *name );
+
+	// each gives a handle, or 0 if there is no such effect
+	int						Play( const char *name, const idVec3 &origin, const idMat3 &axis, bool loop = false, const idVec3 *end = NULL );
+	int						PlayBound( const char *name, idEntity *owner, jointHandle_t joint, const idVec3 &offset, const idMat3 &axis, bool loop = false );
+
+	void					Stop( int handle );
+	void					Stop( const idEntity *owner, const char *name );
+	void					SetEnd( int handle, const idVec3 &end );
+	void					SetStrength( int handle, float strength );
+	void					SetColor( int handle, const idVec4 &color );
+	void					Keep( int handle, int msec );
+	void					Aim( int handle );
+	bool					IsPlaying( int handle ) const;
+
+	// what a shot looks like where it hits
+	static const char *		ImpactName( const idDict &dict, const idMaterial *material );
+
+private:
+	quake4Effect_t			effects[ QUAKE4_MAX_EFFECTS ];
+	int						lastSerial;
+	int						numUsed;		// none is at or after this
+
+	quake4Effect_t *		Get( int handle );
+	int						Start( const char *name, bool loop );
+	void					Free( quake4Effect_t &effect );
+	void					Place( quake4Effect_t &effect );
+	void					Present( quake4Effect_t &effect );
+	void					Happen( quake4Effect_t &effect );
+	static float			Table( const void *table, float x );
+};
+
+/*
+===============================================================================
+
+  func_fx of Quake 4
+
+===============================================================================
+*/
+
+class idQuake4FxEntity : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4FxEntity );
+
+							idQuake4FxEntity();
+	virtual					~idQuake4FxEntity();
+
+	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+	virtual void			Think( void );
+
+private:
+	int						effect;
+	bool					loop;
+	idEntityPtr<idEntity>	lookAt;
+
+	void					Start( void );
+	void					Event_Start( void );
+	void					Event_Stop( void );
+	void					Event_Activate( idEntity *activator );
+	void					Event_IsOn( void );
 };
 
 class idTeleporter : public idEntityFx {

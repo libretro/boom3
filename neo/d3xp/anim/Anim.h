@@ -171,6 +171,7 @@ typedef enum {
 	FC_STOP_EMITTER,
 	FC_QUAKE4_ATTACK,			// ai_attack, ai_attack_melee
 	FC_QUAKE4_SPEAK,
+	FC_QUAKE4_FX,
 } frameCommandType_t;
 
 typedef struct {

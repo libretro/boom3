@@ -308,6 +308,9 @@ public:
 	virtual int					NearestJoint( int surfaceNum, int a, int c, int b ) const = 0;
 
 	// a bit for each mesh of an animated model that has this material
+	// what it is made from, if it is one of Quake 4's effects
+	virtual const struct quake4fx_def_s *	Quake4Effect() const { return NULL; }
+
 	virtual int					MeshesWithShader( const char *shaderName ) const { return 0; }
 
 	// Writing to and reading from a demo file.

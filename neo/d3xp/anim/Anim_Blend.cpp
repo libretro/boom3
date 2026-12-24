@@ -485,6 +485,11 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 				return va( "Skin '%s' not found", token.c_str() );
 			}
 		}
+	} else if ( com_quake4 && token == "fx" ) {
+		// a key of the def, and the joint it is at
+		fc.type = FC_QUAKE4_FX;
+		fc.string = new idStr();
+		src.ReadRestOfLine( *fc.string );
 	} else if ( token == "fx" ) {
 		if( !src.ReadTokenOnLine( &token ) ) {
 			return "Unexpected end of line";
@@ -920,6 +925,15 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 						line.ReadToken( &attackName );
 						line.ReadToken( &attackJoint );
 						static_cast<idAI *>( ent )->Quake4Attack( attackName, attackJoint );
+					}
+					break;
+				}
+				case FC_QUAKE4_FX: {
+					idToken key, joint;
+					idLexer line( command.string->c_str(), command.string->Length(), "fx", LEXFL_ALLOWPATHNAMES );
+					if ( line.ReadToken( &key ) ) {
+						line.ReadToken( &joint );
+						ent->Quake4PlayEffect( key, joint, false );
 					}
 					break;
 				}

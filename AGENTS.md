@@ -340,6 +340,11 @@ reference frames stay the same.
   `quake4_actor` on `idAI`. What one can do is in its def (`action_*`
   keys), and which of it comes next is decided in
   `neo/d3xp/ai/quake4_ai.c`, tested by `tools/quake4_ai`.
+- **Effects (`*.fx`)** are read and drawn by `neo/renderer/quake4_fx.c`,
+  tested by `tools/quake4_fx`. Nothing is kept of a particle: where it is
+  follows from the effect's seed and age, so a save has one small record
+  for each effect (`idQuake4Effects`, `neo/d3xp/Fx.cpp`). They are no
+  entities, and their pool is made at the start.
 - **A character has its place in saves.** What is added to `idAI` or any
   other class for it is saved behind `com_quake4`, so Doom 3's saves
   stay as they are.

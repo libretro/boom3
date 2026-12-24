@@ -75,7 +75,44 @@ typedef struct {
 	int					order_end_idle;
 	int					order_blend;
 	float				order_distance;
+	int					tether_going;		/* 1 walks back into it, 2 runs */
+	int					tether_retry;
 } quake4_ai_mind_t;
+
+/* Where a level wants a character to stay: in some distance of a place, or
+ * behind a line */
+typedef enum {
+	QUAKE4_AI_TETHER_NONE,
+	QUAKE4_AI_TETHER_RADIUS,
+	QUAKE4_AI_TETHER_BEHIND
+} quake4_ai_tether_kind_t;
+
+typedef struct {
+	int		tether_kind;
+	float	tether_origin[3];
+	float	tether_forward[3];
+	float	tether_range;		/* 0 is any, for a line */
+} quake4_ai_tether_t;
+
+/* How far a place is out of it, or how far it is in as a negative number */
+float quake4_ai_tether_out( const quake4_ai_tether_t *tether, const float *place );
+
+/* What brings new enemies into a level. Times are the game's, in ms. */
+typedef struct {
+	int		spawner_left;		/* how many there are to come, or below 0 for no end */
+	int		spawner_max_active;
+	int		spawner_wave;		/* at the same time */
+	int		spawner_delay;
+	int		spawner_next;
+	int		spawner_on;
+	int		spawner_each_trigger;	/* one for each time it is triggered */
+} quake4_ai_spawner_t;
+
+void quake4_ai_spawner_trigger( quake4_ai_spawner_t *spawner, int now );
+/* how many are to come now, with that many of its enemies alive */
+int quake4_ai_spawner_due( const quake4_ai_spawner_t *spawner, int now, int active );
+/* that many came; 0 is that there was no place for one */
+void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count );
 
 /* The name the defs have for an action, or NULL past the last */
 const char *quake4_ai_action_name( int action );

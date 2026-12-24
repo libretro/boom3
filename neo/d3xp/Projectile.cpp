@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 #include "Misc.h"
 
+#include "Fx.h"
 #include "Projectile.h"
 
 /*
@@ -78,6 +79,8 @@ idProjectile::idProjectile
 ================
 */
 idProjectile::idProjectile( void ) {
+	quake4Fly = 0;
+	quake4From.Zero();
 	owner				= NULL;
 	lightDefHandle		= -1;
 	thrust				= 0.0f;
@@ -120,6 +123,10 @@ idProjectile::Save
 ================
 */
 void idProjectile::Save( idSaveGame *savefile ) const {
+	if ( com_quake4 ) {
+		savefile->WriteInt( quake4Fly );
+		savefile->WriteVec3( quake4From );
+	}
 
 	owner.Save( savefile );
 
@@ -158,6 +165,10 @@ idProjectile::Restore
 ================
 */
 void idProjectile::Restore( idRestoreGame *savefile ) {
+	if ( com_quake4 ) {
+		savefile->ReadInt( quake4Fly );
+		savefile->ReadVec3( quake4From );
+	}
 
 	owner.Restore( savefile );
 
@@ -280,6 +291,9 @@ idProjectile::~idProjectile
 =================
 */
 idProjectile::~idProjectile() {
+	if ( gameLocal.quake4Effects ) {
+		gameLocal.quake4Effects->Stop( quake4Fly );
+	}
 	StopSound( SND_CHANNEL_ANY, false );
 	FreeLightDef();
 }
@@ -451,6 +465,15 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 		float f = gameLocal.random.RandomFloat();
 		f *= 0.5f;
 		renderEntity.shaderParms[SHADERPARM_DIVERSITY] = f;
+	}
+
+	if ( com_quake4 ) {
+		const char *flies = spawnArgs.GetString( "fx_fly" );
+		quake4From = start;
+		if ( flies[ 0 ] ) {
+			// it points where the projectile goes
+			quake4Fly = gameLocal.quake4Effects->PlayBound( flies, this, INVALID_JOINT, vec3_origin, dir.ToMat3() * axis.Transpose(), true );
+		}
 	}
 
 	UpdateVisuals();
@@ -631,6 +654,9 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 		}
 	}
 
+	if ( com_quake4 ) {
+		Quake4Impact( collision, velocity );
+	}
 	Explode( collision, ignore );
 
 	return true;
@@ -734,6 +760,49 @@ void idProjectile::Killed( idEntity *inflictor, idEntity *attacker, int damage, 
 
 /*
 ================
+idProjectile::Quake4StopFly
+
+The effect it flew with ends, and maybe another begins
+================
+*/
+void idProjectile::Quake4StopFly( const char *next ) {
+	if ( !com_quake4 ) {
+		return;
+	}
+	gameLocal.quake4Effects->Stop( quake4Fly );
+	quake4Fly = 0;
+	if ( next[ 0 ] && spawnArgs.GetString( next )[ 0 ] ) {
+		gameLocal.quake4Effects->Play( spawnArgs.GetString( next ), GetPhysics()->GetOrigin(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
+	}
+}
+
+/*
+================
+idProjectile::Quake4Impact
+================
+*/
+void idProjectile::Quake4Impact( const trace_t &collision, const idVec3 &velocity ) {
+	const char *hits = idQuake4Effects::ImpactName( spawnArgs, collision.c.material );
+	const char *path = spawnArgs.GetString( "fx_path" );
+
+	Quake4StopFly( "" );
+	if ( !hits[ 0 ] && !( collision.c.material && !idStr::Icmp( collision.c.material->GetQuake4Type(), "none" ) ) ) {
+		hits = spawnArgs.GetString( "fx_detonate" );
+	}
+	if ( hits[ 0 ] ) {
+		gameLocal.quake4Effects->Play( hits, collision.c.point, collision.c.normal.ToMat3() );
+	}
+	if ( path[ 0 ] ) {
+		// all the way it came
+		idVec3 way = collision.c.point - quake4From;
+		if ( way.Normalize() > 1.0f ) {
+			gameLocal.quake4Effects->Play( path, quake4From, way.ToMat3(), false, &collision.c.point );
+		}
+	}
+}
+
+/*
+================
 idProjectile::Fizzle
 ================
 */
@@ -751,6 +820,8 @@ void idProjectile::Fizzle( void ) {
 	if ( psystem && *psystem ) {
 //FIXME:SMOKE		gameLocal.particles->SpawnParticles( GetPhysics()->GetOrigin(), vec3_origin, psystem );
 	}
+
+	Quake4StopFly( "fx_fuse" );
 
 	// we need to work out how long the effects last and then remove them at that time
 	// for example, bullets have no real effects
@@ -823,6 +894,8 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 		default: sndExplode = "snd_explode"; break;
 	}
 	StartSound( sndExplode, SND_CHANNEL_BODY, 0, true, NULL );
+
+	Quake4StopFly( "" );
 
 	// we need to work out how long the effects last and then remove them at that time
 	// for example, bullets have no real effects
@@ -1081,6 +1154,7 @@ void idProjectile::Event_Explode( void ) {
 	collision.c.point = GetPhysics()->GetOrigin();
 	collision.c.normal.Set( 0, 0, 1 );
 	AddDefaultDamageEffect( collision, collision.c.normal );
+	Quake4StopFly( spawnArgs.GetString( "fx_detonate" )[ 0 ] ? "fx_detonate" : "fx_fuse" );
 	Explode( collision, NULL );
 }
 

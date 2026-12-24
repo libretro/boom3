@@ -122,6 +122,7 @@ private:
 	void						Event_Say( const char *text );
 	void						Event_Assert( float value );
 	void						Event_Trigger( idEntity *ent );
+	void						Event_PlayWorldEffect( const char *name, const idVec3 &origin, const idVec3 &way );
 	void						Event_SetCvar( const char *name, const char *value ) const;
 	void						Event_GetCvar( const char *name ) const;
 	void						Event_Random( float range ) const;

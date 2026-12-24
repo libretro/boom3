@@ -111,6 +111,7 @@ typedef struct renderEntity_s {
 	// security cameras could suppress their model in their subviews if we add a way
 	// of specifying a view number for a remoteRenderMap view
 	int						suppressSurfaceInViewID;
+	const struct quake4fx_run_s *	quake4Fx;		// of a model that is one of Quake 4's effects, or NULL
 	int						suppressMeshes;			// a bit for each mesh of an animated model that is not to be seen
 	int						suppressShadowInViewID;
 

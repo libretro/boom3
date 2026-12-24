@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/Model_local.h"
+#include "renderer/quake4_fx.h"
 
 static const char *parametricParticle_SnapshotName = "_ParametricParticle_Snapshot_";
 
@@ -372,4 +373,273 @@ float idRenderModelPrt::SofteningRadius( const int stage ) const {
 	assert( particleSystem );
 	assert( stage > -1 && stage < softeningRadii.Num() );
 	return softeningRadii[stage];
+}
+
+/*
+===============================================================================
+
+	Quake 4's effects
+
+	What an effect is and where its particles are is in quake4_fx.c. Here it
+	is a model, that a render entity has with a quake4fx_run_t.
+
+===============================================================================
+*/
+
+static const char *quake4Fx_SnapshotName = "_Quake4Fx_Snapshot_";
+
+static float R_Quake4FxTable( const void *table, float x ) {
+	return static_cast<const idDeclTable *>( table )->TableLookup( x );
+}
+
+static void R_Quake4FxEnvelope( quake4fx_envelope_t *envelope ) {
+	envelope->table = NULL;
+	if ( envelope->used ) {
+		const idDecl *table = declManager->FindType( DECL_TABLE, envelope->name, false );
+		if ( !table ) {
+			table = declManager->FindType( DECL_TABLE, "linear", false );
+		}
+		envelope->table = static_cast<const idDeclTable *>( table );
+	}
+}
+
+// what a material makes of the alpha: one that adds has no use for it
+static bool R_Quake4FxAdds( const quake4fx_segment_t *segment, const idMaterial *material ) {
+	if ( segment->add ) {
+		return true;
+	}
+	if ( !material->GetNumStages() ) {
+		return false;
+	}
+	const int blend = material->GetStage( 0 )->drawStateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS );
+	return blend == ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE );
+}
+
+idRenderModelQuake4Fx::idRenderModelQuake4Fx() {
+	effect = NULL;
+}
+
+idRenderModelQuake4Fx::~idRenderModelQuake4Fx() {
+	PurgeModel();
+}
+
+void idRenderModelQuake4Fx::InitFromFile( const char *fileName ) {
+	name = fileName;
+	LoadModel();
+}
+
+void idRenderModelQuake4Fx::PurgeModel() {
+	purged = true;
+	quake4fx_free( effect );
+	effect = NULL;
+	drawn.Clear();
+}
+
+void idRenderModelQuake4Fx::LoadModel() {
+	char *	text;
+	char	called[ QUAKE4FX_NAME ];
+	char	error[ 64 ];
+
+	PurgeModel();
+	purged = false;
+
+	const int length = fileSystem->ReadFile( name, (void **)&text, NULL );
+	if ( length <= 0 ) {
+		common->Warning( "Couldn't load effect '%s'", name.c_str() );
+		MakeDefaultModel();
+		return;
+	}
+	effect = quake4fx_parse( text, length, called, sizeof( called ), error, sizeof( error ) );
+	fileSystem->FreeFile( text );
+	if ( !effect ) {
+		common->Warning( "effect '%s' %s", name.c_str(), error );
+		MakeDefaultModel();
+		return;
+	}
+
+	drawn.SetNum( effect->numSegments * 2 );
+	for ( int i = 0; i < effect->numSegments; i++ ) {
+		quake4fx_segment_t &segment = effect->segments[ i ];
+
+		for ( int j = 0; j < QUAKE4FX_PROPERTIES; j++ ) {
+			R_Quake4FxEnvelope( &segment.envelope[ j ] );
+		}
+		R_Quake4FxEnvelope( &segment.jitterTable );
+		drawn[ i * 2 ] = segment.quads && segment.material[ 0 ] ? declManager->FindMaterial( segment.material ) : NULL;
+		drawn[ i * 2 + 1 ] = segment.trailQuads ? declManager->FindMaterial( segment.trailMaterial ) : NULL;
+	}
+	TouchData();
+}
+
+void idRenderModelQuake4Fx::TouchData() {
+	if ( !effect ) {
+		return;
+	}
+	for ( int i = 0; i < effect->numSegments; i++ ) {
+		const quake4fx_segment_t &segment = effect->segments[ i ];
+
+		if ( drawn[ i * 2 ] ) {
+			declManager->FindMaterial( segment.material );
+		}
+		if ( drawn[ i * 2 + 1 ] ) {
+			declManager->FindMaterial( segment.trailMaterial );
+		}
+		// what the game does when it runs
+		switch ( segment.kind ) {
+			case QUAKE4FX_SOUND:
+				declManager->FindSound( segment.other );
+				break;
+			case QUAKE4FX_LIGHT_SEGMENT:
+			case QUAKE4FX_DECAL_SEGMENT:
+				declManager->FindMaterial( segment.material );
+				break;
+			default:
+				break;
+		}
+	}
+}
+
+dynamicModel_t idRenderModelQuake4Fx::IsDynamicModel() const {
+	return DM_CONTINUOUS;
+}
+
+int idRenderModelQuake4Fx::Memory() const {
+	return sizeof( *this ) + drawn.Allocated() + ( effect ? sizeof( *effect ) + effect->numSegments * sizeof( *effect->segments ) : 0 );
+}
+
+idBounds idRenderModelQuake4Fx::Bounds( const struct renderEntity_s *ent ) const {
+	idBounds	bounds( vec3_origin );
+	const float	radius = effect && effect->size > 1.0f ? effect->size : 8.0f;
+
+	if ( ent && ent->quake4Fx ) {
+		const quake4fx_run_t *	run = ent->quake4Fx;
+		const idVec3			end( run->end[ 0 ], run->end[ 1 ], run->end[ 2 ] );
+
+		bounds.AddPoint( ( end - ent->origin ) * ent->axis.Transpose() );
+		// as far back as what it left behind can be
+		for ( int i = 0; i < run->numPlaces; i++ ) {
+			const float *origin = run->places[ i ].origin;
+			bounds.AddPoint( ( idVec3( origin[ 0 ], origin[ 1 ], origin[ 2 ] ) - ent->origin ) * ent->axis.Transpose() );
+		}
+	}
+	return bounds.Expand( radius );
+}
+
+idRenderModel *idRenderModelQuake4Fx::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *viewDef, idRenderModel *cachedModel ) {
+	// in the order of a strip's vertexes, those the renderer's are written from
+	static quake4fx_vertex_t	quads[ QUAKE4FX_MAX_QUADS * 4 ];
+	idRenderModelStatic *		staticModel;
+	quake4fx_view_t				view;
+
+	if ( ent == NULL || viewDef == NULL || !effect || !ent->quake4Fx || r_skipParticles.GetBool() ) {
+		delete cachedModel;
+		return NULL;
+	}
+
+	if ( cachedModel ) {
+		staticModel = static_cast<idRenderModelStatic *>( cachedModel );
+	} else {
+		staticModel = new idRenderModelStatic;
+		staticModel->InitEmpty( quake4Fx_SnapshotName );
+	}
+
+	const quake4fx_run_t *	run = ent->quake4Fx;
+	const renderView_t &	eye = viewDef->renderView;
+	const idMat3			toLocal = ent->axis.Transpose();
+	const float				time = eye.time * 0.001f;
+	const idVec3			end = ( idVec3( run->end[ 0 ], run->end[ 1 ], run->end[ 2 ] ) - ent->origin ) * toLocal;
+	const idVec3			gravity = idVec3( 0.0f, 0.0f, -1066.0f ) * toLocal;
+	const idVec3			from = ( eye.vieworg - ent->origin ) * toLocal;
+	const idVec3			left = eye.viewaxis[ 1 ] * toLocal;
+	const idVec3			up = eye.viewaxis[ 2 ] * toLocal;
+
+	memset( &view, 0, sizeof( view ) );
+	view.def = effect;
+	view.table = R_Quake4FxTable;
+	view.places = run->places;
+	view.numPlaces = run->numPlaces;
+	view.now.time = time;
+	view.age = time - run->began;
+	view.stopped = run->stopped > 0.0f ? run->stopped - run->began : -1.0f;
+	view.strength = run->strength;
+	view.seed = run->seed;
+	view.loop = run->loop;
+	memcpy( view.now.origin, ent->origin.ToFloatPtr(), sizeof( view.now.origin ) );
+	memcpy( view.now.axis, ent->axis.ToFloatPtr(), sizeof( view.now.axis ) );
+	memcpy( view.end, end.ToFloatPtr(), sizeof( view.end ) );
+	memcpy( view.gravity, gravity.ToFloatPtr(), sizeof( view.gravity ) );
+	memcpy( view.eye, from.ToFloatPtr(), sizeof( view.eye ) );
+	memcpy( view.left, left.ToFloatPtr(), sizeof( view.left ) );
+	memcpy( view.up, up.ToFloatPtr(), sizeof( view.up ) );
+	memcpy( view.color, run->color, sizeof( view.color ) );
+
+	for ( int id = 0; id < drawn.Num(); id++ ) {
+		const quake4fx_segment_t &	segment = effect->segments[ id >> 1 ];
+		const int					most = ( id & 1 ) ? segment.trailQuads : segment.quads;
+		int							surfaceNum;
+		modelSurface_t *			surf;
+		srfTriangles_t *			tri;
+
+		if ( !drawn[ id ] || !most ) {
+			continue;
+		}
+		const int numQuads = quake4fx_draw( &view, id >> 1, id & 1, R_Quake4FxAdds( &segment, drawn[ id ] ), quads, most );
+
+		if ( staticModel->FindSurfaceWithId( id, surfaceNum ) ) {
+			// as a particle system's: the indexes are always the same
+			surf = &staticModel->surfaces[ surfaceNum ];
+			tri = surf->geometry;
+			struct vertCache_s *indexCache = tri->indexCache;
+			tri->indexCache = NULL;
+			R_FreeStaticTriSurfVertexCaches( tri );
+			tri->indexCache = indexCache;
+		} else {
+			if ( !numQuads ) {
+				continue;
+			}
+			surf = &staticModel->surfaces.Alloc();
+			surf->id = id;
+			surf->shader = drawn[ id ];
+			surf->geometry = tri = R_AllocStaticTriSurf();
+			tri->streamedVerts = true;
+			R_AllocStaticTriSurfVerts( tri, 4 * most );
+			R_AllocStaticTriSurfIndexes( tri, 6 * most );
+			R_AllocStaticTriSurfPlanes( tri, 6 * most );
+			glIndex_t *indexes = tri->indexes;
+			for ( int quad = 0; quad < most; quad++, indexes += 6 ) {
+				const glIndex_t v = quad * 4;
+				indexes[ 0 ] = v;
+				indexes[ 1 ] = v + 2;
+				indexes[ 2 ] = v + 3;
+				indexes[ 3 ] = v;
+				indexes[ 4 ] = v + 3;
+				indexes[ 5 ] = v + 1;
+			}
+		}
+
+		tri->bounds.Clear();
+		for ( int i = 0; i < numQuads * 4; i++ ) {
+			const quake4fx_vertex_t &	v = quads[ i ];
+			idDrawVert &				out = tri->verts[ i ];
+
+			out.Clear();
+			out.xyz.Set( v.xyz[ 0 ], v.xyz[ 1 ], v.xyz[ 2 ] );
+			out.st.Set( v.st[ 0 ], v.st[ 1 ] );
+			memcpy( out.color, v.color, 4 );
+			tri->bounds.AddPoint( out.xyz );
+		}
+
+		if ( tri->indexCache
+			&& tri->indexCache->size / ( tri->indexCache->indexType == GL_UNSIGNED_SHORT
+				? (int)sizeof( unsigned short ) : (int)sizeof( glIndex_t ) ) < numQuads * 6 ) {
+			vertexCache.Free( tri->indexCache );
+			tri->indexCache = NULL;
+		}
+		tri->tangentsCalculated = false;
+		tri->facePlanesCalculated = false;
+		tri->numVerts = numQuads * 4;
+		tri->numIndexes = numQuads * 6;
+	}
+
+	return staticModel;
 }

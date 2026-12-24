@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "anim/Anim_Testmodel.h"
 #include "Camera.h"
+#include "Fx.h"
 #include "SmokeParticles.h"
 #include "Player.h"
 #include "WorldSpawn.h"
@@ -231,6 +232,7 @@ void idGameLocal::Clear( void ) {
 	sessionCommand.Clear();
 	locationEntities = NULL;
 	smokeParticles = NULL;
+	quake4Effects = NULL;
 	editEntities = NULL;
 	entityHash.Clear( 1024, MAX_GENTITIES );
 	inCinematic = false;
@@ -402,6 +404,9 @@ void idGameLocal::Init( void ) {
 	}
 
 	smokeParticles = new idSmokeParticles;
+	if ( com_quake4 ) {
+		quake4Effects = new idQuake4Effects;
+	}
 
 	// set up the aas
 	dict = FindEntityDefDict( "aas_types" );
@@ -461,6 +466,8 @@ void idGameLocal::Shutdown( void ) {
 
 	delete smokeParticles;
 	smokeParticles = NULL;
+	delete quake4Effects;
+	quake4Effects = NULL;
 
 	idClass::Shutdown();
 
@@ -686,6 +693,10 @@ void idGameLocal::SaveGame( idFile *f ) {
 
 	// write out pending events
 	idEvent::Save( &savegame );
+
+	if ( quake4Effects ) {
+		quake4Effects->Save( &savegame );
+	}
 
 	savegame.Close();
 }
@@ -1954,6 +1965,10 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
+	if ( quake4Effects ) {
+		quake4Effects->Restore( &savegame );
+	}
+
 	savegame.RestoreObjects();
 
 	// RestoreObjects() no longer regenerates render entities/lights itself; it
@@ -2082,6 +2097,9 @@ void idGameLocal::MapShutdown( void ) {
 
 	if ( smokeParticles ) {
 		smokeParticles->Shutdown();
+	}
+	if ( quake4Effects && gameRenderWorld ) {
+		quake4Effects->Clear();
 	}
 
 	pvs.Shutdown();
@@ -2346,7 +2364,11 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	while( kv ) {
 		if ( kv->GetValue().Length() ) {
 			declManager->MediaPrint( "Precaching fx %s\n", kv->GetValue().c_str() );
-			declManager->FindType( DECL_FX, kv->GetValue() );
+			if ( com_quake4 ) {
+				idQuake4Effects::Find( kv->GetValue() );
+			} else {
+				declManager->FindType( DECL_FX, kv->GetValue() );
+			}
 		}
 		kv = dict->MatchPrefix( "fx", kv );
 	}
@@ -2993,6 +3015,10 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		slow.Get( time, previousTime, msec, framenum, realClientTime, msecPrecise );
 
 		timer_events.Stop();
+
+		if ( quake4Effects ) {
+			quake4Effects->Think();
+		}
 
 		// free the player pvs
 		FreePlayerPVS();
@@ -3736,6 +3762,15 @@ idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
 	static const char * const names[][ 2 ] = {
 		{ "rvCameraPortalSky",		"idPortalSky" },
 		{ "rvPusher",				"idMover" },
+		{ "rvEffect",				"idQuake4FxEntity" },
+		{ "rvAITetherRadius",		"idQuake4Tether" },
+		{ "rvAITetherBehind",		"idQuake4Tether" },
+		{ "rvAITetherClear",		"idQuake4Tether" },
+		{ "rvAIBecomeAggressive",	"idQuake4Mood" },
+		{ "rvAIBecomePassive",		"idQuake4Mood" },
+		{ "rvAITrigger",			"idQuake4AITrigger" },
+		{ "rvTarget_LaunchProjectile",	"idQuake4Launcher" },
+		{ "rvSpawner",				"idQuake4Spawner" },
 		{ "rvDriftingProjectile",	"idProjectile" },
 		{ "rvDarkMatterProjectile",	"idProjectile" },
 		{ "rvMIRVProjectile",		"idProjectile" },

@@ -25,6 +25,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <stddef.h>
 #include <string.h>
 
+#include <math.h>
+
 #include "quake4_ai.h"
 
 typedef struct {
@@ -164,4 +166,63 @@ void quake4_ai_order( quake4_ai_mind_t *mind, quake4_ai_order_t kind, int loop, 
 
 void quake4_ai_order_done( quake4_ai_mind_t *mind ) {
 	mind->order_active = 0;
+}
+
+float quake4_ai_tether_out( const quake4_ai_tether_t *tether, const float *place ) {
+	const float x = place[0] - tether->tether_origin[0];
+	const float y = place[1] - tether->tether_origin[1];
+	float ahead;
+
+	switch ( tether->tether_kind ) {
+		case QUAKE4_AI_TETHER_RADIUS:
+			return (float)sqrt( x * x + y * y ) - tether->tether_range;
+		case QUAKE4_AI_TETHER_BEHIND:
+			ahead = x * tether->tether_forward[0] + y * tether->tether_forward[1];
+			if ( tether->tether_range > 0.0f && -ahead - tether->tether_range > ahead ) {
+				return -ahead - tether->tether_range;
+			}
+			return ahead;
+		default:
+			break;
+	}
+	return -1.0f;
+}
+
+void quake4_ai_spawner_trigger( quake4_ai_spawner_t *spawner, int now ) {
+	if ( spawner->spawner_each_trigger ) {
+		spawner->spawner_on++;
+		spawner->spawner_next = now;
+		return;
+	}
+	spawner->spawner_on = !spawner->spawner_on;
+	spawner->spawner_next = now;
+}
+
+int quake4_ai_spawner_due( const quake4_ai_spawner_t *spawner, int now, int active ) {
+	int count;
+
+	if ( !spawner->spawner_on || now < spawner->spawner_next || spawner->spawner_left == 0 ) {
+		return 0;
+	}
+	count = spawner->spawner_each_trigger ? 1 : spawner->spawner_wave;
+	if ( spawner->spawner_left > 0 && count > spawner->spawner_left ) {
+		count = spawner->spawner_left;
+	}
+	if ( count > spawner->spawner_max_active - active ) {
+		count = spawner->spawner_max_active - active;
+	}
+	return count > 0 ? count : 0;
+}
+
+void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count ) {
+	if ( count <= 0 ) {
+		return;
+	}
+	if ( spawner->spawner_left > 0 ) {
+		spawner->spawner_left = spawner->spawner_left > count ? spawner->spawner_left - count : 0;
+	}
+	if ( spawner->spawner_each_trigger ) {
+		spawner->spawner_on--;
+	}
+	spawner->spawner_next = now + spawner->spawner_delay;
 }

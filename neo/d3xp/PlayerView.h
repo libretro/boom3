@@ -342,6 +342,8 @@ public:
 	void			ClearEffects( void );
 
 	void			DamageImpulse( idVec3 localKickDir, const idDict *damageDef );
+	void			Quake4Shake( float msec, float scale );
+	void			Quake4DoubleVision( float msec, float scale );
 
 	void			WeaponFireFeedback( const idDict *weaponDef );
 

@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/math/Interpolate.h"
 
 #include "Entity.h"
+#include "ai/quake4_ai.h"
 
 /*
 ===============================================================================
@@ -572,5 +573,92 @@ private:
 	void				Event_RestoreVolume();
 };
 
+
+/*
+===============================================================================
+
+Quake 4's: what tells its characters where to stay, waits for what becomes of
+them, and brings new ones
+
+===============================================================================
+*/
+
+class idQuake4Tether : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Tether );
+
+	void						Spawn( void );
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
+	const quake4_ai_tether_t &	Tether( void ) const;
+
+private:
+	mutable quake4_ai_tether_t	tether;
+
+	void						Event_Activate( idEntity *activator );
+};
+
+// makes its targets leave enemies alone, or not
+class idQuake4Mood : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Mood );
+
+private:
+	void						Event_Activate( idEntity *activator );
+};
+
+class idQuake4AITrigger : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4AITrigger );
+
+								idQuake4AITrigger();
+	void						Spawn( void );
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
+
+private:
+	idList< idEntityPtr<idEntity> >	tested;
+	bool						found;
+
+	void						Event_Check( void );
+	void						Event_Activate( idEntity *activator );
+};
+
+class idQuake4Launcher : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Launcher );
+
+								idQuake4Launcher();
+	void						Spawn( void );
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
+
+private:
+	bool						on;
+
+	void						Event_Activate( idEntity *activator );
+	void						Event_Launch( void );
+};
+
+class idQuake4Spawner : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Spawner );
+
+	void						Spawn( void );
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
+
+private:
+	quake4_ai_spawner_t			spawner;
+	idList< idEntityPtr<idEntity> >	spawned;
+
+	int							NumActive( void );
+	bool						SpawnOne( void );
+	void						Call( const char *key, idEntity *ent );
+	void						Event_Activate( idEntity *activator );
+	void						Event_Check( void );
+	void						Event_NumActive( void );
+	void						Event_GetActive( float index );
+};
 
 #endif /* !__GAME_TARGET_H__ */

@@ -289,6 +289,7 @@ idAI::idAI
 =====================
 */
 idAI::idAI() {
+	quake4Hunts = false;
 	quake4_ai_init( &quake4Mind, 0 );
 	aas					= NULL;
 	travelFlags			= TFL_WALK|TFL_AIR;
@@ -558,6 +559,8 @@ void idAI::Save( idSaveGame *savefile ) const {
 		savefile->WriteString( quake4CalmPrefix );
 		quake4OrderEnt.Save( savefile );
 		quake4Leader.Save( savefile );
+		quake4Tether.Save( savefile );
+		savefile->WriteBool( quake4Hunts );
 	}
 }
 
@@ -762,6 +765,8 @@ void idAI::Restore( idRestoreGame *savefile ) {
 		savefile->ReadString( quake4CalmPrefix );
 		quake4OrderEnt.Restore( savefile );
 		quake4Leader.Restore( savefile );
+		quake4Tether.Restore( savefile );
+		savefile->ReadBool( quake4Hunts );
 	}
 }
 

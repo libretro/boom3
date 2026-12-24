@@ -88,6 +88,51 @@ int main( void ) {
 	quake4_ai_order_done( &a );
 	CHECK( !a.order_active && a.order_kind == QUAKE4_AI_ORDER_ANIM );
 
+	{
+		quake4_ai_tether_t tether;
+		quake4_ai_spawner_t spawner;
+		float place[3];
+
+		memset( &tether, 0, sizeof( tether ) );
+		place[0] = 100.0f;
+		place[1] = place[2] = 0.0f;
+		CHECK( quake4_ai_tether_out( &tether, place ) < 0.0f );
+		tether.tether_kind = QUAKE4_AI_TETHER_RADIUS;
+		tether.tether_range = 64.0f;
+		CHECK( quake4_ai_tether_out( &tether, place ) == 36.0f );
+		tether.tether_kind = QUAKE4_AI_TETHER_BEHIND;
+		tether.tether_forward[0] = 1.0f;
+		CHECK( quake4_ai_tether_out( &tether, place ) == 100.0f );
+		place[0] = -20.0f;
+		CHECK( quake4_ai_tether_out( &tether, place ) < 0.0f );
+		place[0] = -100.0f;
+		CHECK( quake4_ai_tether_out( &tether, place ) == 36.0f );
+
+		memset( &spawner, 0, sizeof( spawner ) );
+		spawner.spawner_left = 3;
+		spawner.spawner_max_active = 2;
+		spawner.spawner_wave = 2;
+		spawner.spawner_delay = 500;
+		CHECK( quake4_ai_spawner_due( &spawner, 0, 0 ) == 0 );
+		quake4_ai_spawner_trigger( &spawner, 0 );
+		CHECK( quake4_ai_spawner_due( &spawner, 0, 0 ) == 2 );
+		CHECK( quake4_ai_spawner_due( &spawner, 0, 1 ) == 1 );
+		CHECK( quake4_ai_spawner_due( &spawner, 0, 2 ) == 0 );
+		quake4_ai_spawner_came( &spawner, 0, 2 );
+		CHECK( quake4_ai_spawner_due( &spawner, 499, 0 ) == 0 );
+		CHECK( quake4_ai_spawner_due( &spawner, 500, 0 ) == 1 );
+		quake4_ai_spawner_came( &spawner, 500, 1 );
+		CHECK( quake4_ai_spawner_due( &spawner, 5000, 0 ) == 0 );
+		memset( &spawner, 0, sizeof( spawner ) );
+		spawner.spawner_left = -1;
+		spawner.spawner_max_active = 4;
+		spawner.spawner_each_trigger = 1;
+		quake4_ai_spawner_trigger( &spawner, 0 );
+		CHECK( quake4_ai_spawner_due( &spawner, 0, 0 ) == 1 );
+		quake4_ai_spawner_came( &spawner, 0, 1 );
+		CHECK( quake4_ai_spawner_due( &spawner, 9999, 0 ) == 0 );
+	}
+
 	printf( "quake4_ai: %s\n", quake4_ai_failed ? "FAILED" : "ok" );
 	return quake4_ai_failed;
 }

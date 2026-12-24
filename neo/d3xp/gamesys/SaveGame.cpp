@@ -1288,6 +1288,7 @@ void idRestoreGame::ReadRenderEntity( renderEntity_t &renderEntity ) {
 
 	ReadInt( renderEntity.suppressSurfaceInViewID );
 	renderEntity.suppressMeshes = 0;
+	renderEntity.quake4Fx = NULL;
 	if ( com_quake4 ) {
 		ReadInt( renderEntity.suppressMeshes );
 	}

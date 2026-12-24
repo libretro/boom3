@@ -144,6 +144,9 @@ const idEventDef EV_MotionBlurOn( "motionBlurOn" );
 const idEventDef EV_MotionBlurOff( "motionBlurOff" );
 const idEventDef EV_GuiNamedEvent ( "guiNamedEvent", "ds" );
 
+const idEventDef EV_PlayEffect( "playEffect", "ssf" );
+const idEventDef EV_StopEffect( "stopEffect", "s" );
+
 ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_GetName,				idEntity::Event_GetName )
 	EVENT( EV_SetName,				idEntity::Event_SetName )
@@ -155,6 +158,8 @@ ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_BindToJoint,			idEntity::Event_BindToJoint )
 	EVENT( EV_RemoveBinds,			idEntity::Event_RemoveBinds )
 	EVENT( EV_Bind,					idEntity::Event_Bind )
+	EVENT( EV_PlayEffect,			idEntity::Event_PlayEffect )
+	EVENT( EV_StopEffect,			idEntity::Event_StopEffect )
 	EVENT( EV_BindPosition,			idEntity::Event_BindPosition )
 	EVENT( EV_Unbind,				idEntity::Event_Unbind )
 	EVENT( EV_SpawnBind,			idEntity::Event_SpawnBind )
@@ -3929,6 +3934,39 @@ idEntity::Event_RemoveBinds
 */
 void idEntity::Event_RemoveBinds( void ) {
 	RemoveBinds();
+}
+
+/*
+================
+idEntity::Quake4PlayEffect
+
+By a key of its def, or by its own name
+================
+*/
+void idEntity::Quake4PlayEffect( const char *key, const char *jointName, bool loop ) {
+	const char *name = spawnArgs.GetString( key, idStr::Icmpn( key, "fx_", 3 ) ? key : "" );
+	jointHandle_t joint = INVALID_JOINT;
+
+	if ( !gameLocal.quake4Effects || !name[ 0 ] ) {
+		return;
+	}
+	if ( jointName[ 0 ] && GetAnimator() ) {
+		joint = GetAnimator()->GetJointHandle( jointName );
+	}
+	gameLocal.quake4Effects->PlayBound( name, this, joint, vec3_origin, mat3_identity, loop );
+}
+
+void idEntity::Event_PlayEffect( const char *key, const char *jointName, float loop ) {
+	Quake4PlayEffect( key, jointName, loop != 0.0f );
+}
+
+void idEntity::Event_StopEffect( const char *key ) {
+	if ( gameLocal.quake4Effects ) {
+		const char *name = spawnArgs.GetString( key, key );
+		if ( name[ 0 ] ) {
+			gameLocal.quake4Effects->Stop( this, name );
+		}
+	}
 }
 
 /*

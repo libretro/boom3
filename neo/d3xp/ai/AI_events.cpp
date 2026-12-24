@@ -31,6 +31,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 
 #include "gamesys/SysCvar.h"
+#include "Fx.h"
+#include "Target.h"
 #include "ai/AI.h"
 
 /***********************************************************************
@@ -175,6 +177,8 @@ const idEventDef AI_StopEmitter( "stopEmitter", "s" );
 const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
 const idEventDef AI_Quake4Reach( "quake4Reach", NULL, 'f' );
 const idEventDef AI_Quake4Follow( "quake4Follow", NULL, 'd' );
+const idEventDef AI_Quake4Prey( "quake4Prey", NULL, 'e' );
+const idEventDef AI_Quake4Tether( "quake4Tether", NULL, 'd' );
 const idEventDef AI_Quake4Order( "quake4Order", "d", 'd' );
 const idEventDef AI_Quake4OrderAnim( "quake4OrderAnim", NULL, 's' );
 const idEventDef AI_Quake4OrderMove( "quake4OrderMove" );
@@ -201,6 +205,8 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4Action,						idAI::Event_Quake4Action )
 	EVENT( AI_Quake4Reach,						idAI::Event_Quake4Reach )
 	EVENT( AI_Quake4Follow,						idAI::Event_Quake4Follow )
+	EVENT( AI_Quake4Tether,						idAI::Event_Quake4Tether )
+	EVENT( AI_Quake4Prey,						idAI::Event_Quake4Prey )
 	EVENT( AI_Quake4Order,						idAI::Event_Quake4Order )
 	EVENT( AI_Quake4OrderAnim,					idAI::Event_Quake4OrderAnim )
 	EVENT( AI_Quake4OrderMove,					idAI::Event_Quake4OrderMove )
@@ -3020,6 +3026,10 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName ) {
 	shot->Create( this, muzzle, dir );
 	gameLocal.clip.Translation( tr, center, muzzle, shot->GetPhysics()->GetClipModel(), shot->GetPhysics()->GetClipModel()->GetAxis(), MASK_SHOT_RENDERMODEL, this );
 	shot->Launch( tr.endpos, dir, vec3_origin );
+	const char *flash = spawnArgs.GetString( va( "fx_%s_flash", attackName ), spawnArgs.GetString( va( "fx_%s_muzzleflash", attackName ), spawnArgs.GetString( "fx_muzzleflash" ) ) );
+	if ( flash[ 0 ] ) {
+		gameLocal.quake4Effects->PlayBound( flash, this, animator.GetJointHandle( jointName ), vec3_origin, mat3_identity );
+	}
 	TriggerWeaponEffects( tr.endpos );
 	lastAttackTime = gameLocal.time;
 }
@@ -3120,6 +3130,90 @@ idAI::Event_Quake4Follow
 Stays near who leads it: 0 where it is, 1 walks there, 2 runs
 =====================
 */
+void idAI::Event_Quake4Prey( void ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+
+	idThread::ReturnEntity( quake4Hunts && player && player->health > 0 && !player->fl.notarget && ( ReactionTo( player ) & ATTACK_ON_SIGHT ) ? player : NULL );
+}
+
+void idAI::Quake4SetTether( idEntity *tether ) {
+	const bool clear = tether && tether->IsType( idQuake4Tether::Type ) && static_cast<idQuake4Tether *>( tether )->Tether().tether_kind == QUAKE4_AI_TETHER_NONE;
+
+	quake4Tether = clear ? NULL : tether;
+	if ( quake4Mind.tether_going ) {
+		quake4Mind.tether_going = 0;
+		StopMove( MOVE_STATUS_DONE );
+	}
+	quake4Mind.tether_retry = 0;
+	if ( !tether ) {
+		return;
+	}
+	if ( tether->spawnArgs.GetBool( "becomeAggressive" ) ) {
+		Quake4SetPassive( false );
+	} else if ( tether->spawnArgs.GetBool( "becomePassive" ) ) {
+		Quake4SetPassive( true );
+	}
+}
+
+void idAI::Quake4SetPassive( bool passive ) {
+	quake4Mind.mind_passive = passive;
+	if ( passive ) {
+		ClearEnemy();
+	}
+}
+
+bool idAI::Quake4InTether( void ) const {
+	const idEntity *tether = quake4Tether.GetEntity();
+
+	return !tether || quake4_ai_tether_out( &static_cast<const idQuake4Tether *>( tether )->Tether(), physicsObj.GetOrigin().ToFloatPtr() ) <= 0.0f;
+}
+
+/*
+=====================
+idAI::Event_Quake4Tether
+
+0 where it can do as it likes, 1 and 2 while it walks or runs to where it is
+to be, 3 if it is there and what it is after is not
+=====================
+*/
+void idAI::Event_Quake4Tether( void ) {
+	const idEntity *ent = quake4Tether.GetEntity();
+
+	if ( !ent ) {
+		idThread::ReturnInt( 0 );
+		return;
+	}
+
+	const quake4_ai_tether_t &tether = static_cast<const idQuake4Tether *>( ent )->Tether();
+	const float out = quake4_ai_tether_out( &tether, physicsObj.GetOrigin().ToFloatPtr() );
+	const float well = tether.tether_kind == QUAKE4_AI_TETHER_RADIUS ? -0.5f * tether.tether_range : -24.0f;
+
+	if ( quake4Mind.tether_going ) {
+		if ( out <= well || AI_MOVE_DONE || AI_DEST_UNREACHABLE ) {
+			if ( AI_DEST_UNREACHABLE ) {
+				quake4Mind.tether_retry = gameLocal.time + 1000;
+			}
+			quake4Mind.tether_going = 0;
+			StopMove( MOVE_STATUS_DONE );
+			if ( out <= 0.0f && ( ent->spawnArgs.GetBool( "autoBreak" ) || ent->spawnArgs.GetBool( "tetherautobreak" ) ) ) {
+				quake4Tether = NULL;
+			}
+		}
+	} else if ( out > 0.0f && gameLocal.time >= quake4Mind.tether_retry ) {
+		if ( MoveToPosition( ent->GetPhysics()->GetOrigin() ) ) {
+			quake4Mind.tether_going = !ent->spawnArgs.GetBool( "forceWalk" ) && ( ent->spawnArgs.GetBool( "forceRun" ) || enemy.GetEntity() || out > 300.0f ) ? 2 : 1;
+		} else {
+			quake4Mind.tether_retry = gameLocal.time + 1000;
+		}
+	}
+	if ( quake4Mind.tether_going ) {
+		idThread::ReturnInt( quake4Mind.tether_going );
+		return;
+	}
+	const idActor *foe = enemy.GetEntity();
+	idThread::ReturnInt( foe && quake4_ai_tether_out( &tether, foe->GetPhysics()->GetOrigin().ToFloatPtr() ) > 0.0f ? 3 : 0 );
+}
+
 void idAI::Event_Quake4Follow( void ) {
 	idEntity *leader = quake4Leader.GetEntity();
 	int pace = 0;
@@ -3161,6 +3255,7 @@ void idAI::Event_SetPassivePrefix( const char *animNamePrefix ) {
 }
 
 void idAI::Event_Quake4OrderMove( void ) {
+	quake4Mind.tether_going = 0;
 	MoveToEntity( quake4OrderEnt.GetEntity() );
 }
 

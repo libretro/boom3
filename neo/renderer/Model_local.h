@@ -334,6 +334,36 @@ private:
 ===============================================================================
 */
 
+/*
+===============================================================================
+
+	Quake 4 effect model
+
+===============================================================================
+*/
+
+struct quake4fx_def_s;
+
+class idRenderModelQuake4Fx : public idRenderModelStatic {
+public:
+								idRenderModelQuake4Fx();
+	virtual						~idRenderModelQuake4Fx();
+
+	virtual void				InitFromFile( const char *fileName );
+	virtual void				LoadModel();
+	virtual void				PurgeModel();
+	virtual void				TouchData();
+	virtual dynamicModel_t		IsDynamicModel() const;
+	virtual idRenderModel *		InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
+	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;
+	virtual int					Memory() const;
+	virtual const struct quake4fx_def_s *	Quake4Effect() const { return effect; }
+
+private:
+	struct quake4fx_def_s *		effect;
+	idList<const idMaterial *>	drawn;			// two for each segment: its particles', and that of the trails they have
+};
+
 class idRenderModelBeam : public idRenderModelStatic {
 public:
 	virtual dynamicModel_t		IsDynamicModel() const;

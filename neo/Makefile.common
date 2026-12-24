@@ -497,6 +497,7 @@ SOURCES_C	:=\
 	$(CORE_DIR)/framework/decl_guide.c \
 	$(CORE_DIR)/d3xp/script/quake4_script.c \
 	$(CORE_DIR)/d3xp/ai/quake4_ai.c \
+	$(CORE_DIR)/renderer/quake4_fx.c \
 	$(CORE_DIR)/renderer/image_job.c \
 	$(CORE_DIR)/sound/wav_job.c \
 	$(CORE_DIR)/sys/libretro/link_port.c \
