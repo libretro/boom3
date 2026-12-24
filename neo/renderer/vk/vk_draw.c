@@ -204,7 +204,10 @@ void vkb_warm(const vkb_draw_t *draw, enum vkb_format format, enum vkb_pass pass
    vkb_pipeline_warm(&key);
 }
 
-static void vkb_bind(const vkb_draw_t *draw, VkDescriptorSet set, unsigned blockOffset)
+/* 0: there is no pipeline for the draw - the table is full, or the device
+ * would not make it - and the draw must not go out: it would take the last
+ * draw's, or none at all, which a driver need not survive */
+static int vkb_bind(const vkb_draw_t *draw, VkDescriptorSet set, unsigned blockOffset)
 {
    vkb_pipeline_key_t key;
    VkPipeline pipeline;
@@ -213,7 +216,7 @@ static void vkb_bind(const vkb_draw_t *draw, VkDescriptorSet set, unsigned block
    vkb_draw_key(&key, draw, vkb_current_target());
    pipeline = vkb_pipeline(&key);
    if (!pipeline)
-      return;
+      return 0;
    if (pipeline != vkb.boundPipeline)
    {
       vk.vkCmdBindPipeline(vkb.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -233,6 +236,7 @@ static void vkb_bind(const vkb_draw_t *draw, VkDescriptorSet set, unsigned block
       vk.vkCmdSetStencilCompareMask(vkb.cmd, VK_STENCIL_FACE_FRONT_AND_BACK, draw->stencilMask);
       vk.vkCmdSetStencilWriteMask(vkb.cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0xff);
    }
+   return 1;
 }
 
 /* The pass the draw needs: one sampling the target's depth runs in the
@@ -272,7 +276,8 @@ void vkb_draw(const vkb_draw_t *draw)
    set = vkb_descriptor_set(draw);
    if (!set)
       return;
-   vkb_bind(draw, set, ringOffsetOf(buffer, offset));
+   if (!vkb_bind(draw, set, ringOffsetOf(buffer, offset)))
+      return;
 
    vb = vkb_static_vk_buffer(draw->vertexBuffer);
    ib = draw->shadowVolume ? vb : vkb_static_vk_buffer(draw->indexBuffer);
@@ -318,7 +323,8 @@ void vkb_draw_fullscreen(const vkb_draw_t *draw)
    set = vkb_descriptor_set(draw);
    if (!set)
       return;
-   vkb_bind(draw, set, ringOffsetOf(buffer, offset));
+   if (!vkb_bind(draw, set, ringOffsetOf(buffer, offset)))
+      return;
    vk.vkCmdDraw(vkb.cmd, 3, 1, 0, 0);
 }
 
