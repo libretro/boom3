@@ -304,14 +304,14 @@ void deko3d_buffers_shutdown(void)
    for (i = 0; i < DKO_MAX_STATIC_BUFFERS; i++)
    {
       if (dko_statics[i].block)
-         dkMemBlockDestroy(dko_statics[i].block);
+         deko3d_memory_free(dko_statics[i].block);
    }
    memset(dko_statics, 0, sizeof(dko_statics));
 
    for (i = 0; i < DKO_FRAMES; i++)
    {
       if (dko.frames[i].ring)
-         dkMemBlockDestroy(dko.frames[i].ring);
+         deko3d_memory_free(dko.frames[i].ring);
       dko.frames[i].ring    = NULL;
       dko.frames[i].ringMap = NULL;
    }

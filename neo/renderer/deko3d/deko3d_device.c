@@ -8,12 +8,14 @@
  * what the engine asks of the device.
  *
  * The device's conventions are the frontend's, fixed when it made the
- * device, and deko3d has no call that reads them back.  The backend is
- * written to deko3d's defaults (dkDeviceMakerDefaults): depth from zero to
- * one, the image's origin at the upper left, clip space's Y pointing up -
- * which are Direct3D's, so the viewport flip and the winding are the
- * Direct3D backends' here.
+ * device, and deko3d has no call that reads them back: depth from zero to
+ * one, clip space's Y pointing up, and the image's origin at the lower left
+ * on the Switch, at the upper left on the Switch 2.  The backend draws as
+ * the Direct3D ones do, the top row first: what the lower left takes for
+ * that is in deko3d_state.c.
  */
+#include <malloc.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "deko3d_internal.h"
@@ -23,6 +25,16 @@
 #include "../../sys/libretro-common/include/libretro_deko3d.h"
 
 dko_state_t dko;
+
+/* every block there can be: the image pools and the static buffers take
+ * most of them */
+#define DKO_MAX_BLOCKS 256
+
+static struct
+{
+   DkMemBlock block;
+   void      *storage;
+} dko_blocks[DKO_MAX_BLOCKS];
 
 /*
 ================
@@ -72,25 +84,59 @@ A block the CPU writes and the GPU reads.  deko3d maps a block for as long
 as it exists, so what is written is what the GPU reads, with no copy and
 nothing to unmap.  flags of 0 is the usual kind: uncached on the CPU's
 side, so a write needs no flush.
+
+deko3d ends the process where it cannot allocate.  So the memory is
+allocated here, and a block there is no memory for is NULL.
 ================
 */
 DkMemBlock deko3d_memory(unsigned bytes, unsigned flags, unsigned char **map, DkGpuAddr *addr)
 {
    DkMemBlockMaker maker;
    DkMemBlock block;
+   unsigned i;
 
+   for (i = 0; i < DKO_MAX_BLOCKS && dko_blocks[i].block; i++)
+      ;
+   if (i == DKO_MAX_BLOCKS)
+      return NULL;
    bytes = (bytes + (DK_MEMBLOCK_ALIGNMENT - 1u)) & ~(DK_MEMBLOCK_ALIGNMENT - 1u);
    dkMemBlockMakerDefaults(&maker, dko.device, bytes);
    if (flags)
       maker.flags = flags;
+   maker.storage = memalign(DK_MEMBLOCK_ALIGNMENT, bytes);
+   if (!maker.storage)
+      return NULL;
    block = dkMemBlockCreate(&maker);
    if (!block)
+   {
+      free(maker.storage);
       return NULL;
+   }
+   dko_blocks[i].block   = block;
+   dko_blocks[i].storage = maker.storage;
    if (map)
       *map = (unsigned char *)dkMemBlockGetCpuAddr(block);
    if (addr)
       *addr = dkMemBlockGetGpuAddr(block);
    return block;
+}
+
+void deko3d_memory_free(DkMemBlock block)
+{
+   unsigned i;
+
+   if (!block)
+      return;
+   dkMemBlockDestroy(block);
+   for (i = 0; i < DKO_MAX_BLOCKS; i++)
+   {
+      if (dko_blocks[i].block != block)
+         continue;
+      free(dko_blocks[i].storage);
+      dko_blocks[i].block   = NULL;
+      dko_blocks[i].storage = NULL;
+      return;
+   }
 }
 
 /*
@@ -185,6 +231,23 @@ static int dko_device_objects(void)
 
 /*
 ================
+dko_linked
+
+Whether the frontend has the library.
+================
+*/
+static int dko_linked(void)
+{
+#define DKO_THERE(name) \
+   if (!name) \
+      return 0;
+   DKO_LIBRARY(DKO_THERE)
+#undef DKO_THERE
+   return 1;
+}
+
+/*
+================
 deko3d_start
 ================
 */
@@ -193,7 +256,8 @@ int deko3d_start(const struct retro_hw_render_interface_deko3d *iface,
 {
    memset(&dko, 0, sizeof(dko));
 
-   if (     !iface
+   if (     !dko_linked()
+         || !iface
          || iface->interface_type != RETRO_HW_RENDER_INTERFACE_DEKO3D
          || iface->interface_version < RETRO_HW_RENDER_INTERFACE_DEKO3D_VERSION
          || !iface->device
@@ -250,7 +314,7 @@ void deko3d_shutdown(void)
    if (dko.queue)
       dkQueueDestroy(dko.queue);
    if (dko.descriptors)
-      dkMemBlockDestroy(dko.descriptors);
+      deko3d_memory_free(dko.descriptors);
 
    memset(&dko, 0, sizeof(dko));
 }

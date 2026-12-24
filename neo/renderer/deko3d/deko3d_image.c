@@ -728,7 +728,7 @@ void deko3d_images_shutdown(void)
    for (i = 0; i < DKO_STAGING_BUFFERS; i++)
    {
       if (dko_staging[i].block)
-         dkMemBlockDestroy(dko_staging[i].block);
+         deko3d_memory_free(dko_staging[i].block);
    }
    memset(dko_staging, 0, sizeof(dko_staging));
 
@@ -736,13 +736,13 @@ void deko3d_images_shutdown(void)
    {
       if (!dko_pools[i].live)
          continue;
-      dkMemBlockDestroy(dko_pools[i].block);
+      deko3d_memory_free(dko_pools[i].block);
       range_alloc_deinit(&dko_pools[i].ranges);
    }
    memset(dko_pools, 0, sizeof(dko_pools));
 
    if (dko_null_block)
-      dkMemBlockDestroy(dko_null_block);
+      deko3d_memory_free(dko_null_block);
    dko_null_block = NULL;
 
    memset(dko_images, 0, sizeof(dko_images));

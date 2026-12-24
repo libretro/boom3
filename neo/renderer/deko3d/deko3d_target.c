@@ -646,7 +646,7 @@ int deko3d_capture(int x, int y, int w, int h, const char *name)
    {
       /* a capture that is not pending has a block the queue is done with */
       if (c->block)
-         dkMemBlockDestroy(c->block);
+         deko3d_memory_free(c->block);
       c->block = deko3d_memory(bytes, 0, &c->map, &c->addr);
       if (!c->block || !c->map)
       {
@@ -707,7 +707,7 @@ static void dko_captures_release(void)
    for (i = 0; i < DKO_MAX_CAPTURES; i++)
    {
       if (dko_captures[i].block)
-         dkMemBlockDestroy(dko_captures[i].block);
+         deko3d_memory_free(dko_captures[i].block);
    }
    memset(dko_captures, 0, sizeof(dko_captures));
 }

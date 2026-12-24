@@ -14,11 +14,138 @@
 
 #include <stddef.h>
 
+/* The Switch 2's drako3d keeps deko3d's API and names */
+#ifdef __SWITCH2__
+#include <drako3d.h>
+#else
 #include <deko3d.h>
+#endif
 
 #include <retro_atomic.h>
 
 #include "deko3d_backend.h"
+
+/* The library is the frontend's to link, and one built without its deko3d
+ * driver has none: the core links all the same, and deko3d_start says no.
+ * Every function of deko3d's that the backend calls is in this list. */
+#define DKO_LIBRARY(F) \
+   F(dkCmdBufAddMemory) \
+   F(dkCmdBufBarrier) \
+   F(dkCmdBufBindBlendStates) \
+   F(dkCmdBufBindColorState) \
+   F(dkCmdBufBindColorWriteState) \
+   F(dkCmdBufBindDepthStencilState) \
+   F(dkCmdBufBindIdxBuffer) \
+   F(dkCmdBufBindImageDescriptorSet) \
+   F(dkCmdBufBindRasterizerState) \
+   F(dkCmdBufBindRenderTargets) \
+   F(dkCmdBufBindSamplerDescriptorSet) \
+   F(dkCmdBufBindShaders) \
+   F(dkCmdBufBindTextures) \
+   F(dkCmdBufBindUniformBuffers) \
+   F(dkCmdBufBindVtxAttribState) \
+   F(dkCmdBufBindVtxBufferState) \
+   F(dkCmdBufBindVtxBuffers) \
+   F(dkCmdBufClear) \
+   F(dkCmdBufClearColor) \
+   F(dkCmdBufClearDepthStencil) \
+   F(dkCmdBufCopyBufferToImage) \
+   F(dkCmdBufCopyImage) \
+   F(dkCmdBufCopyImageToBuffer) \
+   F(dkCmdBufCreate) \
+   F(dkCmdBufDestroy) \
+   F(dkCmdBufDraw) \
+   F(dkCmdBufDrawIndexed) \
+   F(dkCmdBufFinishList) \
+   F(dkCmdBufSetDepthBias) \
+   F(dkCmdBufSetDepthBounds) \
+   F(dkCmdBufSetScissors) \
+   F(dkCmdBufSetStencil) \
+   F(dkCmdBufSetViewportSwizzles) \
+   F(dkCmdBufSetViewports) \
+   F(dkFenceWait) \
+   F(dkImageDescriptorInitialize) \
+   F(dkImageInitialize) \
+   F(dkImageLayoutGetAlignment) \
+   F(dkImageLayoutGetSize) \
+   F(dkImageLayoutInitialize) \
+   F(dkMemBlockCreate) \
+   F(dkMemBlockDestroy) \
+   F(dkMemBlockGetCpuAddr) \
+   F(dkMemBlockGetGpuAddr) \
+   F(dkQueueCreate) \
+   F(dkQueueDestroy) \
+   F(dkQueueFlush) \
+   F(dkQueueSignalFence) \
+   F(dkQueueSubmitCommands) \
+   F(dkQueueWaitIdle) \
+   F(dkSamplerDescriptorInitialize) \
+   F(dkShaderInitialize) \
+   F(dkShaderIsValid)
+
+#pragma weak dkCmdBufAddMemory
+#pragma weak dkCmdBufBarrier
+#pragma weak dkCmdBufBindBlendStates
+#pragma weak dkCmdBufBindColorState
+#pragma weak dkCmdBufBindColorWriteState
+#pragma weak dkCmdBufBindDepthStencilState
+#pragma weak dkCmdBufBindIdxBuffer
+#pragma weak dkCmdBufBindImageDescriptorSet
+#pragma weak dkCmdBufBindRasterizerState
+#pragma weak dkCmdBufBindRenderTargets
+#pragma weak dkCmdBufBindSamplerDescriptorSet
+#pragma weak dkCmdBufBindShaders
+#pragma weak dkCmdBufBindTextures
+#pragma weak dkCmdBufBindUniformBuffers
+#pragma weak dkCmdBufBindVtxAttribState
+#pragma weak dkCmdBufBindVtxBufferState
+#pragma weak dkCmdBufBindVtxBuffers
+#pragma weak dkCmdBufClear
+#pragma weak dkCmdBufClearColor
+#pragma weak dkCmdBufClearDepthStencil
+#pragma weak dkCmdBufCopyBufferToImage
+#pragma weak dkCmdBufCopyImage
+#pragma weak dkCmdBufCopyImageToBuffer
+#pragma weak dkCmdBufCreate
+#pragma weak dkCmdBufDestroy
+#pragma weak dkCmdBufDraw
+#pragma weak dkCmdBufDrawIndexed
+#pragma weak dkCmdBufFinishList
+#pragma weak dkCmdBufSetDepthBias
+#pragma weak dkCmdBufSetDepthBounds
+#pragma weak dkCmdBufSetScissors
+#pragma weak dkCmdBufSetStencil
+#pragma weak dkCmdBufSetViewportSwizzles
+#pragma weak dkCmdBufSetViewports
+#pragma weak dkFenceWait
+#pragma weak dkImageDescriptorInitialize
+#pragma weak dkImageInitialize
+#pragma weak dkImageLayoutGetAlignment
+#pragma weak dkImageLayoutGetSize
+#pragma weak dkImageLayoutInitialize
+#pragma weak dkMemBlockCreate
+#pragma weak dkMemBlockDestroy
+#pragma weak dkMemBlockGetCpuAddr
+#pragma weak dkMemBlockGetGpuAddr
+#pragma weak dkQueueCreate
+#pragma weak dkQueueDestroy
+#pragma weak dkQueueFlush
+#pragma weak dkQueueSignalFence
+#pragma weak dkQueueSubmitCommands
+#pragma weak dkQueueWaitIdle
+#pragma weak dkSamplerDescriptorInitialize
+#pragma weak dkShaderInitialize
+#pragma weak dkShaderIsValid
+
+/* Where the frontend's device has row 0 of an image, and with it which way
+ * a triangle goes round: at the bottom on the Switch, at the top on the
+ * Switch 2 (libretro_deko3d.h).  The backend draws with the top row first
+ * on both. */
+#ifdef __SWITCH2__
+#define DKO_ORIGIN_LOWER_LEFT 0
+#else
+#define DKO_ORIGIN_LOWER_LEFT 1
+#endif
 
 /* frames in flight: each has a ring its data and its commands are written
  * into */
@@ -141,6 +268,7 @@ void deko3d_draws_shutdown(void);
 const dko_format_t *deko3d_format(enum vkb_format format);
 /* a block of memory the CPU writes and the GPU reads, mapped for its life */
 DkMemBlock deko3d_memory(unsigned bytes, unsigned flags, unsigned char **map, DkGpuAddr *addr);
+void deko3d_memory_free(DkMemBlock block);
 /* whether the queue is past a fence, asked without waiting */
 int  deko3d_fence_passed(DkFence *fence);
 /* looks at the frame slots' fences and moves serialDone on */

@@ -59,5 +59,25 @@ for src in "$neo"/renderer/deko3d/*.c "$neo/renderer/native_dispatch.c"; do
 done
 rm -f "$here/err.log"
 
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The library is the frontend's, which may have been built without: every
+# function of it is referred to weakly, so that the core links there too
+for src in "$neo"/renderer/deko3d/*.c; do
+	"$CC" -std=gnu11 -O1 -c -w "$src" -o "$tmp/o.o" -I"$inc" -I"$neo" -I"$neo/sys/libretro-common/include" \
+		-I"$neo/renderer" -DHAVE_DEKO3D_RENDERER -DBOOM3_NATIVE_DISPATCH || { fail=1; continue; }
+	strong=$(nm "$tmp/o.o" | sed -n 's/^ *U \(dk[A-Z].*\)/\1/p')
+	[ -z "$strong" ] || { echo "FAILED  not in DKO_LIBRARY and the weak list (deko3d_internal.h):" $strong; fail=1; }
+done
+
+# The same picture on the Switch's device and on the Switch 2's
+echo '#include <deko3d.h>' > "$tmp/drako3d.h"
+for s2 in "" -D__SWITCH2__; do
+	"$CC" -std=gnu11 -O1 -Wall -Wextra $s2 -o "$tmp/origin_test" "$here/origin_test.c" -I"$tmp" -I"$inc" -I"$neo" \
+		-I"$neo/sys/libretro-common/include" -I"$neo/renderer" -DHAVE_DEKO3D_RENDERER -DBOOM3_NATIVE_DISPATCH \
+		&& "$tmp/origin_test" || fail=1
+done
+
 [ $fail -eq 0 ] || { echo FAILED; exit 1; }
-echo "the deko3d backend compiles"
+echo "the deko3d backend compiles, and draws the same way up on either device"
