@@ -204,9 +204,16 @@ static int dko_device_objects(void)
    const unsigned imageBytes   = DKO_MAX_IMAGES * (unsigned)sizeof(DkImageDescriptor);
    const unsigned samplerBytes = DKO_MAX_SAMPLERS * (unsigned)sizeof(DkSamplerDescriptor);
 
-   /* graphics alone: the shadow volumes are built on the CPU here */
+   /* The shadow volumes are built by compute.  A dispatch takes most of a
+    * kilobyte of the queue's own command memory and a job slot until it has
+    * run, and out of either deko3d waits: there is enough of both for some
+    * frames of a scene full of volumes. */
    dkQueueMakerDefaults(&queueMaker, dko.device);
-   queueMaker.flags = DkQueueFlags_Graphics | DkQueueFlags_MediumPrio | DkQueueFlags_EnableZcull;
+   queueMaker.flags = DkQueueFlags_Graphics | DkQueueFlags_Compute | DkQueueFlags_MediumPrio
+      | DkQueueFlags_EnableZcull;
+   queueMaker.commandMemorySize        = DKO_QUEUE_CMD_BYTES;
+   queueMaker.flushThreshold           = DKO_QUEUE_CMD_BYTES / 8;
+   queueMaker.maxConcurrentComputeJobs = DKO_QUEUE_JOBS;
    dko.queue = dkQueueCreate(&queueMaker);
    if (!dko.queue)
       return 0;
@@ -303,6 +310,7 @@ void deko3d_shutdown(void)
       dkQueueWaitIdle(dko.queue);
 
    deko3d_draws_shutdown();
+   deko3d_shadows_shutdown();
    deko3d_frames_shutdown();
    deko3d_targets_shutdown();
    deko3d_states_shutdown();
@@ -347,27 +355,6 @@ int deko3d_has_anisotropy(void)
 const char *deko3d_device_name(void)
 {
    return dko.deviceName;
-}
-
-/* Shadow volumes on the GPU are compute work the shaders for which take
- * push constants, which deko3d has no equivalent of: the engine builds
- * them on the CPU. */
-int deko3d_shadows_available(void)
-{
-   return 0;
-}
-
-unsigned deko3d_shadow_queue(const void *key, const vkb_shadow_volume_t *volume)
-{
-   (void)key;
-   (void)volume;
-   return 0;
-}
-
-unsigned deko3d_shadow_find(const void *key)
-{
-   (void)key;
-   return 0;
 }
 
 unsigned deko3d_owner_violations(void)

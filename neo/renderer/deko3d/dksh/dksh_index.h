@@ -66,6 +66,8 @@ typedef struct dko_program_source
 #include "lowres_mark_frag.h"
 #include "lowres_composite_frag.h"
 #include "softparticle_keep_frag.h"
+#include "shadow_caps_comp.h"
+#include "shadow_sil_comp.h"
 
 #define DKO_BC(name) dksh_##name, (unsigned)sizeof(dksh_##name)
 

@@ -44,22 +44,22 @@ ar rcs "$out/libdeko3d_host.a" "$out"/obj/*.o
 sed -n '/^variants="/,/^"/p' "$here/../d3d_shaders/compile.sh" | sed 's/^variants="//; s/^"$//' > "$out/obj/variants"
 {
 	echo "/* made by build.sh */"
-	for h in "$dksh"/*_vert.h "$dksh"/*_frag.h; do echo "#include \"$h\""; done
-	echo "static const struct { const char *name; const unsigned char *code; unsigned bytes; int fragment; } dksh_names[] = {"
+	for h in "$dksh"/*_vert.h "$dksh"/*_frag.h "$dksh"/*_comp.h; do echo "#include \"$h\""; done
+	echo "static const struct { const char *name; const unsigned char *code; unsigned bytes; int stage; } dksh_names[] = {"
 	while read -r name file profile defines; do
 		[ -n "$name" ] && [ -f "$dksh/$name.h" ] || continue
-		[ "$profile" = ps ] && frag=1 || frag=0
-		echo "   { \"$name\", dksh_$name, sizeof(dksh_$name), $frag },"
+		case $profile in vs) stage=0 ;; ps) stage=1 ;; cs) stage=2 ;; esac
+		echo "   { \"$name\", dksh_$name, sizeof(dksh_$name), $stage },"
 	done < "$out/obj/variants"
 	echo "};"
 	echo "#define DKSH_NAMES ((int)(sizeof(dksh_names) / sizeof(dksh_names[0])))"
 } > "$out/dksh_names.h"
 while read -r name file profile defines; do
 	[ -n "$name" ] && [ -f "$dksh/$name.h" ] || continue
-	[ "$profile" = ps ] && stage=frag || stage=vert
+	case $profile in vs) stage=vert ;; ps) stage=frag ;; cs) stage=comp ;; esac
 	glslangValidator -V --target-env vulkan1.0 -S $stage -I"$shaders" $defines \
 		-o "$out/obj/$name.spv" "$shaders/$file" > "$out/obj/log" 2>&1 || { cat "$out/obj/log"; exit 1; }
-	spirv-cross --version 460 --no-es --separate-shader-objects --output "$out/glsl/$name.glsl" "$out/obj/$name.spv" \
+	spirv-cross --version 460 --no-es --separate-shader-objects --glsl-emit-push-constant-as-ubo --output "$out/glsl/$name.glsl" "$out/obj/$name.spv" \
 		> "$out/obj/log" 2>&1 || { cat "$out/obj/log"; exit 1; }
 	# Mesa's software driver ends at 4.50, and nothing in them needs more;
 	# the units dk_gl.c binds: the textures' bindings less common.glsl's TEX_BINDING

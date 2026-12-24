@@ -41,6 +41,7 @@
    F(dkCmdBufBindRenderTargets) \
    F(dkCmdBufBindSamplerDescriptorSet) \
    F(dkCmdBufBindShaders) \
+   F(dkCmdBufBindStorageBuffers) \
    F(dkCmdBufBindTextures) \
    F(dkCmdBufBindUniformBuffers) \
    F(dkCmdBufBindVtxAttribState) \
@@ -54,8 +55,10 @@
    F(dkCmdBufCopyImageToBuffer) \
    F(dkCmdBufCreate) \
    F(dkCmdBufDestroy) \
+   F(dkCmdBufDispatchCompute) \
    F(dkCmdBufDraw) \
    F(dkCmdBufDrawIndexed) \
+   F(dkCmdBufDrawIndexedIndirect) \
    F(dkCmdBufFinishList) \
    F(dkCmdBufSetDepthBias) \
    F(dkCmdBufSetDepthBounds) \
@@ -95,6 +98,7 @@
 #pragma weak dkCmdBufBindRenderTargets
 #pragma weak dkCmdBufBindSamplerDescriptorSet
 #pragma weak dkCmdBufBindShaders
+#pragma weak dkCmdBufBindStorageBuffers
 #pragma weak dkCmdBufBindTextures
 #pragma weak dkCmdBufBindUniformBuffers
 #pragma weak dkCmdBufBindVtxAttribState
@@ -108,8 +112,10 @@
 #pragma weak dkCmdBufCopyImageToBuffer
 #pragma weak dkCmdBufCreate
 #pragma weak dkCmdBufDestroy
+#pragma weak dkCmdBufDispatchCompute
 #pragma weak dkCmdBufDraw
 #pragma weak dkCmdBufDrawIndexed
+#pragma weak dkCmdBufDrawIndexedIndirect
 #pragma weak dkCmdBufFinishList
 #pragma weak dkCmdBufSetDepthBias
 #pragma weak dkCmdBufSetDepthBounds
@@ -165,6 +171,9 @@
  * so this much is kept in hand at the end of the ring */
 #define DKO_BLOCK_RANGE 1024u
 #define DKO_BLOCK_ALIGN 256u          /* DK_UNIFORM_BUF_ALIGNMENT */
+/* the queue's own command memory, and the compute jobs it keeps */
+#define DKO_QUEUE_CMD_BYTES (2u * 1024u * 1024u)
+#define DKO_QUEUE_JOBS 1024u
 /* command memory is handed to the command buffer a run at a time */
 #define DKO_CMD_CHUNK (256u * 1024u)
 
@@ -302,6 +311,8 @@ int  deko3d_state_apply(const vkb_draw_t *draw, int haveDepth);
 /* a new frame's command buffer: nothing is assumed set on it */
 void deko3d_state_reset(void);
 int  deko3d_program_fullscreen(unsigned program);
+/* the shadow volume builds' two compute shaders: the caps', the sil's */
+const DkShader *deko3d_shadow_shader(int sil);
 
 /* --- frame and targets -------------------------------------------------- */
 unsigned        deko3d_frame_image_id(void);
@@ -324,5 +335,13 @@ void deko3d_captures_deliver(void);
 
 /* --- draw --------------------------------------------------------------- */
 void deko3d_draw_reset(void);
+
+/* --- shadow volumes ------------------------------------------------------ */
+void deko3d_shadows_shutdown(void);
+/* the volumes queued since the last one are the next frame's */
+void deko3d_shadows_handoff(void);
+/* the frame's volumes are built, at the head of its commands */
+void deko3d_shadows_record(void);
+void deko3d_shadows_draw(const vkb_draw_t *draw);
 
 #endif

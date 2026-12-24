@@ -232,6 +232,7 @@ void deko3d_frame_handoff(void)
    if (!dko.ready)
       return;
 
+   deko3d_shadows_handoff();
    dko.frameIndex = dko.allocIndex;
    dko.syncIndex  = dko.iface->get_sync_index(dko.iface->handle) & (DKO_MAX_SYNC - 1u);
 

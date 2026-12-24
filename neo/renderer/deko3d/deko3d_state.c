@@ -60,9 +60,10 @@ typedef struct dko_bound
    unsigned char       boundsOn;
 } dko_bound_t;
 
-static dko_shader_t    dko_shaders[VKB_PROGRAM_COUNT * 2];
+static dko_shader_t    dko_shaders[VKB_PROGRAM_COUNT * 2 + 2];
 static unsigned        dko_shader_count;
 static const DkShader *dko_program_shaders[VKB_PROGRAM_COUNT][2];
+static const DkShader *dko_shadow_shaders[2];
 static DkMemBlock      dko_code;
 static dko_bound_t     dko_bound;
 
@@ -123,6 +124,12 @@ static int dko_shaders_load(void)
       }
    }
 
+   dko_shaders[dko_shader_count++].blob = dksh_shadow_caps_comp;
+   dko_shaders[dko_shader_count++].blob = dksh_shadow_sil_comp;
+   for (i = dko_shader_count - 2; i < dko_shader_count; i++)
+      total += (dko_word(dko_shaders[i].blob + DKO_DKSH_CODE_SZ) + (DK_SHADER_CODE_ALIGNMENT - 1u))
+            & ~(DK_SHADER_CODE_ALIGNMENT - 1u);
+
    /* the last DK_SHADER_CODE_UNUSABLE_SIZE bytes of a code block are not
     * for code */
    dko_code = deko3d_memory(total + DK_SHADER_CODE_UNUSABLE_SIZE,
@@ -157,6 +164,8 @@ static int dko_shaders_load(void)
       if (!dko_program_shaders[p][0] || !dko_program_shaders[p][1])
          return 0;
    }
+   dko_shadow_shaders[0] = dko_shader_find(dksh_shadow_caps_comp);
+   dko_shadow_shaders[1] = dko_shader_find(dksh_shadow_sil_comp);
    return 1;
 #else
    /* tools/d3d_shaders/compile.sh has not been run on a host with uam */
@@ -497,6 +506,11 @@ int deko3d_state_apply(const vkb_draw_t *draw, int haveDepth)
 
    dko_bound.valid = 1;
    return 1;
+}
+
+const DkShader *deko3d_shadow_shader(int sil)
+{
+   return dko_shadow_shaders[sil != 0];
 }
 
 int deko3d_program_fullscreen(unsigned program)

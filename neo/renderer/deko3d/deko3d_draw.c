@@ -135,9 +135,13 @@ void deko3d_draw(const vkb_draw_t *draw)
       const unsigned stride = (draw->layout == VKB_VERTEX_SHADOW) ? 16u : 60u;
       unsigned vbBytes = 0, ibBytes = 0;
       const DkGpuAddr vb = deko3d_buffer_addr(draw->vertexBuffer, &vbBytes);
-      const DkGpuAddr ib = deko3d_buffer_addr(draw->indexBuffer, &ibBytes);
+      /* a volume built on the GPU has its indexes in the ring */
+      const unsigned indexBuffer = draw->shadowVolume ? 0 : draw->indexBuffer;
+      const unsigned char indexShort = draw->shadowVolume ? 0 : draw->shortIndexes;
+      const DkGpuAddr ib = deko3d_buffer_addr(indexBuffer, &ibBytes);
 
-      if (vb == DK_GPU_ADDR_INVALID || ib == DK_GPU_ADDR_INVALID || !draw->indexCount)
+      if (vb == DK_GPU_ADDR_INVALID || ib == DK_GPU_ADDR_INVALID
+            || (!draw->indexCount && !draw->shadowVolume))
          return;
 
       /* the stride is the layout's, set with it (deko3d_state_apply) */
@@ -146,13 +150,18 @@ void deko3d_draw(const vkb_draw_t *draw)
          dkCmdBufBindVtxBuffer(dko.cmd, 0, vb, vbBytes);
          dko_draws.vertexBuffer = draw->vertexBuffer;
       }
-      if (     draw->indexBuffer != dko_draws.indexBuffer
-            || draw->shortIndexes != dko_draws.indexShort)
+      if (     indexBuffer != dko_draws.indexBuffer
+            || indexShort != dko_draws.indexShort)
       {
          dkCmdBufBindIdxBuffer(dko.cmd,
-               draw->shortIndexes ? DkIdxFormat_Uint16 : DkIdxFormat_Uint32, ib);
-         dko_draws.indexBuffer = draw->indexBuffer;
-         dko_draws.indexShort  = draw->shortIndexes;
+               indexShort ? DkIdxFormat_Uint16 : DkIdxFormat_Uint32, ib);
+         dko_draws.indexBuffer = indexBuffer;
+         dko_draws.indexShort  = indexShort;
+      }
+      if (draw->shadowVolume)
+      {
+         deko3d_shadows_draw(draw);
+         return;
       }
 
       /* the base vertex comes out of the offset, as on the Vulkan path */

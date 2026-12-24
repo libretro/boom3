@@ -10,11 +10,19 @@
  * when it is run, so memory written too early shows in the picture.
  *
  * What the two APIs have different is worked out from deko3d's source
- * (dk_device.h, gpu_3d_base.cpp).  The device's origin is the lower left:
- * clip space's Y up goes to the rows with the higher numbers, unless the
- * viewport's swizzle turns it over.  The GPU takes a triangle for
- * counterclockwise as it is seen with row 0 at the top, and the other way
- * round on a device with this origin.
+ * (dk_device.h, gpu_3d_base.cpp).  With the device's origin at the lower
+ * left, the Switch's, clip space's Y up goes to the rows with the higher
+ * numbers, unless the viewport's swizzle turns it over.  The GPU takes a
+ * triangle for counterclockwise as it is seen with row 0 at the top, and
+ * the other way round on a device with this origin.  With it at the upper
+ * left, the Switch 2's (__SWITCH2__), it is the higher rows Y down goes to
+ * and the winding is as it is seen.
+ *
+ * Compute writes the backend's own memory, which OpenGL is lent.  Lists
+ * run one command after the other here, so a barrier left out would show
+ * in nothing: the ones between a dispatch and what reads its results are
+ * looked for.  The depth bounds test, which Mesa's software drivers do not
+ * have, is made by the fragment shader, from a copy of the depth.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +48,10 @@ DkCmdList real_dkCmdBufFinishList(DkCmdBuf); /* REAL */
 void      real_dkCmdBufClear(DkCmdBuf); /* REAL */
 void      real_dkCmdBufBindShaders(DkCmdBuf, uint32_t, DkShader const *const *, uint32_t); /* REAL */
 void      real_dkCmdBufBindUniformBuffers(DkCmdBuf, DkStage, uint32_t, DkBufExtents const *, uint32_t); /* REAL */
+void      real_dkCmdBufBindStorageBuffers(DkCmdBuf, DkStage, uint32_t, DkBufExtents const *, uint32_t); /* REAL */
+void      real_dkCmdBufDispatchCompute(DkCmdBuf, uint32_t, uint32_t, uint32_t); /* REAL */
+void      real_dkCmdBufDrawIndexedIndirect(DkCmdBuf, DkPrimitive, DkGpuAddr); /* REAL */
+void      real_dkCmdBufBarrier(DkCmdBuf, DkBarrier, uint32_t); /* REAL */
 void      real_dkCmdBufBindTextures(DkCmdBuf, DkStage, uint32_t, DkResHandle const *, uint32_t); /* REAL */
 void      real_dkCmdBufBindImageDescriptorSet(DkCmdBuf, DkGpuAddr, uint32_t); /* REAL */
 void      real_dkCmdBufBindSamplerDescriptorSet(DkCmdBuf, DkGpuAddr, uint32_t); /* REAL */
@@ -75,7 +87,13 @@ void      real_dkQueueSubmitCommands(DkQueue, DkCmdList); /* REAL */
 #define MAX_DESCS   8192             /* a power of two */
 #define UNITS       8
 
-unsigned dkgl_errors, dkgl_draws;
+#ifdef __SWITCH2__
+#define LOWER_LEFT 0
+#else
+#define LOWER_LEFT 1
+#endif
+
+unsigned dkgl_errors, dkgl_draws, dkgl_dispatches, dkgl_bounded;
 uint32_t __nx_applet_exit_mode;
 static int may_wait = 1;
 
@@ -87,7 +105,7 @@ static void bad(const char *what)
 
 /* --- libnx: memory ------------------------------------------------------ */
 
-typedef struct { u64 iova; u32 id, size; unsigned char *cpu; } map_t;
+typedef struct { u64 iova; u32 id, size; unsigned char *cpu; GLuint gl; } map_t;
 static map_t maps[MAX_MAPS];
 static NvMap objs[MAX_MAPS];
 static u64 next_iova = 0x10000000;
@@ -169,7 +187,12 @@ Result nvAddressSpaceUnmap(NvAddressSpace *a, u64 iova)
    (void)a;
    for (i = 0; i < MAX_MAPS; i++)
       if (maps[i].cpu && maps[i].iova == iova)
+      {
+         if (maps[i].gl)
+            glDeleteBuffers(1, &maps[i].gl);
          maps[i].cpu = NULL;
+         maps[i].gl  = 0;
+      }
    return 0;
 }
 
@@ -183,13 +206,33 @@ static unsigned char *at_iova(u64 iova, u64 size)
    return NULL;
 }
 
+/* a block of the backend's memory as an OpenGL buffer: the memory itself */
+static GLuint buffer_at(u64 iova, u64 size)
+{
+   int i;
+   for (i = 0; i < MAX_MAPS; i++)
+      if (maps[i].cpu && iova == maps[i].iova && size <= maps[i].size)
+      {
+         if (!maps[i].gl)
+         {
+            glGenBuffers(1, &maps[i].gl);
+            glBindBuffer(GL_EXTERNAL_VIRTUAL_MEMORY_BUFFER_AMD, maps[i].gl);
+            glBufferData(GL_EXTERNAL_VIRTUAL_MEMORY_BUFFER_AMD, maps[i].size, maps[i].cpu, GL_DYNAMIC_COPY);
+            glBindBuffer(GL_EXTERNAL_VIRTUAL_MEMORY_BUFFER_AMD, 0);
+         }
+         return maps[i].gl;
+      }
+   return 0;
+}
+
 /* --- what the lists hold ------------------------------------------------ */
 
 enum
 {
    OP_SHADERS, OP_UBO, OP_TEX, OP_IMAGES, OP_SAMPLERS, OP_TARGET, OP_RASTER, OP_COLOR, OP_WRITE, OP_BLEND,
    OP_DEPTH, OP_ATTRIB, OP_STRIDE, OP_VB, OP_IB, OP_VIEWPORT, OP_SWIZZLE, OP_SCISSOR, OP_BIAS, OP_BOUNDS,
-   OP_STENCIL, OP_CLEAR, OP_CLEAR_DS, OP_DRAW, OP_DRAW_INDEXED, OP_COPY, OP_UPLOAD, OP_READ
+   OP_STENCIL, OP_CLEAR, OP_CLEAR_DS, OP_DRAW, OP_DRAW_INDEXED, OP_COPY, OP_UPLOAD, OP_READ,
+   OP_COMPUTE, OP_COMPUTE_UBO, OP_STORAGE, OP_DISPATCH, OP_DRAW_INDIRECT, OP_BARRIER
 };
 
 typedef struct
@@ -266,7 +309,7 @@ static unsigned num_entries;
 static GLuint vao, fbo, gl_vb, gl_ib, gl_ub[2];
 static const char *shader_dir;
 static GLuint compiled[DKSH_NAMES];
-static struct { int vs, fs; GLuint gl; } programs[128];
+static struct { int vs, fs, bounds; GLuint gl; } programs[256];
 static struct
 {
    int vs, fs;
@@ -283,6 +326,12 @@ static struct
    int stencil_write, stencil_ref, stencil_mask;
    float bias[2];
    int have_target;
+   float bounds;                          /* the least depth drawn over; 0: any */
+   u64 depth;                             /* the target's, or 0 */
+   int cs;
+   u64 cs_ubo, storage[8];
+   u32 cs_ubo_size, storage_size[8];
+   int unread, unread_draw;               /* what a dispatch wrote is behind no barrier yet: for a dispatch, for the command processor */
 } st;
 
 static image_t *image_at(u64 iova)
@@ -336,16 +385,19 @@ static GLuint texture(image_t *im)
    return im->tex;
 }
 
-static GLuint shader(int name)
+static GLuint shader(int name, int bounds)
 {
    static char text[1 << 20];
+   static const char *bounded = "layout(binding = 15) uniform sampler2D dk_depth;\n"
+      "layout(location = 90) uniform float dk_least;\n"
+      "void main() { if (texelFetch(dk_depth, ivec2(gl_FragCoord.xy), 0).r < dk_least) discard; main_(); }\n";
    const char *src = text;
    char path[512];
    GLint ok = 0;
    size_t n;
    FILE *f;
    GLuint s;
-   if (compiled[name])
+   if (!bounds && compiled[name])
       return compiled[name];
    sprintf(path, "%.400s/%s.glsl", shader_dir, dksh_names[name].name);
    f       = fopen(path, "rb");
@@ -353,7 +405,18 @@ static GLuint shader(int name)
    text[n] = 0;
    if (f)
       fclose(f);
-   s = glCreateShader(dksh_names[name].fragment ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
+   if (bounds)
+   {
+      char *at = strstr(text, "void main()");
+      if (at && n + strlen(bounded) + 2 < sizeof(text))
+      {
+         memmove(at + 10, at + 9, strlen(at + 9) + 1);
+         at[9] = '_';
+         strcat(text, bounded);
+      }
+   }
+   s = glCreateShader(dksh_names[name].stage == 2 ? GL_COMPUTE_SHADER
+         : dksh_names[name].stage ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
    glShaderSource(s, 1, &src, NULL);
    glCompileShader(s);
    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -364,21 +427,26 @@ static GLuint shader(int name)
       fprintf(stderr, "dk_gl: %s: %s\n", path, log);
       bad("a shader OpenGL will not take");
    }
-   return compiled[name] = s;
+   if (!bounds)
+      compiled[name] = s;
+   return s;
 }
 
-static GLuint program(int vs, int fs)
+/* a compute shader is a program by itself: fs is -1 */
+static GLuint program(int vs, int fs, int bounds)
 {
    int i;
    GLint ok = 0;
-   for (i = 0; i < 127 && programs[i].gl; i++)
-      if (programs[i].vs == vs && programs[i].fs == fs)
+   for (i = 0; i < 255 && programs[i].gl; i++)
+      if (programs[i].vs == vs && programs[i].fs == fs && programs[i].bounds == bounds)
          return programs[i].gl;
-   programs[i].vs = vs;
-   programs[i].fs = fs;
-   programs[i].gl = glCreateProgram();
-   glAttachShader(programs[i].gl, shader(vs));
-   glAttachShader(programs[i].gl, shader(fs));
+   programs[i].vs     = vs;
+   programs[i].fs     = fs;
+   programs[i].bounds = bounds;
+   programs[i].gl     = glCreateProgram();
+   glAttachShader(programs[i].gl, shader(vs, 0));
+   if (fs >= 0)
+      glAttachShader(programs[i].gl, shader(fs, bounds));
    glLinkProgram(programs[i].gl);
    glGetProgramiv(programs[i].gl, GL_LINK_STATUS, &ok);
    if (!ok)
@@ -433,19 +501,36 @@ static void masks(void)
 
 static void draw_state(void)
 {
+   const image_t *depth = st.bounds > 0.0f ? image_at(st.depth) : NULL;
+   const int turned     = st.turned != (LOWER_LEFT ? 0 : 1);
    int clip_ccw_front;
    unsigned u;
-   glUseProgram(program(st.vs, st.fs));
-   glClipControl(st.turned ? GL_UPPER_LEFT : GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+   glUseProgram(program(st.vs, st.fs, depth != NULL));
+   if (depth)
+   {
+      static GLuint copy;
+      if (copy)
+         glDeleteTextures(1, &copy);
+      glCreateTextures(GL_TEXTURE_2D, 1, &copy);
+      glTextureStorage2D(copy, 1, GL_DEPTH24_STENCIL8, (GLsizei)depth->m.dimensions[0], (GLsizei)depth->m.dimensions[1]);
+      glTextureParameteri(copy, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glCopyImageSubData(depth->tex, GL_TEXTURE_2D, 0, 0, 0, 0, copy, GL_TEXTURE_2D, 0, 0, 0, 0,
+            (GLsizei)depth->m.dimensions[0], (GLsizei)depth->m.dimensions[1], 1);
+      glBindTextureUnit(15, copy);
+      glUniform1f(90, st.bounds);
+      dkgl_bounded++;
+   }
+   glClipControl(turned ? GL_UPPER_LEFT : GL_LOWER_LEFT, GL_ZERO_TO_ONE);
    glViewport((GLint)st.vp.x, (GLint)st.vp.y, (GLsizei)st.vp.width, (GLsizei)st.vp.height);
    glDepthRangef(st.vp.near, st.vp.far);
 
    /* OpenGL has the winding as clip space does with either origin.  Here
     * a triangle that is counterclockwise there is so with row 0 at the
-    * top if the viewport is turned over, and the device's origin has the
-    * GPU take it the other way */
-   clip_ccw_front = st.turned ? 1 : 0;
-   clip_ccw_front = !clip_ccw_front;
+    * top if the viewport is turned over, and an origin at the lower left
+    * has the GPU take it the other way */
+   clip_ccw_front = turned;
+   if (LOWER_LEFT)
+      clip_ccw_front = !clip_ccw_front;
    if (st.rs.frontFace == DkFrontFace_CW)
       clip_ccw_front = !clip_ccw_front;
    glFrontFace(clip_ccw_front ? GL_CCW : GL_CW);
@@ -584,6 +669,15 @@ static void run_draw(const op_t *o)
    }
 }
 
+/* what compute writes is there for the processor to read */
+static int unfinished;
+static void finish(void)
+{
+   if (unfinished)
+      glFinish();
+   unfinished = 0;
+}
+
 static void run_op(const op_t *o)
 {
    image_t *im, *to;
@@ -618,10 +712,7 @@ static void run_op(const op_t *o)
       case OP_VIEWPORT: st.vp = o->u.vp; break;
       case OP_SWIZZLE:  st.turned = o->u.sw.y == DkSwizzle_NegativeY; break;
       case OP_BIAS:     st.bias[0] = o->u.f[0]; st.bias[1] = o->u.f[2]; break;
-      case OP_BOUNDS:
-         if (o->n)
-            bad("the depth bounds test, which Mesa's software drivers do not have");
-         break;
+      case OP_BOUNDS:   st.bounds = o->n ? o->u.f[0] : 0.0f; break;
       case OP_STENCIL:
          st.stencil_write = o->u.i[0];
          st.stencil_ref   = o->u.i[1];
@@ -636,6 +727,7 @@ static void run_op(const op_t *o)
             break;
          }
          st.have_target = 1;
+         st.depth       = o->addr2;
          glBindFramebuffer(GL_FRAMEBUFFER, fbo);
          glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture(im), 0);
          glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, to ? texture(to) : 0, 0);
@@ -720,6 +812,71 @@ static void run_op(const op_t *o)
       case OP_DRAW_INDEXED:
          run_draw(o);
          break;
+      case OP_DRAW_INDIRECT:
+      {
+         const u32 *args = (const u32 *)(const void *)at_iova(o->addr, 20);
+         op_t d;
+         finish();
+         if (st.unread_draw)
+            bad("a draw's counts are fetched with no barrier behind the dispatch that wrote them");
+         if (!args || args[1] != 1 || args[4])
+         {
+            bad("an indirect draw this does not know");
+            break;
+         }
+         memset(&d, 0, sizeof(d));
+         d.kind  = OP_DRAW_INDEXED;
+         d.n     = args[0];
+         d.first = args[2];
+         d.base  = (int)args[3];
+         if (d.n)
+            run_draw(&d);
+         break;
+      }
+      case OP_COMPUTE:
+         if (st.unread && st.cs != o->u.i[0])
+            bad("a dispatch reads what another wrote with no barrier between them");
+         st.cs = o->u.i[0];
+         break;
+      case OP_COMPUTE_UBO:
+         st.cs_ubo      = o->addr;
+         st.cs_ubo_size = o->size;
+         break;
+      case OP_STORAGE:
+         st.storage[o->n]      = o->addr;
+         st.storage_size[o->n] = o->size;
+         break;
+      case OP_DISPATCH:
+      {
+         const unsigned char *p = at_iova(st.cs_ubo, st.cs_ubo_size);
+         if (!p)
+         {
+            bad("a dispatch with no uniforms");
+            break;
+         }
+         glUseProgram(program(st.cs, -1, 0));
+         glNamedBufferData(gl_ub[0], st.cs_ubo_size, p, GL_STREAM_DRAW);
+         glBindBufferBase(GL_UNIFORM_BUFFER, 0, gl_ub[0]);
+         for (i = 0; i < 7; i++)
+         {
+            GLuint b = buffer_at(st.storage[i], st.storage_size[i]);
+            if (!b)
+               bad("a storage buffer that is no block of memory's");
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, b);
+         }
+         glDispatchCompute(o->n, 1, 1);
+         glMemoryBarrier(GL_ALL_BARRIER_BITS);
+         unfinished = 1;
+         st.unread = st.unread_draw = 1;
+         dkgl_dispatches++;
+         break;
+      }
+      case OP_BARRIER:
+         if (o->n >= DkBarrier_Primitives && (o->first & DkInvalidateFlags_Shader))
+            st.unread = 0;
+         if (o->n == DkBarrier_Full && (o->first & DkInvalidateFlags_L2Cache))
+            st.unread_draw = 0;
+         break;
    }
    i = glGetError();
    if (i != GL_NO_ERROR)
@@ -742,6 +899,7 @@ static int run_kick(void)
       for (i = 0; i < l->n; i++)
          run_op(&l->op[i]);
    }
+   finish();
    for (i = 0; i < kicks[kicks_done % MAX_KICKS].n; i++)
    {
       const entry_t *e = &kicks[kicks_done % MAX_KICKS].e[i];
@@ -977,14 +1135,19 @@ void dkCmdBufClear(DkCmdBuf cmd)
 
 void dkCmdBufBindShaders(DkCmdBuf c, uint32_t mask, DkShader const *const *s, uint32_t n)
 {
-   op_t *o = note(c, OP_SHADERS);
+   op_t *o = note(c, mask == DkStageFlag_Compute ? OP_COMPUTE : OP_SHADERS);
    uint32_t i, j;
    o->u.i[0] = o->u.i[1] = -1;
    for (i = 0; i < n; i++)
       for (j = 0; j < 128; j++)
          if (shaders[j].obj == s[i])
-            o->u.i[dksh_names[shaders[j].name].fragment] = shaders[j].name;
-   if (o->u.i[0] < 0 || o->u.i[1] < 0)
+            o->u.i[dksh_names[shaders[j].name].stage & 1] = shaders[j].name;
+   if (mask == DkStageFlag_Compute)
+   {
+      if (n != 1 || o->u.i[0] < 0 || dksh_names[o->u.i[0]].stage != 2)
+         bad("not a compute shader");
+   }
+   else if (o->u.i[0] < 0 || o->u.i[1] < 0)
    {
       bad("not a vertex and a fragment shader");
       o->u.i[0] = o->u.i[1] = 0;
@@ -993,14 +1156,52 @@ void dkCmdBufBindShaders(DkCmdBuf c, uint32_t mask, DkShader const *const *s, ui
 }
 void dkCmdBufBindUniformBuffers(DkCmdBuf c, DkStage stage, uint32_t id, DkBufExtents const *b, uint32_t n)
 {
-   op_t *o = note(c, OP_UBO);
-   if ((stage != DkStage_Vertex && stage != DkStage_Fragment) || id > 1 || n != 1)
+   op_t *o = note(c, stage == DkStage_Compute ? OP_COMPUTE_UBO : OP_UBO);
+   if (stage == DkStage_Compute ? id || n != 1 :
+         (stage != DkStage_Vertex && stage != DkStage_Fragment) || id > 1 || n != 1)
       bad("a uniform buffer no shader has");
    o->n     = stage == DkStage_Fragment;
    o->first = id & 1;
    o->addr  = b->addr;
    o->size  = b->size;
    real_dkCmdBufBindUniformBuffers(c, stage, id, b, n);
+}
+void dkCmdBufBindStorageBuffers(DkCmdBuf c, DkStage stage, uint32_t id, DkBufExtents const *b, uint32_t n)
+{
+   uint32_t i;
+   if (stage != DkStage_Compute || id + n > 7)
+      bad("a storage buffer no shader has");
+   else
+      for (i = 0; i < n; i++)
+      {
+         op_t *o = note(c, OP_STORAGE);
+         o->n    = id + i;
+         o->addr = b[i].addr;
+         o->size = b[i].size;
+      }
+   real_dkCmdBufBindStorageBuffers(c, stage, id, b, n);
+}
+void dkCmdBufDispatchCompute(DkCmdBuf c, uint32_t x, uint32_t y, uint32_t z)
+{
+   note(c, OP_DISPATCH)->n = x;
+   if (y != 1 || z != 1)
+      bad("a dispatch this does not know");
+   real_dkCmdBufDispatchCompute(c, x, y, z);
+}
+void dkCmdBufDrawIndexedIndirect(DkCmdBuf c, DkPrimitive p, DkGpuAddr a)
+{
+   note(c, OP_DRAW_INDIRECT)->addr = a;
+   if (p != DkPrimitive_Triangles)
+      bad("a draw this does not know");
+   real_dkCmdBufDrawIndexedIndirect(c, p, a);
+}
+void dkCmdBufBarrier(DkCmdBuf c, DkBarrier mode, uint32_t flags)
+{
+   /* not the queue's own, which are in no list of the backend's */
+   op_t *o  = note(c, OP_BARRIER);
+   o->n     = mode;
+   o->first = flags;
+   real_dkCmdBufBarrier(c, mode, flags);
 }
 void dkCmdBufBindTextures(DkCmdBuf c, DkStage stage, uint32_t id, DkResHandle const *h, uint32_t n)
 {
@@ -1215,7 +1416,7 @@ DkDevice dkgl_start(const char *dir)
    st.cw.masks      = 0xffffffffu;
 
    dkDeviceMakerDefaults(&m);
-   m.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginLowerLeft;
+   m.flags = DkDeviceFlags_DepthZeroToOne | (LOWER_LEFT ? DkDeviceFlags_OriginLowerLeft : DkDeviceFlags_OriginUpperLeft);
    return dkDeviceCreate(&m);
 }
 

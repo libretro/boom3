@@ -16,6 +16,8 @@ int      dkgl_read(const DkImage *image, unsigned char *rgba, unsigned w, unsign
 /* waits for the GPU are the test's from here on, or the backend's */
 void     dkgl_may_wait(int yes);
 
-extern unsigned dkgl_errors, dkgl_draws;
+extern unsigned dkgl_errors, dkgl_draws, dkgl_dispatches;
+/* draws with the depth bounds test on */
+extern unsigned dkgl_bounded;
 
 #endif

@@ -458,6 +458,7 @@ ifeq ($(HAVE_DEKO3D_RENDERER),1)
 		$(CORE_DIR)/renderer/deko3d/deko3d_device.c \
 		$(CORE_DIR)/renderer/deko3d/deko3d_image.c \
 		$(CORE_DIR)/renderer/deko3d/deko3d_buffer.c \
+		$(CORE_DIR)/renderer/deko3d/deko3d_shadow.c \
 		$(CORE_DIR)/renderer/deko3d/deko3d_state.c \
 		$(CORE_DIR)/renderer/deko3d/deko3d_frame.c \
 		$(CORE_DIR)/renderer/deko3d/deko3d_target.c \

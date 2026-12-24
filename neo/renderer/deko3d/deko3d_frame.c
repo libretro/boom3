@@ -232,6 +232,8 @@ int deko3d_begin_frame(enum vkb_target target, unsigned width, unsigned height,
       dko.frameOpen = 0;
       return 0;
    }
+   /* the frame's shadow volumes, ahead of everything that draws them */
+   deko3d_shadows_record();
    return 1;
 }
 

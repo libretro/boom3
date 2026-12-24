@@ -148,7 +148,7 @@ KINDS = {
         "dir": os.path.join(ROOT, "neo", "renderer", "deko3d", "dksh"),
         "index": "dksh_index.h", "sym": "dksh", "px": "DKO", "tpx": "dko",
         "present": "DKO_DKSH_PRESENT", "guard": "DKO_DKSH_INDEX_H",
-        "code": (), "what": "deko3d renderer", "compute": False,
+        "code": (), "what": "deko3d renderer", "compute": True,
     },
 }
 OUT = KINDS["d3d11"]["dir"]
@@ -212,7 +212,8 @@ def used_shaders(kind):
             if n not in used:
                 used.append(n)
     if KINDS[kind]["compute"]:
-        used += [n for n, v in variants().items() if v[1] == "cs"]
+        used += [n for n, v in variants().items() if v[1] == "cs"
+                 and not (kind == "deko3d" and n.endswith(("_ftz_comp", "_preserve_comp")))]
     return used
 
 

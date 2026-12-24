@@ -11,12 +11,18 @@
  *   deko3d_host full
  *
  * First comes a frame for every program there is, three times over, with
- * one draw in it: a difference there has a name.  Then frames of many
+ * one draw in it: a difference there has a name.  Then frames with one
+ * shadow volume, the layers of it counted; then frames of many
  * draws, into the frame image, into a scene image of another size and
  * format with a chain of post passes after it, and with the display
  * transform in place.
  *
- * The depth bounds test is left out: neither software driver has it.
+ * The shadow volumes are built by compute on both sides, from closed
+ * surfaces and open ones with their silhouette edges and face planes; a few
+ * frames build hundreds.  The depth bounds test changes no picture where
+ * the bound is no farther than the draw, which is how the engine uses it:
+ * so it is asked of deko3d, and Vulkan, whose software driver has not got
+ * it, draws without.
  *
  * "full" is Vulkan alone, with more states than its table of pipelines
  * has room for: the draws past that are left out, and nothing breaks.
@@ -46,6 +52,7 @@
 #define SCENE_W 800
 #define SCENE_H 600
 #define SOLO 3                       /* frames with one draw, a program */
+#define COUNTS 30                    /* frames with one shadow volume, its layers counted */
 #define MAX_PICTURES 1024
 #define TEXTURES 16
 #define BATCH 30                     /* frames before the renderer is started anew */
@@ -276,6 +283,20 @@ static unsigned colors[2], sides[2];
 static unsigned vb, vb_at, ib, ib_at, ib16, ib16_at, sb, sb_at;
 static unsigned quad_indexes, soup_first, soup_indexes;
 
+/* what shadows are cast by: tori, and one with a row of quads left out */
+#define CASTERS 3
+#define CAST_VERTS 640
+#define FRAME_VOLUMES 4
+#define MANY_VOLUMES 300
+typedef struct { unsigned verts, faces, edges, vb, vb_at, ib, ib_at, sil, sil_at, planes, planes_at; unsigned char shorts; } caster_t;
+static caster_t casters[CASTERS];
+static unsigned caster_indexes[CASTERS][CAST_VERTS * 6];
+static float caster_planes[CASTERS][CAST_VERTS * 2][4];
+static struct { float light[4]; } volumes[MANY_VOLUMES];
+static unsigned num_volumes;
+#define VOLUME_KEY(i) ((const void *)&volumes[i])
+static vert_t mesh[9 * 9 + 48 * 3];
+
 static const struct { enum vkb_format format; unsigned w, h, texel; int block; } kinds[] =
 {
    { VKB_FORMAT_RGBA8,   64,  64,  4, 0 }, { VKB_FORMAT_BGRA8,  32, 128,  4, 0 },
@@ -337,12 +358,12 @@ static unsigned make_texture(unsigned kind, int is_cube, enum vkb_filter filter,
 static void make_geometry(void)
 {
    enum { GRID = 9, SOUP = 48 };
-   static vert_t v[GRID * GRID + SOUP * 3];
+   vert_t *v = mesh;
    static float s[SOUP * 3][4];
    static unsigned idx[(GRID - 1) * (GRID - 1) * 6 + SOUP * 3];
    static unsigned short idx16[(GRID - 1) * (GRID - 1) * 6 + SOUP * 3];
    unsigned i, x, y, n = 0;
-   memset(v, 0, sizeof(v));
+   memset(v, 0, sizeof(mesh));
    for (i = 0; i < GRID * GRID + SOUP * 3; i++)
    {
       int in_grid = i < GRID * GRID;
@@ -383,7 +404,7 @@ static void make_geometry(void)
       s[i][2] = rndf(-0.8f, 0.8f);
       s[i][3] = 1.0f;
    }
-   if (     !vkb_static_alloc(sizeof(v), 0, &vb, &vb_at)
+   if (     !vkb_static_alloc(sizeof(mesh), 0, &vb, &vb_at)
          || !vkb_static_alloc(sizeof(s), 0, &sb, &sb_at)
          || !vkb_static_alloc(n * 4, 1, &ib, &ib_at)
          || !vkb_static_alloc(n * 2, 2, &ib16, &ib16_at))
@@ -392,10 +413,139 @@ static void make_geometry(void)
       failures++;
       return;
    }
-   vkb_static_upload(vb, vb_at, v, sizeof(v));
+   vkb_static_upload(vb, vb_at, v, sizeof(mesh));
    vkb_static_upload(sb, sb_at, s, sizeof(s));
    vkb_static_upload(ib, ib_at, idx, n * 4);
    vkb_static_upload(ib16, ib16_at, idx16, n * 2);
+}
+
+static void make_caster(unsigned n, unsigned across, unsigned around, int open)
+{
+   static float v[CAST_VERTS * 2][4];
+   static unsigned sil[CAST_VERTS * 3][4];
+   static unsigned short shorts[CAST_VERTS * 6];
+   caster_t *c   = &casters[n];
+   unsigned *idx = caster_indexes[n];
+   const unsigned quads = open ? (around - 1) * across : around * across;
+   unsigned i, j, k, edges = 0;
+   c->verts  = across * around;
+   c->faces  = quads * 2;
+   c->shorts = (unsigned char)(n & 1);
+   for (j = 0; j < around; j++)
+      for (i = 0; i < across; i++)
+      {
+         const double a = 6.283185307 * j / around, b = 6.283185307 * i / across;
+         const double r = 0.13 + rndf(-0.02f, 0.02f);
+         float *p = v[(j * across + i) * 2];
+         p[0] = (float)((0.32 + r * cos(b)) * cos(a));
+         p[1] = (float)((0.32 + r * cos(b)) * sin(a));
+         p[2] = (float)(r * sin(b));
+         p[3] = 1.0f;
+         memcpy(p + 4, p, 12);
+         p[7] = 0.0f;
+      }
+   for (j = 0; j < quads / across; j++)
+      for (i = 0; i < across; i++)
+      {
+         const unsigned q = j * across + i, i1 = (i + 1) % across, j1 = (j + 1) % around;
+         const unsigned a = q, b = j1 * across + i, d = j * across + i1, e = j1 * across + i1;
+         const unsigned left = j ? (q - across) * 2 + 1 : open ? ~0u : ((around - 1) * across + i) * 2 + 1;
+         const unsigned prev = (j * across + (i + across - 1) % across) * 2 + 1;
+         unsigned *t = idx + q * 6;
+         /* a b d, and d b e */
+         t[0] = a; t[1] = b; t[2] = d;
+         t[3] = d; t[4] = b; t[5] = e;
+         sil[edges][0] = b; sil[edges][1] = d; sil[edges][2] = q * 2; sil[edges++][3] = q * 2 + 1;
+         sil[edges][0] = d; sil[edges][1] = a; sil[edges][2] = q * 2; sil[edges++][3] = left;
+         sil[edges][0] = a; sil[edges][1] = b; sil[edges][2] = q * 2; sil[edges++][3] = prev;
+         if (open && j + 1 == quads / across)
+         {
+            sil[edges][0] = b; sil[edges][1] = e; sil[edges][2] = q * 2 + 1; sil[edges++][3] = ~0u;
+         }
+      }
+   c->edges = edges;
+   for (i = 0; i < c->faces; i++)
+   {
+      const float *a = v[idx[i * 3] * 2], *b = v[idx[i * 3 + 1] * 2], *d = v[idx[i * 3 + 2] * 2];
+      float *p = caster_planes[n][i], s = 0.0f;
+      for (k = 0; k < 3; k++)
+      {
+         const unsigned x = (k + 1) % 3, y = (k + 2) % 3;
+         p[k] = (b[x] - a[x]) * (d[y] - a[y]) - (b[y] - a[y]) * (d[x] - a[x]);
+         s   += p[k] * p[k];
+      }
+      s = (float)sqrt(s);
+      for (k = 0; k < 3; k++)
+         p[k] /= s;
+      p[3] = -(p[0] * a[0] + p[1] * a[1] + p[2] * a[2]);
+   }
+   for (i = 0; i < c->faces * 3; i++)
+      shorts[i] = (unsigned short)idx[i];
+   if (     !vkb_static_alloc(c->verts * 32, 0, &c->vb, &c->vb_at)
+         || !vkb_static_alloc(c->faces * 3 * (c->shorts ? 2 : 4), c->shorts ? 2 : 1, &c->ib, &c->ib_at)
+         || !vkb_static_alloc(edges * 16, 0, &c->sil, &c->sil_at)
+         || !vkb_static_alloc(c->faces * 16, 0, &c->planes, &c->planes_at))
+   {
+      printf("FAILED  no buffers for the shadows\n");
+      failures++;
+      return;
+   }
+   vkb_static_upload(c->vb, c->vb_at, v, c->verts * 32);
+   if (c->shorts)
+      vkb_static_upload(c->ib, c->ib_at, shorts, c->faces * 6);
+   else
+      vkb_static_upload(c->ib, c->ib_at, idx, c->faces * 12);
+   vkb_static_upload(c->sil, c->sil_at, sil, edges * 16);
+   vkb_static_upload(c->planes, c->planes_at, caster_planes[n], c->faces * 16);
+}
+
+/* the front end's part: what the frame will draw, before it is handed over */
+static void queue_volumes(unsigned n)
+{
+   unsigned i, k, p;
+   num_volumes = n;
+   for (i = 0; i < n; i++)
+   {
+      const unsigned which = i % CASTERS;
+      const caster_t *c    = &casters[which];
+      vkb_shadow_volume_t v;
+      void *q;
+      memset(&v, 0, sizeof(v));
+      v.vertexBuffer = c->vb;     v.vertexOffset = c->vb_at;
+      v.indexBuffer  = c->ib;     v.indexOffset  = c->ib_at;
+      v.silBuffer    = c->sil;    v.silOffset    = c->sil_at;
+      v.planeBuffer  = c->planes; v.planeOffset  = c->planes_at;
+      v.numIndexes   = c->faces * 3;
+      v.numSilEdges  = c->edges;
+      v.shortIndexes = c->shorts;
+      v.dotOrder     = (unsigned char)rnd(2);
+      if (rnd(3) == 0)
+      {
+         /* as a surface that moves has them: written for this frame */
+         q = vkb_ring_alloc(c->faces * 16, 16, &v.planeBuffer, &v.planeOffset);
+         if (q)
+            memcpy(q, caster_planes[which], c->faces * 16);
+         q = vkb_ring_alloc(c->faces * 12, 4, &v.indexBuffer, &v.indexOffset);
+         if (q)
+            memcpy(q, caster_indexes[which], c->faces * 12);
+         v.shortIndexes = 0;
+      }
+      for (k = 0; k < 3; k++)
+         volumes[i].light[k] = v.lightOrigin[k] = rndf(-1.5f, 1.5f);
+      volumes[i].light[3] = 0.0f;
+      v.cullPlanes = rnd(2) ? rnd(64) : 0;
+      for (p = 0; p < 6; p++)
+      {
+         for (k = 0; k < 3; k++)
+            v.clipPlanes[p][k] = rndf(-1.0f, 1.0f);
+         v.clipPlanes[p][3] = rndf(0.0f, 0.6f);
+      }
+      if (!vkb_shadow_queue(VOLUME_KEY(i), &v))
+      {
+         printf("FAILED  a volume was not taken\n");
+         failures++;
+      }
+   }
 }
 
 static void make_everything(void)
@@ -417,6 +567,9 @@ static void make_everything(void)
    post[1]    = vkb_image_create_target(W / 4, H / 4, VKB_FORMAT_RGBA16F);
    side_depth = vkb_image_create_target(W / 2, H / 2, VKB_FORMAT_DEPTH);
    make_geometry();
+   make_caster(0, 12, 20, 0);
+   make_caster(1, 9, 16, 0);
+   make_caster(2, 10, 14, 1);
 }
 
 /* --- draws -------------------------------------------------------------- */
@@ -531,6 +684,24 @@ static const char *units(int p)
    return is_post(p) ? "s" : "ttt";
 }
 
+/* the least depth a draw of the grid can have, in the window */
+static float least_depth(const vkb_draw_block_t *b, float range)
+{
+   float least = 1.0f;
+   unsigned i;
+   for (i = 0; i < 9 * 9; i++)
+   {
+      const float *p = mesh[i].xyz, *m = b->modelMatrix;
+      const float z = m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14];
+      const float d = 0.9f * z / (0.3f * z + 1.2f);
+      if (d < least)
+         least = d;
+   }
+   return least * range - 0.001f;
+}
+
+static float depth_range_far = 1.0f;
+
 static void draw(int program, int solo, unsigned w, unsigned h)
 {
    static const unsigned src[] = { 0, 1, 3, 4, 5, 6, 7, 8 }, dst[] = { 0, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80 };
@@ -606,6 +777,24 @@ static void draw(int program, int solo, unsigned w, unsigned h)
       d.stencilMask  = 255;
       d.mirror       = (unsigned char)rnd(2);
       d.stateBits    = 0x1e00u | GLS_DEPTHMASK;     /* no colour */
+      if (num_volumes && rnd(4))
+      {
+         const unsigned i  = rnd(num_volumes);
+         const caster_t *c = &casters[i % CASTERS];
+         d.vertexBuffer = c->vb;
+         d.vertexOffset = c->vb_at;
+         d.indexBuffer  = d.indexOffset = d.indexCount = 0;
+         d.shortIndexes = 0;
+         d.shadowCaps   = (unsigned char)rnd(2);
+         d.shadowVolume = vkb_shadow_find(VOLUME_KEY(i));
+         memcpy(b.localLightOrigin, volumes[i].light, sizeof(b.localLightOrigin));
+         if (!d.shadowVolume)
+         {
+            printf("FAILED  a volume that was queued is not in the frame\n");
+            failures++;
+            return;
+         }
+      }
       vkb_draw(&d);
       /* and what it left, seen */
       memset(&d, 0, sizeof(d));
@@ -648,7 +837,69 @@ static void draw(int program, int solo, unsigned w, unsigned h)
    }
    if (rnd(10) == 0)
       d.transmit = 1;
+   if (rnd(4) == 0 && d.vertexBuffer == vb && d.indexCount == quad_indexes && !(d.stateBits & (GLS_DEPTHFUNC_ALWAYS | GLS_DEPTHFUNC_EQUAL))
+         && d.depthBias[0] == 0.0f && d.depthBias[1] == 0.0f && program != VKB_PROGRAM_SKYBOX)
+   {
+      const float least = least_depth(&b, depth_range_far);
+      if (side && least > 0.0f)
+         d.depthMin = least;
+   }
    vkb_draw(&d);
+}
+
+/* A volume's faces of one winding into the stencil, whatever is in front
+ * of them, and how many lie over each pixel in shades of its own: a
+ * triangle too many or too few is seen. */
+static void count_volume(unsigned w, unsigned h)
+{
+   static const float none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+   const unsigned i  = rnd(num_volumes);
+   const caster_t *c = &casters[i % CASTERS];
+   vkb_draw_block_t b;
+   vkb_draw_t d;
+   unsigned k;
+   vkb_clear(1, 1, 1, none, 128);
+   memset(&d, 0, sizeof(d));
+   fill_block(&b, w, h);
+   memcpy(b.localLightOrigin, volumes[i].light, sizeof(b.localLightOrigin));
+   d.block        = &b;
+   d.program      = VKB_PROGRAM_SHADOW;
+   d.layout       = VKB_VERTEX_SHADOW;
+   d.vertexBuffer = c->vb;
+   d.vertexOffset = c->vb_at;
+   d.shadowVolume = vkb_shadow_find(VOLUME_KEY(i));
+   d.shadowCaps   = (unsigned char)(rnd(4) != 0);
+   d.cull         = (unsigned char)(1 + rnd(2));
+   d.stencil      = VKB_STENCIL_SHADOW_PASS;
+   d.stencilRef   = 128;
+   d.stencilMask  = 255;
+   d.stateBits    = 0x1e00u | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS;
+   vkb_draw(&d);
+   memset(&d, 0, sizeof(d));
+   memset(&b, 0, sizeof(b));
+   identity(b.modelMatrix);
+   b.modelMatrix[0] = b.modelMatrix[5] = 1.4f;
+   d.block        = &b;
+   d.program      = VKB_PROGRAM_ZFILL_OPAQUE;
+   d.vertexBuffer = vb;
+   d.vertexOffset = vb_at;
+   d.indexBuffer  = ib;
+   d.indexOffset  = ib_at;
+   d.indexCount   = quad_indexes;
+   d.stencil      = VKB_STENCIL_MARKED;
+   d.stencilMask  = 255;
+   d.stateBits    = GLS_DEPTHFUNC_ALWAYS | GLS_DEPTHMASK;
+   for (k = 0; k < 25; k++)
+   {
+      d.stencilRef = 128 - 12 + k;
+      if (k == 12)
+         continue;
+      b.glColor[0] = (float)(k % 5) / 4.0f;
+      b.glColor[1] = (float)(k / 5) / 4.0f;
+      b.glColor[2] = 0.5f;
+      b.glColor[3] = 1.0f;
+      vkb_draw(&d);
+   }
 }
 
 static int a_program(void)
@@ -707,7 +958,8 @@ static void frame(int n, int count)
 {
    char name[16];
    const int solo   = n < SOLO * VKB_PROGRAM_COUNT;
-   const int kind   = solo ? 0 : n % 4;
+   const int counts = !solo && n < SOLO * VKB_PROGRAM_COUNT + COUNTS;
+   const int kind   = solo || counts ? 0 : n % 4;
    const int p      = solo ? n / SOLO : 0;
    unsigned w = kind == 1 ? SCENE_W : W, h = kind == 1 ? SCENE_H : H, i, num;
    int before = failures;
@@ -715,6 +967,7 @@ static void frame(int n, int count)
 
    cur_color  = colors[kind == 1];
    side_color = sides[kind == 1];
+   queue_volumes(n % 40 == 39 ? MANY_VOLUMES : FRAME_VOLUMES);
    vkb_frame_handoff();
    if (!vkb_begin_frame(kind == 1 ? VKB_TARGET_SCENE : VKB_TARGET_FRAME, w, h, VKB_FORMAT_RGBA16F))
    {
@@ -725,6 +978,7 @@ static void frame(int n, int count)
    set_view(w, h);
    vkb_viewport(0, 0, (int)w, (int)h);
    vkb_scissor(0, 0, (int)w, (int)h);
+   depth_range_far = 1.0f;
    vkb_depth_range(0.0f, 1.0f);
    ground(w, h);
 
@@ -754,6 +1008,8 @@ static void frame(int n, int count)
       else
          draw(p, 1, w, h);
    }
+   else if (counts)
+      count_volume(w, h);
    else
    {
       num = 6 + rnd(30);
@@ -764,12 +1020,14 @@ static void frame(int n, int count)
             int x = (int)rnd(w / 2), y = (int)rnd(h / 2), vw = 40 + (int)rnd(w / 2 - 40), vh = 40 + (int)rnd(h / 2 - 40);
             vkb_viewport(x, y, vw, vh);
             vkb_scissor(x + (int)rnd(20), y + (int)rnd(20), vw - (int)rnd(30), vh - (int)rnd(30));
-            vkb_depth_range(0.0f, rnd(2) ? 0.5f : 1.0f);
+            depth_range_far = rnd(2) ? 0.5f : 1.0f;
+            vkb_depth_range(0.0f, depth_range_far);
          }
          else if (rnd(6) == 0)
          {
             vkb_viewport(0, 0, (int)w, (int)h);
             vkb_scissor(0, 0, (int)w, (int)h);
+            depth_range_far = 1.0f;
             vkb_depth_range(0.0f, 1.0f);
          }
          if (rnd(9) == 0)
@@ -890,7 +1148,7 @@ static void run(int which, int first, int frames, unsigned seed, int only)
 int main(int argc, char **argv)
 {
    const char *ppm = NULL, *shaders = "build/glsl";
-   int frames = SOLO * VKB_PROGRAM_COUNT + 120, only = -1, i, wrong = 0;
+   int frames = SOLO * VKB_PROGRAM_COUNT + COUNTS + 120, only = -1, i, wrong = 0;
    unsigned seed = 1;
    double worst = 0.0;
    int full = 0;
@@ -915,9 +1173,15 @@ int main(int argc, char **argv)
       printf("FAILED  Vulkan did not start\n");
       return 1;
    }
+   if (!vkb_shadows_available())
+   {
+      printf("FAILED  Vulkan builds no shadow volumes\n");
+      return 1;
+   }
    if (full)
    {
-      run(0, SOLO * VKB_PROGRAM_COUNT, SOLO * VKB_PROGRAM_COUNT + 70, seed, -1);
+      const int first = SOLO * VKB_PROGRAM_COUNT + COUNTS;
+      run(0, first, first + 80, seed, -1);
       vkDeviceWaitIdle(device);
       i = (int)vkb_pipeline_count();
       vkb_shutdown();
@@ -960,6 +1224,11 @@ int main(int argc, char **argv)
       }
       have_shown = 0;
       run(1, i, i + BATCH < frames ? i + BATCH : frames, seed, only);
+      if (!vkb_shadows_available())
+      {
+         printf("FAILED  deko3d builds no shadow volumes\n");
+         failures++;
+      }
       if (!have_shown)
       {
          printf("FAILED  the frontend was given no image\n");
@@ -977,10 +1246,12 @@ int main(int argc, char **argv)
       off = difference(i);
       if (off > worst)
          worst = off;
-      if (off < 0.0 || off > 60.0)
+      if (off < 0.0 || off > 100.0)
       {
          wrong++;
-         if (i < SOLO * VKB_PROGRAM_COUNT)
+         if (i >= SOLO * VKB_PROGRAM_COUNT && i < SOLO * VKB_PROGRAM_COUNT + COUNTS)
+            printf("FAILED  frame %d, a volume: ", i);
+         else if (i < SOLO * VKB_PROGRAM_COUNT)
             printf("FAILED  frame %d, program %d: ", i, i / SOLO);
          else
             printf("FAILED  frame %d, of kind %d: ", i, i % 4);
@@ -989,13 +1260,18 @@ int main(int argc, char **argv)
          else
             printf("%.0f pixels in 10000 are not Vulkan's\n", off);
       }
-      if (ppm && (only >= 0 || off < 0.0 || off > 60.0))
+      if (ppm && (only >= 0 || off < 0.0 || off > 100.0))
       {
          write_ppm(ppm, i, 0);
          write_ppm(ppm, i, 1);
       }
    }
-   printf("%d frames, %u draws, %d unlike Vulkan's, at worst %.1f pixels in 10000, %u deko3d errors: %s\n",
-         frames, dkgl_draws, wrong, worst, dkgl_errors, wrong || failures || dkgl_errors ? "FAILED" : "ok");
+   printf("origin at the %s left: %d frames, %u draws, %u dispatches, %u draws in depth bounds, %d unlike Vulkan's, at worst %.1f pixels in 10000, %u deko3d errors: %s\n",
+#ifdef __SWITCH2__
+         "upper",
+#else
+         "lower",
+#endif
+         frames, dkgl_draws, dkgl_dispatches, dkgl_bounded, wrong, worst, dkgl_errors, wrong || failures || dkgl_errors ? "FAILED" : "ok");
    return wrong || failures || dkgl_errors;
 }

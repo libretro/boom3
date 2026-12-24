@@ -44,8 +44,10 @@
 # constant register it reads lies in the engine's blocks.
 #
 # deko3d takes DKSH and nothing else, so that is what its renderer carries;
-# the GLSL uam is handed is a temporary like the HLSL.  Vertex and fragment
-# shaders only, as for D3D11.
+# the GLSL uam is handed is a temporary like the HLSL.  A push constant
+# block is a uniform block at binding 0 there.  The caps' variants that say
+# what becomes of denormals are not made: uam's compute shaders keep them,
+# as the CPU does.
 #
 # D3D12 will not load a DXIL container without its hash.  The hash is the
 # DXBC container's own checksum, which is all dxil.dll's "signing" writes
@@ -250,18 +252,25 @@ echo "$variants" | while read -r name file profile defines; do
 	fi
 
 	# deko3d's compiler reads GL's GLSL: the bindings stay, the set goes
-	if [ "$profile" != cs ]; then
-		spirv-cross --version 460 --no-es --separate-shader-objects \
-			--output "$tmp/$name.glsl" "$tmp/$name.spv" \
-			> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to GLSL (deko3d) failed"; cat "$tmp/log"; exit 1; }
-	fi
+	dksh=
+	case $name in
+		*_ftz_comp|*_preserve_comp) ;;
+		*)
+			dksh=1
+			spirv-cross --version 460 --no-es --separate-shader-objects --glsl-emit-push-constant-as-ubo \
+				--output "$tmp/$name.glsl" "$tmp/$name.spv" \
+				> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to GLSL (deko3d) failed"; cat "$tmp/log"; exit 1; }
+			sed 's/^layout(std140) uniform /layout(binding = 0, std140) uniform /' "$tmp/$name.glsl" > "$tmp/t.glsl"
+			mv "$tmp/t.glsl" "$tmp/$name.glsl"
+			;;
+	esac
 
 	if [ "$stages" = cross ]; then
 		echo "$name: cross-compiled"
 		continue
 	fi
 
-	if [ -n "$dksh_cc" ] && [ "$profile" != cs ]; then
+	if [ -n "$dksh_cc" ] && [ -n "$dksh" ]; then
 		mkdir -p "$dkshout"
 		uam -s "$stage" -o "$tmp/$name.dksh" "$tmp/$name.glsl" > "$tmp/log" 2>&1 \
 			|| { echo "$name: GLSL to DKSH failed"; cat "$tmp/log"; exit 1; }
