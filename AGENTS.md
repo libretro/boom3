@@ -356,6 +356,15 @@ reference frames stay the same.
   shield (`shieldHealth`, or a boss that asks its level for a recharge)
   is in `quake4_ai.c`. A character that a script animates while it is
   hidden comes out for that, if it is a `cinematic` one.
+- **The last bosses are told what to do by their levels**, one move after
+  another and by name (`setNextAction`, `forceTakeoff`, `separate`). The
+  queue of it is `quake4_ai_boss_t` in `quake4_ai.c`; the script object
+  asks for the next (`quake4Boss`) and says how far it is
+  (`quake4BossStep`). `setNextAction` has to say yes at some time, or the
+  level's script waits for ever.
+- **A trigger's script gets who set it off**, or the trigger itself where it
+  has `triggerWithSelf`. An `ai_trigger` that something in its level
+  triggers looks at its characters from then on, and not before.
 - **Where characters stay and do not go** is said by things in the level:
   tethers (`idQuake4Tether`: a radius, a line, or a named location, and
   the spot itself where the level names none) and `ai_avoid`

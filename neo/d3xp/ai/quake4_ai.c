@@ -33,38 +33,51 @@ typedef struct {
 	const char			*name;
 	quake4_ai_kind_t	kind;
 	float				rate;		/* seconds, where the def has none */
+	quake4_ai_stance_t	stance;
+	const char			*anim;
 } quake4_ai_table_t;
 
 /* In the order they are thought of. */
 static const quake4_ai_table_t quake4_ai_table[QUAKE4_AI_ACTIONS] = {
-	{ "meleeAttack",		QUAKE4_AI_MELEE,	0.2f },
-	{ "elbowAttack",		QUAKE4_AI_MELEE,	1.0f },
-	{ "meleeMoveAttack",	QUAKE4_AI_MELEE,	0.5f },
-	{ "slashMoveAttack",	QUAKE4_AI_MELEE,	0.5f },
-	{ "popupAttack",		QUAKE4_AI_MELEE,	4.0f },
-	{ "leapAttack",			QUAKE4_AI_SPECIAL,	3.0f },
-	{ "chargeAttack",		QUAKE4_AI_SPECIAL,	4.0f },
-	{ "specialAttack",		QUAKE4_AI_SPECIAL,	5.0f },
-	{ "grenadeAttack",		QUAKE4_AI_SPECIAL,	4.0f },
-	{ "rocketAttack",		QUAKE4_AI_SPECIAL,	3.0f },
-	{ "missileAttack",		QUAKE4_AI_SPECIAL,	4.0f },
-	{ "railgunAttack",		QUAKE4_AI_SPECIAL,	6.0f },
-	{ "plasmaAttack",		QUAKE4_AI_SPECIAL,	3.0f },
-	{ "dmgAttack",			QUAKE4_AI_SPECIAL,	6.0f },
-	{ "lightningAttack",	QUAKE4_AI_SPECIAL,	4.0f },
-	{ "nailgunAttack",		QUAKE4_AI_RANGED,	1.0f },
-	{ "blasterAttack",		QUAKE4_AI_RANGED,	1.0f },
-	{ "mgunAttack",			QUAKE4_AI_RANGED,	1.0f },
-	{ "whipAttack",			QUAKE4_AI_RANGED,	1.5f },
-	{ "rangedAttack",		QUAKE4_AI_RANGED,	1.0f },
-	{ "jumpBack",			QUAKE4_AI_EVADE,	4.0f },
-	{ "evadeLeft",			QUAKE4_AI_EVADE,	3.0f },
-	{ "evadeRight",			QUAKE4_AI_EVADE,	3.0f },
-	{ "strafe",				QUAKE4_AI_EVADE,	3.0f },
-	{ "sidestepLeft",		QUAKE4_AI_EVADE,	5.0f },
-	{ "sidestepRight",		QUAKE4_AI_EVADE,	5.0f },
-	{ "dodge",				QUAKE4_AI_EVADE,	4.0f },
-	{ "angry",				QUAKE4_AI_EVADE,	10.0f }
+	{ "meleeAttack",		QUAKE4_AI_MELEE,	0.2f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "elbowAttack",		QUAKE4_AI_MELEE,	1.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "meleeMoveAttack",	QUAKE4_AI_MELEE,	0.5f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "slashMoveAttack",	QUAKE4_AI_MELEE,	0.5f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "popupAttack",		QUAKE4_AI_MELEE,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "leapAttack",			QUAKE4_AI_SPECIAL,	3.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "chargeAttack",		QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "specialAttack",		QUAKE4_AI_SPECIAL,	5.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "grenadeAttack",		QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "rocketAttack",		QUAKE4_AI_SPECIAL,	3.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "missileAttack",		QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "railgunAttack",		QUAKE4_AI_SPECIAL,	6.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "plasmaAttack",		QUAKE4_AI_SPECIAL,	3.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "dmgAttack",			QUAKE4_AI_SPECIAL,	6.0f, QUAKE4_AI_ANYWHERE, "range_attack_dmg" },
+	{ "lightningAttack",	QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "dropSpawners",	QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, "drop_spawners" },
+	{ "stompAttack",	QUAKE4_AI_SPECIAL,	3.0f, QUAKE4_AI_ANYWHERE, "shockwave_stomp" },
+	{ "cannonsweepAttack",	QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, "range_attack_cannonsweep" },
+	{ "lightningPattern1Attack",	QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, "range_blast" },
+	{ "lightningPattern2Attack",	QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_ANYWHERE, "claw_sweep" },
+	{ "MIRVAttack",	QUAKE4_AI_SPECIAL,	4.0f, QUAKE4_AI_GROUND, "attack_vert" },
+	{ "blasterSweepGroundAttack",	QUAKE4_AI_SPECIAL,	3.0f, QUAKE4_AI_GROUND, "attack_spray_grd" },
+	{ "blasterSweepAirAttack",	QUAKE4_AI_SPECIAL,	3.0f, QUAKE4_AI_AIR, "attack_spray_air" },
+	{ "shotgunRocket",	QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_GROUND, "shotgunRocket_attack" },
+	{ "FlyingRangedAttack",	QUAKE4_AI_RANGED,	2.0f, QUAKE4_AI_AIR, "flyingRanged_attack" },
+	{ "cannonAttack",	QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_ANYWHERE, "range_cannon" },
+	{ "nailgunAttack",		QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "blasterAttack",		QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_GROUND, "attack_blaster" },
+	{ "mgunAttack",			QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "whipAttack",			QUAKE4_AI_RANGED,	1.5f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "rangedAttack",		QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "jumpBack",			QUAKE4_AI_EVADE,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "evadeLeft",			QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "evadeRight",			QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "strafe",				QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "sidestepLeft",		QUAKE4_AI_EVADE,	5.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "sidestepRight",		QUAKE4_AI_EVADE,	5.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "dodge",				QUAKE4_AI_EVADE,	4.0f, QUAKE4_AI_ANYWHERE, NULL },
+	{ "angry",				QUAKE4_AI_EVADE,	10.0f, QUAKE4_AI_ANYWHERE, NULL }
 };
 
 const char *quake4_ai_action_name( int action ) {
@@ -76,6 +89,10 @@ const char *quake4_ai_action_name( int action ) {
 
 quake4_ai_kind_t quake4_ai_action_kind( int action ) {
 	return quake4_ai_table[action].kind;
+}
+
+const char *quake4_ai_action_anim( int action ) {
+	return quake4_ai_table[action].anim;
 }
 
 /* 0 to just under 1. Every character has its own, so what one does is not
@@ -122,6 +139,12 @@ int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_se
 		if ( !a->action_enabled || now < a->action_ready ) {
 			continue;
 		}
+		if ( kind == QUAKE4_AI_MELEE && mind->mind_boss.boss_air ) {
+			continue;
+		}
+		if ( quake4_ai_table[i].stance == ( mind->mind_boss.boss_air ? QUAKE4_AI_GROUND : QUAKE4_AI_AIR ) ) {
+			continue;
+		}
 		if ( range < a->action_min_range || ( a->action_max_range >= 0.0f && range > a->action_max_range ) ) {
 			continue;
 		}
@@ -130,7 +153,8 @@ int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_se
 		}
 		/* asked again after as long whether it does it or not, or a small
 		 * chance would come up within a few frames */
-		a->action_ready = now + (int)( (float)a->action_delay * ( 0.75f + 0.5f * quake4_ai_random( mind ) ) );
+		a->action_ready = now + (int)( (float)a->action_delay * ( mind->mind_boss.boss_stage >= 2 ? 0.6f : 1.0f )
+			* ( 0.75f + 0.5f * quake4_ai_random( mind ) ) );
 		if ( quake4_ai_random( mind ) >= a->action_chance ) {
 			continue;
 		}
@@ -166,6 +190,7 @@ void quake4_ai_order( quake4_ai_mind_t *mind, quake4_ai_order_t kind, int loop, 
 	mind->order_end_idle = end_idle;
 	mind->order_blend = blend;
 	mind->order_distance = distance;
+	mind->order_until = 0;
 }
 
 void quake4_ai_order_done( quake4_ai_mind_t *mind ) {
@@ -305,4 +330,103 @@ int quake4_ai_avoids( const float *center, float radius, const float *from, cons
 	p = a - x * along;
 	q = b - y * along;
 	return p * p + q * q < radius * radius;
+}
+
+typedef struct {
+	const char	*name;
+	const char	*anim;
+} quake4_ai_move_table_t;
+
+static const quake4_ai_move_table_t quake4_ai_moves[QUAKE4_AI_MOVES] = {
+	{ NULL,						"" },
+	{ "actionDMG",				"range_attack_dmg" },
+	{ "actionDMGrenades",		"range_attack_grenade_dm" },
+	{ "actionCannon",			"range_cannon" },
+	{ "actionCannonSweep",		"range_attack_cannonsweep" },
+	{ "actionCharge",			"!charge" },
+	{ "actionStomp",			"shockwave_stomp" },
+	{ "actionLightningSweep1",	"range_blast" },
+	{ "actionLightningSweep2",	"claw_sweep" },
+	{ "actionHeal",				"!heal" },
+	{ NULL,						"range_attack_grenade_spawn" },
+	{ NULL,						"teleport_stomp" },
+	{ NULL,						"!takeoff" },
+	{ NULL,						"!land" }
+};
+
+const char *quake4_ai_boss_anim( quake4_ai_move_t move ) {
+	return quake4_ai_moves[move].anim;
+}
+
+int quake4_ai_boss_ask( quake4_ai_boss_t *boss, const char *move_name ) {
+	int i;
+
+	if ( boss->boss_next || boss->boss_busy || boss->boss_flight ) {
+		return 0;
+	}
+	for ( i = 0; i < QUAKE4_AI_MOVES; i++ ) {
+		if ( quake4_ai_moves[i].name && !strcmp( quake4_ai_moves[i].name, move_name ) ) {
+			boss->boss_next = i;
+			break;
+		}
+	}
+	/* a level asks until it is done: one there is none of is */
+	return 1;
+}
+
+quake4_ai_move_t quake4_ai_boss_take( quake4_ai_boss_t *boss, int now ) {
+	int move = boss->boss_flight;
+
+	boss->boss_busy = 0;
+	if ( move ) {
+		boss->boss_flight = 0;
+	} else if ( now < boss->boss_walk_until ) {
+		return QUAKE4_AI_MOVE_NONE;
+	} else if ( boss->boss_cornered ) {
+		boss->boss_cornered = 0;
+		move = QUAKE4_AI_MOVE_TELEPORT;
+	} else if ( boss->boss_spawns ) {
+		boss->boss_spawns = 0;
+		move = QUAKE4_AI_MOVE_SPAWN;
+	} else {
+		move = boss->boss_next;
+		boss->boss_next = 0;
+	}
+	boss->boss_busy = move != 0;
+	return (quake4_ai_move_t)move;
+}
+
+float quake4_ai_turn( float yaw, float goal, float most ) {
+	float way = (float)fmod( goal - yaw, 360.0 );
+
+	if ( way > 180.0f ) {
+		way -= 360.0f;
+	} else if ( way < -180.0f ) {
+		way += 360.0f;
+	}
+	if ( way > most ) {
+		way = most;
+	} else if ( way < -most ) {
+		way = -most;
+	}
+	return yaw + way;
+}
+
+/* units in a second, how far it goes, and how much of the floor is up */
+#define QUAKE4_AI_WAVE_SPEED	600.0f
+#define QUAKE4_AI_WAVE_REACH	720.0f
+#define QUAKE4_AI_WAVE_WIDTH	48.0f
+
+static float quake4_ai_wave_at( int start, int now ) {
+	return (float)( now - start ) * 0.001f * QUAKE4_AI_WAVE_SPEED;
+}
+
+int quake4_ai_wave_under( int start, int now, float distance ) {
+	const float front = quake4_ai_wave_at( start, now );
+
+	return distance <= front && distance >= front - QUAKE4_AI_WAVE_WIDTH && distance <= QUAKE4_AI_WAVE_REACH;
+}
+
+int quake4_ai_wave_over( int start, int now ) {
+	return quake4_ai_wave_at( start, now ) > QUAKE4_AI_WAVE_REACH + QUAKE4_AI_WAVE_WIDTH;
 }

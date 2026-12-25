@@ -259,6 +259,8 @@ private:
 	bool					loop;
 	idEntityPtr<idEntity>	lookAt;
 
+	void					Event_LookAtTarget( void );
+
 	void					Start( void );
 	void					Event_Start( void );
 	void					Event_Stop( void );

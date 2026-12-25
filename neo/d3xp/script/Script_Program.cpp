@@ -1880,6 +1880,7 @@ void idProgram::FreeData( void ) {
 	varDefs.DeleteContents( true );
 	varDefNames.DeleteContents( true );
 	varDefNameHash.Free();
+	quake4Named.Clear();
 
 	returnDef		= NULL;
 	returnStringDef = NULL;
@@ -2090,7 +2091,7 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 	if ( com_quake4 ) {
 		// raised when what Quake 4's classes save changes: a save from before
 		// then starts its level again, as with other scripts
-		result ^= 5 * 0x10001;
+		result ^= 6 * 0x10001;
 	}
 
 	return result;
@@ -2127,6 +2128,44 @@ void idProgram::CacheSounds( const char *nameSpace ) const {
 			}
 		}
 	}
+}
+
+/*
+==============
+idProgram::Quake4Names
+
+Every level of Quake 4 has all scripts of all levels. Whether an entity is one
+that its own level's script knows, or one of the same name in another's, is
+only told by the namespace that has the name in it.
+==============
+*/
+static int Quake4NameHash( const char *where, const char *name ) {
+	unsigned int hash = 2166136261U;
+
+	for ( ; *where; where++ ) {
+		hash = ( hash ^ (unsigned char)*where ) * 16777619U;
+	}
+	hash = ( hash ^ '$' ) * 16777619U;
+	for ( ; *name; name++ ) {
+		hash = ( hash ^ (unsigned char)*name ) * 16777619U;
+	}
+	return (int)hash;
+}
+
+void idProgram::Quake4Names( const char *where, const char *name ) {
+	const int hash = Quake4NameHash( where, name );
+
+	// mostly the one that was named before
+	for ( int i = quake4Named.Num() - 1; i >= 0 && i >= quake4Named.Num() - 64; i-- ) {
+		if ( quake4Named[ i ] == hash ) {
+			return;
+		}
+	}
+	quake4Named.Append( hash );
+}
+
+bool idProgram::Quake4Knows( const char *where, const char *name ) const {
+	return quake4Named.FindIndex( Quake4NameHash( where, name ) ) >= 0;
 }
 
 /*

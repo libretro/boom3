@@ -1253,6 +1253,12 @@ void idAI::Think( void ) {
 	if ( com_quake4 && quake4Mind.crawl_until ) {
 		Quake4Crawl();
 	}
+	if ( quake4Mind.regen_rate ) {
+		Quake4Regenerate();
+	}
+	if ( com_quake4 && ( quake4Mind.mind_boss.beam_kind || quake4Mind.mind_boss.wave_start ) ) {
+		Quake4Boss();
+	}
 
 	if ( quake4Lamp.IsOn() ) {
 		idVec3 lampOrigin;
@@ -3154,7 +3160,15 @@ void idAI::FlyMove( void ) {
 		gameLocal.Printf( "%d: %s: %s, vel = %.2f, sp = %.2f, maxsp = %.2f\n", gameLocal.time, name.c_str(), moveCommandString[ move.moveCommand ], physicsObj.GetLinearVelocity().Length(), move.speed, fly_speed );
 	}
 
-	if ( move.moveCommand != MOVE_TO_POSITION_DIRECT ) {
+	if ( com_quake4 && Quake4FlyTo( goalPos ) ) {
+		// straight there, and it stops there: the way below goes round and round it
+		idVec3 way = goalPos - physicsObj.GetOrigin();
+		const float distance = way.Normalize();
+		const float speed = Min( fly_speed, distance * 3.0f );
+		idVec3 vel = physicsObj.GetLinearVelocity();
+		vel += ( way * speed - vel ) * ( 1.0f - idMath::Exp( -4.0f * MS2SEC( gameLocal.msecPrecise ) ) );
+		physicsObj.SetLinearVelocity( vel );
+	} else if ( move.moveCommand != MOVE_TO_POSITION_DIRECT ) {
 		idVec3 vel = physicsObj.GetLinearVelocity();
 
 		if ( GetMovePos( goalPos ) ) {
@@ -3413,6 +3427,9 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	idAngles ang;
 	const char *modelDeath;
 
+	if ( com_quake4 && Quake4Falls() ) {
+		return;
+	}
 	if ( quake4Mind.mind_undying ) {
 		health = 1;		// one the story needs
 		return;
@@ -3462,6 +3479,9 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	// activate targets
 	ActivateTargets( attacker );
 
+	if ( com_quake4 ) {
+		Quake4MissionLost();
+	}
 	if ( com_quake4 && spawnArgs.GetString( "fx_death" )[ 0 ] ) {
 		gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_death" ), physicsObj.GetAbsBounds().GetCenter(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
 	}
@@ -3640,8 +3660,11 @@ void idAI::Activate( idEntity *activator ) {
 			player = static_cast<idPlayer *>( activator );
 		}
 
-		if ( ReactionTo( player ) & ATTACK_ON_ACTIVATE ) {
+		if ( !quake4Mind.mind_passive && ( ReactionTo( player ) & ATTACK_ON_ACTIVATE ) ) {
 			SetEnemy( player );
+		}
+		if ( com_quake4 ) {
+			Quake4Woken();
 		}
 
 		// update the script in cinematics so that entities don't start anims or show themselves a frame late.

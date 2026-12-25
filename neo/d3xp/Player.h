@@ -564,6 +564,7 @@ public:
 	void					ShowObjective( const char *obj );
 	void					Event_Quake4EnableObjectives( void );
 	void					Event_Quake4DisableObjectives( void );
+	void					Event_Quake4ExtraProjPass( idEntity *ent );
 	void					FailObjective( const char *title, const char *text );
 	// Quake 4: has the computer on the wrist say so, which is there over the hud
 	void					Quake4Objective( const char *event, const char *title, const char *text, const char *screenshot );

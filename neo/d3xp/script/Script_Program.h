@@ -468,6 +468,7 @@ private:
 	idList<idTypeDef *>							types;
 	idList<idVarDefName *>						varDefNames;
 	idHashIndex									varDefNameHash;
+	idList<int>									quake4Named;		// which script names which entity
 	idList<idVarDef *>							varDefs;
 
 	idVarDef									*sysDef;
@@ -518,6 +519,8 @@ public:
 
 	idVarDef									*AllocDef( idTypeDef *type, const char *name, idVarDef *scope, bool constant );
 	idVarDef									*GetDef( const idTypeDef *type, const char *name, const idVarDef *scope ) const;
+	void										Quake4Names( const char *where, const char *name );
+	bool										Quake4Knows( const char *where, const char *name ) const;
 	void										FreeDef( idVarDef *d, const idVarDef *scope );
 	idVarDef									*FindFreeResultDef( idTypeDef *type, const char *name, idVarDef *scope, const idVarDef *a, const idVarDef *b );
 	idVarDef									*GetDefList( const char *name ) const;

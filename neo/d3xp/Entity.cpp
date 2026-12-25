@@ -5231,7 +5231,14 @@ const idEventDef EV_SetAnimRate( "setAnimRate", "f" );
 const idEventDef EV_HideSurface( "hideSurface", "s" );
 const idEventDef EV_ShowSurface( "showSurface", "s" );
 
+const idEventDef EV_Quake4ClearAnims( "clearAnims" );
+const idEventDef EV_Quake4CollapseJoints( "collapseJoints", "ss" );
+const idEventDef EV_Quake4SetAnimState( "setAnimState", "sf" );
+
 CLASS_DECLARATION( idEntity, idAnimatedEntity )
+	EVENT( EV_Quake4ClearAnims,			idAnimatedEntity::Event_Quake4ClearAnims )
+	EVENT( EV_Quake4CollapseJoints,		idAnimatedEntity::Event_Quake4CollapseJoints )
+	EVENT( EV_Quake4SetAnimState,		idAnimatedEntity::Event_Quake4SetAnimState )
 	EVENT( EV_HideSurface,				idAnimatedEntity::Event_HideSurface )
 	EVENT( AI_PlayAnim,					idAnimatedEntity::Event_Quake4PlayAnim )
 	EVENT( AI_PlayCycle,				idAnimatedEntity::Event_Quake4PlayCycle )
@@ -5454,6 +5461,45 @@ void idAnimatedEntity::Event_Quake4PlayAnim( int channel, const char *animName )
 
 void idAnimatedEntity::Event_Quake4PlayCycle( int channel, const char *animName ) {
 	idThread::ReturnInt( Quake4PlayAnim( animName, true ) );
+}
+
+void idAnimatedEntity::Event_Quake4ClearAnims( void ) {
+	animator.ClearAllAnims( gameLocal.time, 0 );
+}
+
+// All of a limb goes to where it begins: it is off. A name with a * is all
+// that hangs from it.
+void idAnimatedEntity::Event_Quake4CollapseJoints( const char *jointNames, const char *collapseTo ) {
+	idList<jointHandle_t> joints;
+
+	animator.GetJointList( jointNames, joints );
+	if ( joints.Num() ) {
+		animator.SetJointAxis( joints[ 0 ], JOINTMOD_LOCAL_OVERRIDE, mat3_zero );
+		UpdateVisuals();
+	}
+}
+
+/*
+=====================
+idAnimatedEntity::Event_Quake4SetAnimState
+
+What Quake 4's script objects of things do is a function of theirs each, and
+one goes on in place of the other
+=====================
+*/
+void idAnimatedEntity::Event_Quake4SetAnimState( const char *stateName, float blendFrames ) {
+	const function_t *func = scriptObject.HasObject() ? scriptObject.GetFunction( stateName ) : NULL;
+	const idStr threadName = va( "%s_quake4state", name.c_str() );
+
+	if ( !func ) {
+		gameLocal.Warning( "'%s' has no state '%s'", name.c_str(), stateName );
+		return;
+	}
+	idThread::KillThread( threadName );
+	idThread *thread = new idThread();
+	thread->SetThreadName( threadName );
+	thread->CallFunction( this, func, true );
+	thread->DelayedStart( 0 );
 }
 
 void idAnimatedEntity::Event_Quake4AnimDone( int channel, int blendFrames ) {

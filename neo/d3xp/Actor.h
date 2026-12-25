@@ -294,6 +294,7 @@ private:
 	void			SetupHead( void );
 	void			PlayFootStepSound( void );
 
+	void					Event_Quake4DisableBlinking( void );
 	void					Event_Quake4EnterVehicle( idEntity *vehicle );
 	void					Event_Quake4ExitVehicle( float force );
 	void			Event_EnableEyeFocus( void );

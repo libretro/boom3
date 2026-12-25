@@ -566,6 +566,9 @@ public:
 	void						Event_HideSurface( const char *names );
 	bool						Quake4PlayAnim( const char *animName, bool cycle );
 	void						Event_Quake4PlayAnim( int channel, const char *animName );
+	void						Event_Quake4ClearAnims( void );
+	void						Event_Quake4CollapseJoints( const char *jointNames, const char *collapseTo );
+	void						Event_Quake4SetAnimState( const char *stateName, float blendFrames );
 	void						Event_Quake4PlayCycle( int channel, const char *animName );
 	void						Event_Quake4AnimDone( int channel, int blendFrames );
 	void						Event_Quake4HasAnim( int channel, const char *animName );

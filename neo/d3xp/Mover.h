@@ -425,6 +425,7 @@ private:
 
 	class idDoor *			GetDoor( const char *name );
 	void					Think( void );
+	void					ReadFloors( void );
 	void					OpenInnerDoor( void );
 	void					OpenFloorDoor( int floor );
 	void					CloseAllDoors( void );

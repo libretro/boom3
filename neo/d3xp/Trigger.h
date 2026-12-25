@@ -61,7 +61,7 @@ public:
 	virtual void		Disable( void );
 
 protected:
-	void				CallScript( void ) const;
+	void				CallScript( idEntity *activator ) const;
 
 	void				Event_Enable( void );
 	void				Event_Disable( void );
@@ -143,6 +143,7 @@ private:
 	bool				triggerFirst;
 	idStr				entityName;
 
+	bool				Meant( const idEntity *ent ) const;
 	void				TriggerAction( idEntity *activator );
 	void				Event_TriggerAction( idEntity *activator );
 	void				Event_Trigger( idEntity *activator );

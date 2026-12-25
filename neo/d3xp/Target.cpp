@@ -1970,7 +1970,10 @@ they are to be, or stand still
 ===============================================================================
 */
 
+const idEventDef EV_Quake4Begin( "<quake4Begin>", NULL );
+
 CLASS_DECLARATION( idEntity, idQuake4AITrigger )
+	EVENT( EV_Quake4Begin,	idQuake4AITrigger::Event_Begin )
 	EVENT( EV_Quake4Check,	idQuake4AITrigger::Event_Check )
 	EVENT( EV_Activate,		idQuake4AITrigger::Event_Activate )
 END_CLASS
@@ -1981,7 +1984,7 @@ idQuake4AITrigger::idQuake4AITrigger() {
 
 void idQuake4AITrigger::Spawn( void ) {
 	if ( !spawnArgs.GetBool( "triggerFirst" ) ) {
-		PostEventMS( &EV_Quake4Check, 500 );
+		PostEventMS( &EV_Quake4Begin, 500 );
 	}
 }
 
@@ -2004,6 +2007,23 @@ void idQuake4AITrigger::Restore( idRestoreGame *savefile ) {
 	}
 }
 
+// One that something of its level triggers looks from then on. One that nothing
+// does looks from the beginning.
+void idQuake4AITrigger::Event_Begin( void ) {
+	idStr level = gameLocal.world->spawnArgs.GetString( "call" );
+	if ( level.Find( "::" ) > 0 && gameLocal.program.Quake4Knows( level.Left( level.Find( "::" ) ), name ) ) {
+		return;
+	}
+	for ( const idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+		for ( int i = 0; i < ent->targets.Num(); i++ ) {
+			if ( ent->targets[ i ].GetEntity() == this ) {
+				return;
+			}
+		}
+	}
+	Event_Check();
+}
+
 void idQuake4AITrigger::Event_Activate( idEntity *activator ) {
 	// what triggers it is one more to look at
 	if ( activator && activator->IsType( idAI::Type ) ) {
@@ -2018,6 +2038,7 @@ void idQuake4AITrigger::Event_Activate( idEntity *activator ) {
 			tested.Append( ptr );
 		}
 	}
+	CancelEvents( &EV_Quake4Begin );
 	CancelEvents( &EV_Quake4Check );
 	PostEventMS( &EV_Quake4Check, 0 );
 }
@@ -2042,7 +2063,7 @@ void idQuake4AITrigger::Event_Check( void ) {
 		const bool gone = !character || character->health <= 0;
 
 		// one that has yet to come out is nowhere
-		if ( dead ? gone : !gone && !character->IsHidden() && ( !tether || character->Quake4InTether() ) && ( !stop || character->Quake4Stands() ) ) {
+		if ( dead ? gone : !gone && !character->IsHidden() && ( !tether || character->Quake4MetTether() ) && ( !stop || character->Quake4Stands() ) ) {
 			met++;
 		}
 	}
@@ -2060,9 +2081,8 @@ void idQuake4AITrigger::Event_Check( void ) {
 	const float wait = spawnArgs.GetFloat( "wait", "-1" );
 	if ( wait >= 0.0f ) {
 		PostEventSec( &EV_Quake4Check, Max( 0.25f, wait ) );
-	} else {
-		PostEventMS( &EV_Remove, 0 );
 	}
+	// else not before it is triggered again
 }
 
 /*
@@ -2157,12 +2177,14 @@ idQuake4Spawner
 
 const idEventDef EV_Quake4NumActive( "numActiveEntities", NULL, 'f' );
 const idEventDef EV_Quake4GetActive( "getActiveEntity", "f", 'e' );
+const idEventDef EV_Quake4RemoveNull( "removeNullActiveEntities" );
 
 CLASS_DECLARATION( idEntity, idQuake4Spawner )
 	EVENT( EV_Activate,			idQuake4Spawner::Event_Activate )
 	EVENT( EV_Quake4Check,		idQuake4Spawner::Event_Check )
 	EVENT( EV_Quake4NumActive,	idQuake4Spawner::Event_NumActive )
 	EVENT( EV_Quake4GetActive,	idQuake4Spawner::Event_GetActive )
+	EVENT( EV_Quake4RemoveNull,	idQuake4Spawner::Event_RemoveNull )
 END_CLASS
 
 void idQuake4Spawner::Spawn( void ) {
@@ -2194,6 +2216,10 @@ void idQuake4Spawner::Restore( idRestoreGame *savefile ) {
 }
 
 void idQuake4Spawner::Event_Activate( idEntity *activator ) {
+	if ( spawner.spawner_each_trigger && !targets.Num() ) {
+		// has no places of its own: SpawnAt has them come
+		return;
+	}
 	quake4_ai_spawner_trigger( &spawner, gameLocal.time );
 	CancelEvents( &EV_Quake4Check );
 	if ( spawner.spawner_on ) {
@@ -2246,7 +2272,17 @@ void idQuake4Spawner::Call( const char *key, idEntity *ent ) {
 	thread->DelayedStart( 0 );
 }
 
-bool idQuake4Spawner::SpawnOne( void ) {
+void idQuake4Spawner::SpawnAt( const idVec3 &origin ) {
+	if ( spawner.spawner_left != 0 && NumActive() < spawner.spawner_max_active && SpawnOne( &origin ) && spawner.spawner_left > 0 ) {
+		spawner.spawner_left--;
+	}
+}
+
+void idQuake4Spawner::Event_RemoveNull( void ) {
+	NumActive();
+}
+
+bool idQuake4Spawner::SpawnOne( const idVec3 *at ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	idEntity *place = NULL;
 	idEntity *ent;
@@ -2254,7 +2290,7 @@ bool idQuake4Spawner::SpawnOne( void ) {
 
 	// one of the places the player does not see
 	const int first = targets.Num() ? gameLocal.random.RandomInt( targets.Num() ) : 0;
-	for ( int i = 0; i < targets.Num() && !place; i++ ) {
+	for ( int i = 0; i < targets.Num() && !place && !at; i++ ) {
 		idEntity *target = targets[ ( first + i ) % targets.Num() ].GetEntity();
 
 		if ( !target || target->IsType( idAI::Type ) || target->IsType( idQuake4Tether::Type ) ) {
@@ -2310,11 +2346,12 @@ bool idQuake4Spawner::SpawnOne( void ) {
 
 	idDict args;
 	const idEntity *from = place ? place : this;
+	const idVec3 origin = at ? *at : from->GetPhysics()->GetOrigin();
 	args.Set( "classname", classname );
-	args.SetVector( "origin", from->GetPhysics()->GetOrigin() );
+	args.SetVector( "origin", origin );
 	float yaw = from->GetPhysics()->GetAxis()[ 0 ].ToYaw();
-	if ( spawnArgs.GetBool( "face_enemy" ) && player ) {
-		yaw = ( player->GetPhysics()->GetOrigin() - from->GetPhysics()->GetOrigin() ).ToYaw();
+	if ( spawnArgs.GetBool( "face_enemy", spawnArgs.GetString( "faceEnemy", "0" ) ) && player ) {
+		yaw = ( player->GetPhysics()->GetOrigin() - origin ).ToYaw();
 	}
 	args.SetFloat( "angle", yaw );
 	for ( int i = 0; i < 2; i++ ) {
@@ -2356,7 +2393,7 @@ bool idQuake4Spawner::SpawnOne( void ) {
 void idQuake4Spawner::Event_Check( void ) {
 	int count = 0;
 
-	for ( int due = quake4_ai_spawner_due( &spawner, gameLocal.time, NumActive() ); due > 0 && SpawnOne(); due-- ) {
+	for ( int due = quake4_ai_spawner_due( &spawner, gameLocal.time, NumActive() ); due > 0 && SpawnOne( NULL ); due-- ) {
 		count++;
 	}
 	quake4_ai_spawner_came( &spawner, gameLocal.time, count );
@@ -2490,11 +2527,14 @@ void idQuake4BossBattle::Event_Activate( idEntity *activator ) {
 
 void idQuake4BossBattle::Think( void ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
-	const idEntity *boss = targets.Num() ? targets[ 0 ].GetEntity() : NULL;
+	idEntity *boss = targets.Num() ? targets[ 0 ].GetEntity() : NULL;
 
 	if ( !on || !player ) {
 		BecomeInactive( TH_THINK );
 		return;
+	}
+	if ( boss && boss->IsHidden() && boss->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( boss )->Quake4Enter();
 	}
 	if ( !boss || boss->health <= 0 ) {
 		on = false;

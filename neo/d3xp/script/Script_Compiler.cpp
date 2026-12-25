@@ -1288,6 +1288,9 @@ idVarDef *idCompiler::ParseValue( void ) {
 		if ( !def ) {
 			def = gameLocal.program.AllocDef( &type_entity, "$" + token, &def_namespace, true );
 		}
+		if ( com_quake4 && scope->Type() == ev_function && scope->scope && scope->scope != &def_namespace ) {
+			gameLocal.program.Quake4Names( scope->scope->Name(), token );
+		}
 		NextToken();
 		return def;
 	} else if ( immediateType ) {

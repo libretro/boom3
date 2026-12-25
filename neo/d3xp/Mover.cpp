@@ -2707,7 +2707,10 @@ const idEventDef EV_PostArrival( "postArrival", NULL );
 const idEventDef EV_GotoFloor( "gotoFloor", "d" );
 const idEventDef EV_SetGuiStates( "setGuiStates" );
 
+const idEventDef EV_Quake4UpdateFloorInfo( "updateFloorInfo" );
+
 CLASS_DECLARATION( idMover, idElevator )
+	EVENT( EV_Quake4UpdateFloorInfo,	idElevator::ReadFloors )
 	EVENT( EV_Activate,				idElevator::Event_Activate )
 	EVENT( EV_TeamBlocked,			idElevator::Event_TeamBlocked )
 	EVENT( EV_PartBlocked,			idElevator::Event_PartBlocked )
@@ -2796,9 +2799,6 @@ idElevator::Spawn
 ================
 */
 void idElevator::Spawn( void ) {
-	idStr str;
-	int len1;
-
 	lastFloor = 0;
 	currentFloor = 0;
 	pendingFloor = spawnArgs.GetInt( "floor", "1" );
@@ -2807,7 +2807,26 @@ void idElevator::Spawn( void ) {
 	returnTime = spawnArgs.GetFloat( "returnTime" );
 	returnFloor = spawnArgs.GetInt( "returnFloor" );
 
-	len1 = strlen( "floorPos_" );
+	ReadFloors();
+	lastTouchTime = 0;
+	state = INIT;
+	BecomeActive( TH_THINK | TH_PHYSICS );
+	PostEventMS( &EV_Mover_InitGuiTargets, 0 );
+	controlsDisabled = false;
+}
+
+/*
+================
+idElevator::ReadFloors
+
+Also when a script has changed the keys they are in
+================
+*/
+void idElevator::ReadFloors( void ) {
+	const int len1 = strlen( "floorPos_" );
+	idStr str;
+
+	floorInfo.Clear();
 	const idKeyValue *kv = spawnArgs.MatchPrefix( "floorPos_", NULL );
 	while( kv ) {
 		str = kv->GetKey().Right( kv->GetKey().Length() - len1 );
@@ -2818,11 +2837,6 @@ void idElevator::Spawn( void ) {
 		floorInfo.Append( fi );
 		kv = spawnArgs.MatchPrefix( "floorPos_", kv );
 	}
-	lastTouchTime = 0;
-	state = INIT;
-	BecomeActive( TH_THINK | TH_PHYSICS );
-	PostEventMS( &EV_Mover_InitGuiTargets, 0 );
-	controlsDisabled = false;
 }
 
 /*

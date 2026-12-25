@@ -703,6 +703,7 @@ private:
 	idList< idEntityPtr<idEntity> >	tested;
 	bool						found;
 
+	void						Event_Begin( void );
 	void						Event_Check( void );
 	void						Event_Activate( idEntity *activator );
 };
@@ -731,17 +732,21 @@ public:
 	void						Save( idSaveGame *savefile ) const;
 	void						Restore( idRestoreGame *savefile );
 
+	// one more, that something thrown there brings
+	void						SpawnAt( const idVec3 &origin );
+
 private:
 	quake4_ai_spawner_t			spawner;
 	idList< idEntityPtr<idEntity> >	spawned;
 
 	int							NumActive( void );
-	bool						SpawnOne( void );
+	bool						SpawnOne( const idVec3 *at );
 	void						Call( const char *key, idEntity *ent );
 	void						Event_Activate( idEntity *activator );
 	void						Event_Check( void );
 	void						Event_NumActive( void );
 	void						Event_GetActive( float index );
+	void						Event_RemoveNull( void );
 };
 
 #endif /* !__GAME_TARGET_H__ */

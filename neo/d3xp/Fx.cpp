@@ -1869,7 +1869,10 @@ const idEventDef EV_Quake4FxStopNamed( "stop", NULL );
 const idEventDef EV_Quake4FxStart( "<quake4FxStart>", NULL );
 const idEventDef EV_Quake4FxIsOn( "isOn", NULL, 'f' );
 
+const idEventDef EV_Quake4LookAtTarget( "lookAtTarget" );
+
 CLASS_DECLARATION( idEntity, idQuake4FxEntity )
+	EVENT( EV_Quake4LookAtTarget,	idQuake4FxEntity::Event_LookAtTarget )
 	EVENT( EV_Quake4FxStart,		idQuake4FxEntity::Event_Start )
 	EVENT( EV_Quake4FxIsOn,			idQuake4FxEntity::Event_IsOn )
 	EVENT( EV_Activate,				idQuake4FxEntity::Event_Activate )
@@ -1941,6 +1944,14 @@ void idQuake4FxEntity::Start( void ) {
 	if ( !loop && spawnArgs.GetBool( "remove" ) ) {
 		const idRenderModel *model = idQuake4Effects::Find( spawnArgs.GetString( "fx" ) );
 		PostEventSec( &EV_Remove, model->Quake4Effect()->length + 0.1f );
+	}
+}
+
+void idQuake4FxEntity::Event_LookAtTarget( void ) {
+	spawnArgs.Set( "lookAtTarget", "1" );
+	if ( targets.Num() && targets[ 0 ].GetEntity() ) {
+		lookAt = targets[ 0 ].GetEntity();
+		BecomeActive( TH_THINK );
 	}
 }
 

@@ -373,8 +373,11 @@ const idEventDef EV_SetDamageCap( "setDamageCap", "f" );
 const idEventDef EV_SetWaitState( "setWaitState" , "s" );
 const idEventDef EV_GetWaitState( "getWaitState", NULL, 's' );
 
+const idEventDef EV_Quake4DisableBlinking( "disableBlinking" );
+
 CLASS_DECLARATION( idAFEntity_Gibbable, idActor )
 	EVENT( AI_EnableEyeFocus,			idActor::Event_EnableEyeFocus )
+	EVENT( EV_Quake4DisableBlinking,	idActor::Event_Quake4DisableBlinking )
 	EVENT( EV_Quake4EnterVehicle,		idActor::Event_Quake4EnterVehicle )
 	EVENT( EV_Quake4ExitVehicle,		idActor::Event_Quake4ExitVehicle )
 	EVENT( AI_DisableEyeFocus,			idActor::Event_DisableEyeFocus )
@@ -3519,6 +3522,10 @@ void idActor::Event_GetWaitState() {
 		idThread::ReturnString(WaitState());
 	else
 		idThread::ReturnString("");
+}
+
+void idActor::Event_Quake4DisableBlinking( void ) {
+	blink_anim = 0;
 }
 
 /*

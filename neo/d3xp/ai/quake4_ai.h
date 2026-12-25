@@ -34,7 +34,7 @@ extern "C" {
  * can, and "action_<name>_minrange", _maxrange, _rate and _chance for when.
  * Times are the game's, in ms; nothing here reads a clock. */
 
-#define QUAKE4_AI_ACTIONS	28
+#define QUAKE4_AI_ACTIONS	39
 
 typedef enum {
 	QUAKE4_AI_MELEE,		/* first, where in reach */
@@ -42,6 +42,13 @@ typedef enum {
 	QUAKE4_AI_RANGED,
 	QUAKE4_AI_EVADE			/* gets out of the way, when it was hit */
 } quake4_ai_kind_t;
+
+/* Some can only be done on the ground, or in the air, by one that has both */
+typedef enum {
+	QUAKE4_AI_ANYWHERE,
+	QUAKE4_AI_GROUND,
+	QUAKE4_AI_AIR
+} quake4_ai_stance_t;
 
 typedef struct {
 	float	action_min_range;
@@ -57,7 +64,8 @@ typedef enum {
 	QUAKE4_AI_ORDER_NONE,
 	QUAKE4_AI_ORDER_ANIM,
 	QUAKE4_AI_ORDER_MOVE,
-	QUAKE4_AI_ORDER_FACE
+	QUAKE4_AI_ORDER_FACE,
+	QUAKE4_AI_ORDER_JUMP		/* down from where it is; the distance is a yaw */
 } quake4_ai_order_t;
 
 /* What takes the damage before it does itself. Amounts are of damage. */
@@ -81,6 +89,60 @@ int quake4_ai_shield_asks( quake4_ai_shield_t *shield );
 /* So much more in a sixtieth of a second. 1 while there is room for more. */
 int quake4_ai_shield_charge( quake4_ai_shield_t *shield, float amount, float seconds );
 
+/* The bosses. A level has them do one thing after another, by name. */
+typedef enum {
+	QUAKE4_AI_MOVE_NONE,
+	QUAKE4_AI_MOVE_DMG,
+	QUAKE4_AI_MOVE_DMG_GRENADES,
+	QUAKE4_AI_MOVE_CANNON,
+	QUAKE4_AI_MOVE_CANNON_SWEEP,
+	QUAKE4_AI_MOVE_CHARGE,
+	QUAKE4_AI_MOVE_STOMP,
+	QUAKE4_AI_MOVE_SWEEP1,
+	QUAKE4_AI_MOVE_SWEEP2,
+	QUAKE4_AI_MOVE_HEAL,
+	QUAKE4_AI_MOVE_SPAWN,		/* from here on not by name */
+	QUAKE4_AI_MOVE_TELEPORT,
+	QUAKE4_AI_MOVE_TAKEOFF,
+	QUAKE4_AI_MOVE_LAND,
+	QUAKE4_AI_MOVES
+} quake4_ai_move_t;
+
+typedef struct {
+	int		boss_pattern;		/* does what it is told, and nothing else */
+	int		boss_next;			/* what it is told, or 0 */
+	int		boss_busy;			/* with the one before */
+	int		boss_flight;		/* the move that takes it up or down, or 0 */
+	int		boss_air;
+	int		boss_stage;			/* does more, the higher it is */
+	int		boss_spawns;		/* can send for others once more */
+	int		boss_cornered;
+	int		boss_form;			/* 1 while it is down, 2 after that */
+	int		boss_walk_until;	/* goes where it is to be before it does more; so do all others */
+	int		boss_thread;		/* of the level, that does it for it */
+	int		beam_kind;			/* 1 turns after its enemy, 2 goes with the arm */
+	int		beam_until;
+	int		beam_next;			/* when it hurts again */
+	int		beam_effect;
+	float	beam_yaw;
+	int		wave_start;			/* 0 for none on its way over the ground */
+	float	wave_origin[3];
+	int		wave_hit;
+} quake4_ai_boss_t;
+
+/* 0 where it is still busy, or the level is to ask again */
+int quake4_ai_boss_ask( quake4_ai_boss_t *boss, const char *move_name );
+/* The one to do now. It is busy with it until it asks for the next. */
+quake4_ai_move_t quake4_ai_boss_take( quake4_ai_boss_t *boss, int now );
+/* The animation of a move; one with a ! is the script object's to do */
+const char *quake4_ai_boss_anim( quake4_ai_move_t move );
+/* An angle that goes so far to another at the most, the short way */
+float quake4_ai_turn( float yaw, float goal, float most );
+/* The wave of a stomp: 1 while it is under whoever is at that distance. It is
+ * as long under them at any frame rate, so once is enough for the one hit. */
+int quake4_ai_wave_under( int start, int now, float distance );
+int quake4_ai_wave_over( int start, int now );
+
 /* No pointers and nothing but int and float: a savegame has it as it is. */
 typedef struct {
 	quake4_ai_action_t	mind_actions[QUAKE4_AI_ACTIONS];
@@ -96,8 +158,12 @@ typedef struct {
 	int					order_end_idle;
 	int					order_blend;
 	float				order_distance;
+	int					order_until;		/* does it over until then */
+	int					order_through;		/* what stops it again after: it began in something */
 	int					tether_going;		/* 1 walks back into it, 2 runs */
 	int					tether_retry;
+	int					tether_act;			/* when it last did something on its way there */
+	int					tether_met;			/* until when it counts as in one that let it go */
 	int					move_pace;			/* 1 always runs, 2 always walks */
 	int					move_none;			/* stays where it is */
 	int					heal_enabled;
@@ -112,6 +178,9 @@ typedef struct {
 	int					crawl_joint;		/* where an effect is on its way down, below 0 for none yet */
 	int					crawl_next;
 	int					crawl_until;
+	int					regen_rate;			/* gets so much better every second */
+	int					regen_next;
+	quake4_ai_boss_t	mind_boss;
 } quake4_ai_mind_t;
 
 /* Where a level wants a character to stay: in some distance of a place, or
@@ -158,6 +227,8 @@ void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count );
 /* The name the defs have for an action, or NULL past the last */
 const char *quake4_ai_action_name( int action );
 quake4_ai_kind_t quake4_ai_action_kind( int action );
+/* and the animation of one that the defs say none for, or NULL */
+const char *quake4_ai_action_anim( int action );
 
 void quake4_ai_init( quake4_ai_mind_t *mind, unsigned int seed );
 /* rate is in seconds, 0 for one the def has none of; chance 0 is always */

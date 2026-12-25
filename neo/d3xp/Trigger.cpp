@@ -139,14 +139,16 @@ void idTrigger::Disable( void ) {
 idTrigger::CallScript
 ================
 */
-void idTrigger::CallScript( void ) const {
+void idTrigger::CallScript( idEntity *activator ) const {
 	idThread *thread;
 
 	if ( scriptFunction ) {
 		if ( com_quake4 && scriptFunction->type->NumParameters() > 0 ) {
-			// one that asks who calls it
+			// one that asks who it was, or which of the triggers where the level
+			// says so
+			idEntity *who = spawnArgs.GetBool( "triggerWithSelf" ) || !activator ? const_cast<idTrigger *>( this ) : activator;
 			thread = new idThread();
-			thread->CallFunction( const_cast<idTrigger *>( this ), scriptFunction, true );
+			thread->CallFunction( who, scriptFunction, true );
 		} else {
 			thread = new idThread( scriptFunction );
 		}
@@ -398,7 +400,7 @@ idTrigger_Multi::TriggerAction
 */
 void idTrigger_Multi::TriggerAction( idEntity *activator ) {
 	ActivateTargets( triggerWithSelf ? this : activator );
-	CallScript();
+	CallScript( activator );
 
 	if ( wait >= 0 ) {
 		nextTriggerTime = gameLocal.time + SEC2MS( wait + random * gameLocal.random.CRandomFloat() );
@@ -608,12 +610,23 @@ void idTrigger_EntityName::Spawn( void ) {
 
 /*
 ================
+idTrigger_EntityName::Meant
+
+It is for one, or for all but that one
+================
+*/
+bool idTrigger_EntityName::Meant( const idEntity *ent ) const {
+	return ( ent->name == entityName ) != ( com_quake4 && spawnArgs.GetBool( "excludeEntityName" ) );
+}
+
+/*
+================
 idTrigger_EntityName::TriggerAction
 ================
 */
 void idTrigger_EntityName::TriggerAction( idEntity *activator ) {
 	ActivateTargets( activator );
-	CallScript();
+	CallScript( activator );
 
 	if ( wait >= 0 ) {
 		nextTriggerTime = gameLocal.time + SEC2MS( wait + random * gameLocal.random.CRandomFloat() );
@@ -650,7 +663,7 @@ void idTrigger_EntityName::Event_Trigger( idEntity *activator ) {
 		return;
 	}
 
-	if ( !activator || ( activator->name != entityName ) ) {
+	if ( !activator || !Meant( activator ) ) {
 		return;
 	}
 
@@ -686,7 +699,7 @@ void idTrigger_EntityName::Event_Touch( idEntity *other, trace_t *trace ) {
 		return;
 	}
 
-	if ( !other || ( other->name != entityName ) ) {
+	if ( !other || !Meant( other ) ) {
 		return;
 	}
 
@@ -928,7 +941,7 @@ idTrigger_Count::Event_TriggerAction
 */
 void idTrigger_Count::Event_TriggerAction( idEntity *activator ) {
 	ActivateTargets( activator );
-	CallScript();
+	CallScript( activator );
 	if ( goal == -1 ) {
 		PostEventMS( &EV_Remove, 0 );
 	}
@@ -1021,7 +1034,7 @@ void idTrigger_Hurt::Event_Touch( idEntity *other, trace_t *trace ) {
 		other->Damage( NULL, NULL, dir, damage, 1.0f, INVALID_JOINT );
 
 		ActivateTargets( other );
-		CallScript();
+		CallScript( other );
 
 		nextTime = gameLocal.time + SEC2MS( delay );
 	}

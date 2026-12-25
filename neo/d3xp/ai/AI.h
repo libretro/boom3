@@ -267,9 +267,11 @@ public:
 	// Quake 4's levels tell its characters
 	void					Quake4SetTether( idEntity *tether );
 	void					Quake4SetPassive( bool passive );
+	void					Quake4Enter( void );	// a boss, once a script has it do something
 	void					Quake4Hunt( void ) { quake4Hunts = true; }
 	void					Quake4Stay( void ) { quake4Mind.move_none = 1; }	// where it is
-	bool					Quake4InTether( void ) const;
+	bool					Quake4InTether( void ) const;	// also where it has none
+	bool					Quake4MetTether( void ) const;	// has one, and is in it or was just now
 	bool					Quake4Stands( void ) const { return AI_MOVE_DONE != 0; }
 
 							idAI();
@@ -480,6 +482,36 @@ protected:
 	bool					quake4Hunts;			// goes for the player without having seen it
 	void					Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animName, bool loop, bool endWithIdle, float blendFrames, float distance );
 	void					Event_Quake4Action( void );
+	bool					Quake4HasAct( const char *animName ) const;
+	int						Quake4RunKey( const char *keyName );
+	bool					Quake4Falls( void );
+	void					Quake4OutOfThrough( void );
+	void					Quake4LeaveLegs( void );
+	void					Quake4SetAir( bool air );
+	void					Quake4Boss( void );
+	bool					Quake4FlyTo( idVec3 &place );
+	void					Event_Quake4Boss( void );
+	void					Event_Quake4BossStep( int step );
+	void					Event_Quake4Air( void );
+	void					Event_Quake4SetNextAction( const char *action );
+	void					Event_Quake4EnablePatternMode( void );
+	void					Event_Quake4AllowMoreSpawns( void );
+	void					Event_Quake4ToggleCornerState( float cornered );
+	void					Event_Quake4Separate( void );
+	void					Event_Quake4ForceWalkMode( void );
+	void					Event_Quake4ForceLanding( void );
+	void					Event_Quake4ForceTakeoff( void );
+	void					Event_Quake4AllowAutopilot( float allow );
+	void					Event_Quake4SetBattleStage( float stage );
+	void					Event_Quake4IsTethered( void );
+	void					Event_Quake4IsWithinTether( void );
+	void					Event_Quake4DisableDamage( void );
+	void					Event_Quake4SetScript( const char *when, const char *function );
+	void					Quake4Woken( void );
+	void					Quake4Regenerate( void );
+	void					Quake4MissionLost( void );
+	void					Event_ScriptedJumpDown( float yaw );
+	void					Event_ScriptedAction( idEntity *ent, float endWithIdle );
 	void					Quake4Crawl( void );
 	void					Quake4ReadWhips( void );
 	const char *			Quake4Whip( const idVec3 &where ) const;

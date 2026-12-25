@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Moveable.h"
 
 #include "Fx.h"
+#include "Target.h"
 #include "Projectile.h"
 
 /*
@@ -359,6 +360,9 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 	mass				= spawnArgs.GetFloat( "mass" );
 	gravity				= spawnArgs.GetFloat( "gravity" );
 	fuse				= spawnArgs.GetFloat( "fuse" );
+	if ( com_quake4 && fuse > 0.0f ) {
+		fuse += gameLocal.random.RandomFloat() * spawnArgs.GetFloat( "fuse_random" );
+	}
 
 	projectileFlags.detonate_on_world	= spawnArgs.GetBool( "detonate_on_world" );
 	projectileFlags.detonate_on_actor	= spawnArgs.GetBool( "detonate_on_actor" );
@@ -431,7 +435,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 			// run physics for 1 second
 			RunPhysics();
 			PostEventMS( &EV_Remove, spawnArgs.GetInt( "remove_time", "1500" ) );
-		} else if ( spawnArgs.GetBool( "detonate_on_fuse" ) ) {
+		} else if ( spawnArgs.GetBool( "detonate_on_fuse", ( com_quake4 && spawnArgs.FindKey( "spawner" ) ) ? "1" : "0" ) ) {
 			fuse -= timeSinceFire;
 			if ( fuse < 0.0f ) {
 				fuse = 0.0f;
@@ -882,6 +886,14 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 
 	if ( state == EXPLODED || state == FIZZLED ) {
 		return;
+	}
+
+	if ( com_quake4 && ( health > 0 || !spawnArgs.GetInt( "health" ) ) && spawnArgs.GetString( "spawner" )[ 0 ] ) {
+		// somebody comes out of it, if it was not shot before
+		idEntity *spawner = gameLocal.FindEntity( spawnArgs.GetString( "spawner" ) );
+		if ( spawner && spawner->IsType( idQuake4Spawner::Type ) ) {
+			static_cast<idQuake4Spawner *>( spawner )->SpawnAt( GetPhysics()->GetOrigin() );
+		}
 	}
 
 	// stop sound

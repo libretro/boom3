@@ -122,6 +122,7 @@ const idEventDef EV_Player_SetViewAngles( "setViewAngles", "v" );
 const idEventDef EV_Player_GetViewPos( "getViewPos", NULL, 'v' );
 const idEventDef EV_Player_RefillAmmo( "refillAmmo" );
 const idEventDef EV_Quake4EnableObjectives( "enableObjectives" );
+const idEventDef EV_Quake4ExtraProjPass( "setExtraProjPassEntity", "E" );
 const idEventDef EV_Quake4DisableObjectives( "disableObjectives" );
 
 CLASS_DECLARATION( idActor, idPlayer )
@@ -166,6 +167,7 @@ CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Player_ToggleBloom,			idPlayer::Event_ToggleBloom )
 	EVENT( EV_Player_SetBloomParms,			idPlayer::Event_SetBloomParms )
 	EVENT( EV_Quake4EnableObjectives,	idPlayer::Event_Quake4EnableObjectives )
+	EVENT( EV_Quake4ExtraProjPass,		idPlayer::Event_Quake4ExtraProjPass )
 	EVENT( EV_Quake4DisableObjectives,	idPlayer::Event_Quake4DisableObjectives )
 END_CLASS
 
@@ -10703,6 +10705,21 @@ void idPlayer::Quake4Objective( const char *event, const char *title, const char
 void idPlayer::Event_Quake4EnableObjectives( void ) {
 	quake4NoObjectives = false;
 	spawnArgs.Delete( "quake4_noObjectives" );
+}
+
+// What the player stands on and shoots from: his shots go through it as they do
+// through himself
+void idPlayer::Event_Quake4ExtraProjPass( idEntity *ent ) {
+	const char *key = "quake4_passEntity";
+	idEntity *before = spawnArgs.GetString( key )[ 0 ] ? gameLocal.FindEntity( spawnArgs.GetString( key ) ) : NULL;
+
+	if ( before && before->GetPhysics()->GetClipModel() ) {
+		before->GetPhysics()->GetClipModel()->SetOwner( NULL );
+	}
+	spawnArgs.Set( key, ent ? ent->name.c_str() : "" );
+	if ( ent && ent->GetPhysics()->GetClipModel() ) {
+		ent->GetPhysics()->GetClipModel()->SetOwner( this );
+	}
 }
 
 void idPlayer::Event_Quake4DisableObjectives( void ) {

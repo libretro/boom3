@@ -188,6 +188,60 @@ int main( void ) {
 	}
 	CHECK( n == 6 && last == 12 );
 
+	/* a boss does what it is told, one after another, and first goes up,
+	 * is somewhere else or sends for others */
+	{
+		quake4_ai_boss_t boss;
+
+		memset( &boss, 0, sizeof( boss ) );
+		CHECK( quake4_ai_boss_take( &boss, 0 ) == QUAKE4_AI_MOVE_NONE );
+		CHECK( quake4_ai_boss_ask( &boss, "actionStomp" ) );
+		CHECK( !quake4_ai_boss_ask( &boss, "actionDMG" ) );
+		boss.boss_flight = QUAKE4_AI_MOVE_TAKEOFF;
+		boss.boss_spawns = 1;
+		boss.boss_cornered = 1;
+		boss.boss_walk_until = 1000;
+		CHECK( quake4_ai_boss_take( &boss, 0 ) == QUAKE4_AI_MOVE_TAKEOFF );
+		CHECK( quake4_ai_boss_take( &boss, 999 ) == QUAKE4_AI_MOVE_NONE );
+		CHECK( quake4_ai_boss_take( &boss, 1000 ) == QUAKE4_AI_MOVE_TELEPORT );
+		CHECK( quake4_ai_boss_take( &boss, 1000 ) == QUAKE4_AI_MOVE_SPAWN );
+		CHECK( quake4_ai_boss_take( &boss, 1000 ) == QUAKE4_AI_MOVE_STOMP );
+		CHECK( !quake4_ai_boss_ask( &boss, "actionDMG" ) );
+		CHECK( quake4_ai_boss_take( &boss, 1000 ) == QUAKE4_AI_MOVE_NONE );
+		/* one there is none of is done at once, or a level waits for ever */
+		CHECK( quake4_ai_boss_ask( &boss, "actionNone" ) );
+		CHECK( quake4_ai_boss_ask( &boss, "actionDMG" ) );
+		CHECK( quake4_ai_boss_take( &boss, 1000 ) == QUAKE4_AI_MOVE_DMG );
+		for ( t = 0; t < QUAKE4_AI_MOVES; t++ ) {
+			CHECK( quake4_ai_boss_anim( (quake4_ai_move_t)t ) != NULL );
+		}
+	}
+	CHECK( quake4_ai_turn( 350.0f, 10.0f, 5.0f ) == 355.0f );
+	CHECK( quake4_ai_turn( 10.0f, 350.0f, 5.0f ) == 5.0f );
+	CHECK( quake4_ai_turn( 10.0f, 12.0f, 5.0f ) == 12.0f );
+
+	/* a wave is as long under somebody at any frame rate */
+	for ( n = 4; n <= 16; n += 4 ) {
+		int under = 0;
+		for ( t = 0; !quake4_ai_wave_over( 0, t ); t += n ) {
+			under += quake4_ai_wave_under( 0, t, 300.0f ) ? n : 0;
+		}
+		CHECK( under >= 64 && under <= 96 );
+	}
+	CHECK( !quake4_ai_wave_under( 0, 1300, 780.0f ) );
+
+	/* on the ground, or in the air */
+	quake4_ai_init( &a, 1 );
+	quake4_ai_enable( &a, find( "FlyingRangedAttack" ), 0.0f, -1.0f, 1.0f, 0.0f );
+	quake4_ai_enable( &a, find( "shotgunRocket" ), 0.0f, -1.0f, 1.0f, 0.0f );
+	quake4_ai_enable( &a, melee, 0.0f, 100.0f, 1.0f, 0.0f );
+	CHECK( quake4_ai_choose( &a, 0, 50.0f, 1, 0 ) == melee );
+	CHECK( quake4_ai_choose( &a, 0, 50.0f, 1, 0 ) == find( "shotgunRocket" ) );
+	CHECK( quake4_ai_choose( &a, 0, 50.0f, 1, 0 ) == -1 );
+	a.mind_boss.boss_air = 1;
+	CHECK( quake4_ai_choose( &a, 9000, 50.0f, 1, 0 ) == find( "FlyingRangedAttack" ) );
+	CHECK( quake4_ai_choose( &a, 9000, 50.0f, 1, 0 ) == -1 );
+
 	printf( "quake4_ai: %s\n", quake4_ai_failed ? "FAILED" : "ok" );
 	return quake4_ai_failed;
 }

@@ -206,6 +206,26 @@ const idEventDef AI_Quake4OrderFace( "quake4OrderFace" );
 const idEventDef AI_Quake4OrderNear( "quake4OrderNear", NULL, 'd' );
 const idEventDef AI_Quake4OrderDone( "quake4OrderDone" );
 const idEventDef AI_Quake4RunKey( "quake4RunKey", "s" );
+const idEventDef AI_Quake4Boss( "quake4Boss", NULL, 's' );
+const idEventDef AI_Quake4BossStep( "quake4BossStep", "d" );
+const idEventDef AI_Quake4Air( "quake4Air", NULL, 'd' );
+const idEventDef AI_Quake4SetNextAction( "setNextAction", "s", 'f' );
+const idEventDef AI_Quake4EnablePatternMode( "enablePatternMode" );
+const idEventDef AI_Quake4AllowMoreSpawns( "allowMoreSpawns" );
+const idEventDef AI_Quake4ToggleCornerState( "toggleCornerState", "f" );
+const idEventDef AI_Quake4Separate( "separate" );
+const idEventDef AI_Quake4ForceWalkMode( "forceWalkMode" );
+const idEventDef AI_Quake4ForceLanding( "forceLanding" );
+const idEventDef AI_Quake4ForceTakeoff( "forceTakeoff" );
+const idEventDef AI_Quake4AllowAutopilot( "allowAutopilot", "f" );
+const idEventDef AI_Quake4SetBattleStage( "setBattleStage", "f" );
+const idEventDef AI_Quake4IsTethered( "isTethered", NULL, 'f' );
+const idEventDef AI_Quake4IsWithinTether( "isWithinTether", NULL, 'f' );
+const idEventDef AI_Quake4DisableDamage( "disableDamage" );
+const idEventDef AI_Quake4RemoveUpdateSpawner( "removeUpdateSpawner" );
+const idEventDef AI_Quake4SetScript( "setScript", "ss" );
+const idEventDef AI_ScriptedJumpDown( "scriptedJumpDown", "f" );
+const idEventDef AI_ScriptedAction( "scriptedAction", "ef" );
 const idEventDef AI_ScriptedAnim( "scriptedAnim", "sfff" );
 const idEventDef AI_ScriptedMove( "scriptedMove", "eff" );
 const idEventDef AI_ScriptedFace( "scriptedFace", "ef" );
@@ -243,6 +263,26 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4Flashlight,			idAI::Event_Quake4Flashlight )
 	EVENT( AI_Quake4Prey,						idAI::Event_Quake4Prey )
 	EVENT( AI_Quake4Order,						idAI::Event_Quake4Order )
+	EVENT( AI_Quake4Boss,					idAI::Event_Quake4Boss )
+	EVENT( AI_Quake4BossStep,				idAI::Event_Quake4BossStep )
+	EVENT( AI_Quake4Air,					idAI::Event_Quake4Air )
+	EVENT( AI_Quake4SetNextAction,			idAI::Event_Quake4SetNextAction )
+	EVENT( AI_Quake4EnablePatternMode,		idAI::Event_Quake4EnablePatternMode )
+	EVENT( AI_Quake4AllowMoreSpawns,		idAI::Event_Quake4AllowMoreSpawns )
+	EVENT( AI_Quake4ToggleCornerState,		idAI::Event_Quake4ToggleCornerState )
+	EVENT( AI_Quake4Separate,				idAI::Event_Quake4Separate )
+	EVENT( AI_Quake4ForceWalkMode,			idAI::Event_Quake4ForceWalkMode )
+	EVENT( AI_Quake4ForceLanding,			idAI::Event_Quake4ForceLanding )
+	EVENT( AI_Quake4ForceTakeoff,			idAI::Event_Quake4ForceTakeoff )
+	EVENT( AI_Quake4AllowAutopilot,			idAI::Event_Quake4AllowAutopilot )
+	EVENT( AI_Quake4SetBattleStage,			idAI::Event_Quake4SetBattleStage )
+	EVENT( AI_Quake4IsTethered,				idAI::Event_Quake4IsTethered )
+	EVENT( AI_Quake4IsWithinTether,			idAI::Event_Quake4IsWithinTether )
+	EVENT( AI_Quake4DisableDamage,			idAI::Event_Quake4DisableDamage )
+	EVENT( AI_Quake4RemoveUpdateSpawner,	idAI::Event_Remove )
+	EVENT( AI_Quake4SetScript,				idAI::Event_Quake4SetScript )
+	EVENT( AI_ScriptedJumpDown,				idAI::Event_ScriptedJumpDown )
+	EVENT( AI_ScriptedAction,				idAI::Event_ScriptedAction )
 	EVENT( AI_Quake4OrderAnim,					idAI::Event_Quake4OrderAnim )
 	EVENT( AI_Quake4OrderMove,					idAI::Event_Quake4OrderMove )
 	EVENT( AI_Quake4Calm,						idAI::Event_Quake4Calm )
@@ -2993,6 +3033,9 @@ void idAI::Quake4Init( void ) {
 		talk_state = TALK_OK;
 	}
 	quake4Mind.mind_undying = spawnArgs.GetBool( "undying" );
+	if ( spawnArgs.GetBool( "healthRegenEnabled" ) ) {
+		quake4Mind.regen_rate = Max( 1, spawnArgs.GetInt( "healthRegen", "2" ) );
+	}
 	quake4Mind.mind_shield.shield_most = spawnArgs.GetFloat( "shieldHealth", spawnArgs.GetString( "requestRecharge" )[ 0 ] ? "3000" : "0" );
 	quake4Mind.mind_shield.shield_left = quake4Mind.mind_shield.shield_most;
 	if ( spawnArgs.GetString( "fx_landing" )[ 0 ] ) {
@@ -3017,6 +3060,11 @@ void idAI::Quake4Init( void ) {
 	Quake4ReadActions();
 }
 
+// an attack is an animation, one of several, or one that has a begin and an end
+bool idAI::Quake4HasAct( const char *animName ) const {
+	return animator.HasAnim( animName ) || animator.HasAnim( va( "%s1", animName ) ) || animator.HasAnim( va( "%s_start", animName ) );
+}
+
 /*
 =====================
 idAI::Quake4ReadActions
@@ -3036,12 +3084,15 @@ void idAI::Quake4ReadActions( void ) {
 		if ( !spawnArgs.GetBool( key ) ) {
 			continue;
 		}
-		if ( !anim.Length() ) {
+		if ( !anim.Length() && quake4_ai_action_anim( i ) && Quake4HasAct( quake4_ai_action_anim( i ) ) ) {
+			anim = quake4_ai_action_anim( i );
+			spawnArgs.Set( key + "_anim", anim );
+		} else if ( !anim.Length() ) {
 			// one of a turret's guns, or one of several
 			anim = idStr::Icmp( actionName, "whipAttack" ) ? ( animator.HasAnim( "range_attack" ) ? "range_attack" : "range_attack_top" ) : "attack1b";
 			spawnArgs.Set( key + "_anim", anim );
 		}
-		if ( !animator.HasAnim( anim ) && !animator.HasAnim( anim + "1" ) ) {
+		if ( !Quake4HasAct( anim ) ) {
 			continue;
 		}
 		float rate = spawnArgs.GetFloat( key + "_rate" );
@@ -3252,6 +3303,18 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName ) {
 	if ( !args.GetString( "spawnclass" )[ 0 ] || !idStr::Icmp( args.GetString( "spawnclass" ), "rvHitScan" ) ) {
 		idProjectile::MakeHitscan( args );
 	}
+	if ( !idStr::Icmp( args.GetString( "spawnclass" ), "rvSpawnerProjectile" ) && !args.GetString( "spawner" )[ 0 ] ) {
+		// what comes out of it is its own to count
+		const idStr own = name + "_spawner";
+		if ( !gameLocal.FindEntity( own ) ) {
+			idDict spawner;
+			spawner.Set( "classname", spawnArgs.GetString( "def_spawner" ) );
+			spawner.Set( "name", own );
+			spawner.SetVector( "origin", physicsObj.GetOrigin() );
+			gameLocal.SpawnEntityDef( spawner );
+		}
+		args.Set( "spawner", own );
+	}
 	if ( animator.GetJointHandle( jointName ) == INVALID_JOINT ) {
 		jointName = "";
 	}
@@ -3392,21 +3455,40 @@ void idAI::Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animN
 	if ( AI_DEAD ) {
 		return;
 	}
+	Quake4OutOfThrough();
 	quake4_ai_order( &quake4Mind, kind, loop, endWithIdle, idMath::FtoiFast( blendFrames ), distance );
+	quake4Mind.mind_boss.beam_kind = 0;
 	quake4OrderEnt = ent;
 	quake4OrderAnim = animName;
+	if ( !torsoAnim.state.Length() ) {
+		// has not had its first turn yet: its init looks for this
+		return;
+	}
 	SetState( kind == QUAKE4_AI_ORDER_NONE ? "state_Idle" : "state_Ordered" );
 }
 
 void idAI::Event_Quake4Action( void ) {
 	const idActor *target = enemy.GetEntity();
 	int action = -1;
-	if ( target ) {
+	const int walkUntil = quake4Mind.mind_boss.boss_walk_until;
+	if ( walkUntil && ( gameLocal.time >= walkUntil || Quake4InTether() || quake4Mind.move_none || gameLocal.time < quake4Mind.tether_retry ) ) {
+		quake4Mind.mind_boss.boss_walk_until = 0;
+	}
+	if ( target && quake4Mind.mind_boss.boss_walk_until && gameLocal.time < quake4Mind.tether_act + 3000
+			&& ( target->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() > Square( 128.0f ) ) {
+		// told to be somewhere else, it does not stay to fight, only does
+		// something now and then
+		target = NULL;
+	}
+	if ( target && !quake4Mind.mind_boss.boss_pattern && !IsHidden() ) {
 		// between the two of them, not their centers
 		const float range = ( target->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast()
 			- 0.5f * ( target->GetPhysics()->GetBounds()[ 1 ].x + physicsObj.GetBounds()[ 1 ].x );
 		action = quake4_ai_choose( &quake4Mind, gameLocal.time, range, AI_ENEMY_VISIBLE, AI_DAMAGE );
 		AI_DAMAGE = false;
+	}
+	if ( action >= 0 ) {
+		quake4Mind.tether_act = gameLocal.time;
 	}
 	if ( action >= 0 && !idStr::Icmp( quake4_ai_action_name( action ), "whipAttack" ) ) {
 		// where it is now: whoever goes on is not hit
@@ -3576,6 +3658,9 @@ void idAI::Quake4SetTether( idEntity *tether ) {
 		StopMove( MOVE_STATUS_DONE );
 	}
 	quake4Mind.tether_retry = 0;
+	quake4Mind.tether_met = 0;
+	quake4Mind.tether_act = gameLocal.time;
+	quake4Mind.mind_boss.boss_walk_until = quake4Tether.GetEntity() ? gameLocal.time + 10000 : 0;
 	if ( !tether ) {
 		return;
 	}
@@ -3593,10 +3678,48 @@ void idAI::Quake4SetPassive( bool passive ) {
 	}
 }
 
+void idAI::Quake4Enter( void ) {
+	if ( IsHidden() && health > 0 && quake4Mind.order_active ) {
+		Event_BecomeSolid();
+		Show();
+	}
+}
+
 bool idAI::Quake4InTether( void ) const {
 	const idEntity *tether = quake4Tether.GetEntity();
 
 	return !tether || static_cast<const idQuake4Tether *>( tether )->Out( physicsObj.GetOrigin() ) <= 0.0f;
+}
+
+/*
+=====================
+idAI::Quake4FlyTo
+
+Where one that flies was told to go: the place itself if nothing is in
+between, or the next on its way
+=====================
+*/
+bool idAI::Quake4FlyTo( idVec3 &place ) {
+	const idEntity *goal = quake4Mind.order_kind == QUAKE4_AI_ORDER_MOVE && quake4Mind.order_active ? quake4OrderEnt.GetEntity()
+		: ( quake4Mind.tether_going ? quake4Tether.GetEntity() : NULL );
+	trace_t tr;
+
+	if ( !goal || move.moveCommand <= MOVE_NONE || move.moveCommand == MOVE_FACE_ENEMY || move.moveCommand == MOVE_FACE_ENTITY ) {
+		return false;
+	}
+	place = goal->GetPhysics()->GetOrigin();
+	gameLocal.clip.Translation( tr, physicsObj.GetOrigin(), place, physicsObj.GetClipModel(), mat3_identity, MASK_SOLID, this );
+	if ( tr.fraction < 1.0f && ( tr.endpos - place ).LengthSqr() > Square( 32.0f ) ) {
+		idVec3 next;
+		if ( GetMovePos( next ) ) {
+			place = next;
+		}
+	}
+	return true;
+}
+
+bool idAI::Quake4MetTether( void ) const {
+	return quake4Tether.GetEntity() ? Quake4InTether() : gameLocal.time < quake4Mind.tether_met;
 }
 
 /*
@@ -3628,6 +3751,7 @@ void idAI::Event_Quake4Tether( void ) {
 			StopMove( MOVE_STATUS_DONE );
 			if ( out <= 0.0f && ( ent->spawnArgs.GetBool( "autoBreak" ) || ent->spawnArgs.GetBool( "tetherautobreak" ) ) ) {
 				quake4Tether = NULL;
+				quake4Mind.tether_met = gameLocal.time + 1000;
 			}
 		}
 	} else if ( out > 0.0f && gameLocal.time >= quake4Mind.tether_retry ) {
@@ -3646,6 +3770,13 @@ void idAI::Event_Quake4Tether( void ) {
 }
 
 void idAI::Event_Quake4Follow( void ) {
+	if ( spawnArgs.GetString( "leader" )[ 0 ] ) {
+		// whoever its level says, once
+		quake4Leader = gameLocal.FindEntity( spawnArgs.GetString( "leader" ) );
+		if ( quake4Leader.GetEntity() ) {
+			spawnArgs.Set( "leader", "" );
+		}
+	}
 	idEntity *leader = quake4Leader.GetEntity();
 	int pace = 0;
 
@@ -3662,9 +3793,9 @@ void idAI::Event_Quake4Follow( void ) {
 }
 
 void idAI::Event_Quake4Order( int which ) {
-	const int values[] = { quake4Mind.order_kind, quake4Mind.order_loop, quake4Mind.order_end_idle, quake4Mind.order_blend, quake4Mind.mind_passive };
+	const int values[] = { quake4Mind.order_kind, quake4Mind.order_loop, quake4Mind.order_end_idle, quake4Mind.order_blend, quake4Mind.mind_passive, gameLocal.time < quake4Mind.order_until };
 
-	idThread::ReturnInt( which >= 0 && which < 5 ? values[ which ] : 0 );
+	idThread::ReturnInt( which >= 0 && which < 6 ? values[ which ] : 0 );
 }
 
 void idAI::Event_Quake4OrderAnim( void ) {
@@ -3691,6 +3822,10 @@ void idAI::Event_Quake4OrderMove( void ) {
 }
 
 void idAI::Event_Quake4OrderFace( void ) {
+	if ( quake4Mind.order_kind == QUAKE4_AI_ORDER_JUMP ) {
+		TurnToward( quake4Mind.order_distance );
+		return;
+	}
 	FaceEntity( quake4OrderEnt.GetEntity() );
 }
 
@@ -3702,22 +3837,43 @@ void idAI::Event_Quake4OrderNear( void ) {
 }
 
 void idAI::Event_Quake4OrderDone( void ) {
+	Quake4OutOfThrough();
 	quake4_ai_order_done( &quake4Mind );
 }
 
 void idAI::Event_Quake4RunKey( const char *keyName ) {
+	Quake4RunKey( keyName );
+}
+
+// the number of the thread it runs in, or 0
+int idAI::Quake4RunKey( const char *keyName ) {
 	const char *funcname = spawnArgs.GetString( keyName );
 	const function_t *func = funcname[ 0 ] ? gameLocal.program.FindFunction( funcname ) : NULL;
 
+	if ( !func && funcname[ 0 ] ) {
+		// a def has the name alone: it is where those are that the level gives it
+		static const char * const others[] = { "script_init", "script_death" };
+		for ( int i = 0; i < 2 && !func; i++ ) {
+			idStr where = spawnArgs.GetString( others[ i ] );
+			const int end = where.Find( "::" );
+			if ( end > 0 ) {
+				func = gameLocal.program.FindFunction( where.Left( end + 2 ) + funcname );
+			}
+		}
+	}
 	if ( func ) {
 		idThread *thread = new idThread();
+		// levels end one by its name
+		thread->SetThreadName( func->Name() );
 		if ( func->type->NumParameters() == 1 ) {
 			thread->CallFunction( this, func, false );
 		} else {
 			thread->CallFunction( func, false );
 		}
 		thread->DelayedStart( 0 );
+		return thread->GetThreadNum();
 	}
+	return 0;
 }
 
 void idAI::Event_ScriptedAnim( const char *animName, float blendFrames, float loop, float endWithIdle ) {
@@ -3731,6 +3887,19 @@ void idAI::Event_ScriptedAnim( const char *animName, float blendFrames, float lo
 		Show();
 	}
 	Quake4Order( QUAKE4_AI_ORDER_ANIM, NULL, animName, loop != 0.0f, endWithIdle != 0.0f, blendFrames, 0.0f );
+	if ( quake4Mind.order_active && !loop && physicsObj.GetClipMask()
+			&& gameLocal.clip.Contents( physicsObj.GetOrigin(), physicsObj.GetClipModel(), mat3_identity, CONTENTS_SOLID | CONTENTS_MONSTERCLIP, this ) ) {
+		// where characters are not to go, that it comes out of
+		quake4Mind.order_through = physicsObj.GetClipMask();
+		physicsObj.SetClipMask( 0 );
+	}
+}
+
+void idAI::Quake4OutOfThrough( void ) {
+	if ( quake4Mind.order_through ) {
+		physicsObj.SetClipMask( quake4Mind.order_through );
+		quake4Mind.order_through = 0;
+	}
 }
 
 void idAI::Event_ScriptedMove( idEntity *ent, float minDist, float endWithIdle ) {
@@ -3739,6 +3908,22 @@ void idAI::Event_ScriptedMove( idEntity *ent, float minDist, float endWithIdle )
 
 void idAI::Event_ScriptedFace( idEntity *ent, float endWithIdle ) {
 	Quake4Order( QUAKE4_AI_ORDER_FACE, ent, "", false, endWithIdle != 0.0f, 0.0f, 0.0f );
+}
+
+void idAI::Event_ScriptedJumpDown( float yaw ) {
+	if ( animator.HasAnim( "jumpdown_start" ) ) {
+		Quake4Order( QUAKE4_AI_ORDER_JUMP, NULL, "jumpdown", false, true, 0.0f, yaw );
+	}
+}
+
+// what a place says is to be done there, for as long as it says
+void idAI::Event_ScriptedAction( idEntity *ent, float endWithIdle ) {
+	const char *action = ent ? ent->spawnArgs.GetString( "action" ) : "";
+
+	if ( action[ 0 ] && animator.HasAnim( action ) ) {
+		Quake4Order( QUAKE4_AI_ORDER_ANIM, ent, action, false, endWithIdle != 0.0f, 4.0f, 0.0f );
+		quake4Mind.order_until = gameLocal.time + SEC2MS( ent->spawnArgs.GetFloat( "duration" ) );
+	}
 }
 
 void idAI::Event_ScriptedStop( void ) {
@@ -3792,4 +3977,376 @@ void idAI::Event_SetUndying( float yes ) {
 
 void idAI::Event_TakeDamage( float yes ) {
 	fl.takedamage = yes != 0.0f;
+}
+
+/*
+===============================================================================
+
+	Its bosses, that a level has go through a fight one move after another.
+	Which is next is chosen in quake4_ai.c.
+
+===============================================================================
+*/
+
+void idAI::Event_Quake4Boss( void ) {
+	quake4_ai_move_t next = QUAKE4_AI_MOVE_NONE;
+
+	if ( quake4Mind.mind_boss.boss_walk_until && ( Quake4InTether() || quake4Mind.move_none ) ) {
+		quake4Mind.mind_boss.boss_walk_until = 0;
+	}
+	if ( health > 0 && !IsHidden() ) {
+		next = quake4_ai_boss_take( &quake4Mind.mind_boss, gameLocal.time );
+	}
+	idThread::ReturnString( quake4_ai_boss_anim( next ) );
+}
+
+void idAI::Event_Quake4Air( void ) {
+	idThread::ReturnInt( quake4Mind.mind_boss.boss_air );
+}
+
+void idAI::Event_Quake4SetNextAction( const char *action ) {
+	quake4_ai_boss_t &boss = quake4Mind.mind_boss;
+	bool accepted = false;
+
+	if ( health <= 0 || boss.boss_form == 1 ) {
+		idThread::ReturnFloat( 0.0f );
+		return;
+	}
+	if ( boss.boss_thread ) {
+		if ( idThread::GetThread( boss.boss_thread ) ) {
+			idThread::ReturnFloat( 0.0f );
+			return;
+		}
+		// the level is through with it, and may have left it as it was
+		boss.boss_thread = 0;
+		boss.boss_busy = 0;
+		if ( quake4Mind.order_kind != QUAKE4_AI_ORDER_NONE && ( quake4Mind.order_loop || !quake4Mind.order_active ) ) {
+			Quake4Order( QUAKE4_AI_ORDER_NONE, NULL, "", false, false, 0.0f, 0.0f );
+		}
+	}
+	if ( !quake4Mind.order_active ) {
+		accepted = quake4_ai_boss_ask( &boss, action ) != 0;
+	}
+	idThread::ReturnFloat( accepted ? 1.0f : 0.0f );
+}
+
+void idAI::Event_Quake4EnablePatternMode( void ) {
+	quake4Mind.mind_boss.boss_pattern = 1;
+	quake4Hunts = true;
+}
+
+void idAI::Event_Quake4AllowMoreSpawns( void ) {
+	quake4Mind.mind_boss.boss_spawns = animator.HasAnim( quake4_ai_boss_anim( QUAKE4_AI_MOVE_SPAWN ) );
+}
+
+void idAI::Event_Quake4ToggleCornerState( float cornered ) {
+	quake4Mind.mind_boss.boss_cornered = cornered != 0.0f && spawnArgs.GetString( "script_teleport" )[ 0 ] != '\0';
+}
+
+void idAI::Event_Quake4ForceTakeoff( void ) {
+	if ( !quake4Mind.mind_boss.boss_air ) {
+		quake4Mind.mind_boss.boss_flight = QUAKE4_AI_MOVE_TAKEOFF;
+	}
+	quake4Hunts = true;
+}
+
+void idAI::Event_Quake4ForceLanding( void ) {
+	if ( quake4Mind.mind_boss.boss_air ) {
+		quake4Mind.mind_boss.boss_flight = QUAKE4_AI_MOVE_LAND;
+	}
+}
+
+void idAI::Event_Quake4ForceWalkMode( void ) {
+	quake4Mind.mind_boss.boss_flight = 0;
+	Quake4SetAir( false );
+}
+
+// no level lets it: they all say when it is to fly and when not
+void idAI::Event_Quake4AllowAutopilot( float allow ) {
+	quake4Hunts = true;
+}
+
+void idAI::Event_Quake4SetBattleStage( float stage ) {
+	quake4Mind.mind_boss.boss_stage = idMath::FtoiFast( stage );
+}
+
+void idAI::Event_Quake4IsTethered( void ) {
+	idThread::ReturnFloat( quake4Tether.GetEntity() ? 1.0f : 0.0f );
+}
+
+void idAI::Event_Quake4IsWithinTether( void ) {
+	idThread::ReturnFloat( Quake4InTether() ? 1.0f : 0.0f );
+}
+
+void idAI::Event_Quake4SetScript( const char *when, const char *function ) {
+	spawnArgs.Set( va( "script_%s", when ), function );
+}
+
+void idAI::Event_Quake4DisableDamage( void ) {
+	fl.takedamage = false;
+}
+
+void idAI::Quake4SetAir( bool air ) {
+	quake4Mind.mind_boss.boss_air = air;
+	StopMove( MOVE_STATUS_DONE );
+	Event_SetMoveType( air ? MOVETYPE_FLY : MOVETYPE_ANIM );
+	physicsObj.SetLinearVelocity( vec3_zero );
+	if ( air ) {
+		StartSound( "snd_fly", SND_CHANNEL_AMBIENT, 0, false, NULL );
+	} else {
+		StopSound( SND_CHANNEL_AMBIENT, false );
+	}
+}
+
+/*
+=====================
+idAI::Quake4Falls
+
+One whose legs come off does not die with them, and one the story has the
+better of the player does not either
+=====================
+*/
+bool idAI::Quake4Falls( void ) {
+	quake4_ai_boss_t &boss = quake4Mind.mind_boss;
+
+	if ( !boss.boss_pattern || boss.boss_form || !spawnArgs.GetString( "surface_legs" )[ 0 ] ) {
+		return false;
+	}
+	boss.boss_form = 1;
+	boss.boss_next = 0;
+	boss.boss_spawns = 0;
+	boss.boss_cornered = 0;
+	boss.beam_kind = 0;
+	quake4_ai_order( &quake4Mind, QUAKE4_AI_ORDER_NONE, 0, 0, 0, 0.0f );
+	StopSound( SND_CHANNEL_VOICE, false );
+	StopMove( MOVE_STATUS_DONE );
+	fl.takedamage = false;
+	Quake4RunKey( "script_death" );
+	if ( spawnArgs.GetBool( "junior" ) ) {
+		// its level looks for this
+		health = 0;
+		SetState( "state_Win" );
+	} else {
+		health = 1;
+		SetState( "state_Down" );
+	}
+	return true;
+}
+
+void idAI::Event_Quake4Separate( void ) {
+	if ( quake4Mind.mind_boss.boss_form == 1 ) {
+		SetState( "state_Rise" );
+	}
+}
+
+// what it stood on stays there
+void idAI::Quake4LeaveLegs( void ) {
+	const char *surface = spawnArgs.GetString( "surface_legs" );
+	const idStr legsClass = va( "%s_legs", spawnArgs.GetString( "classname" ) );
+	idEntity *legs = NULL;
+
+	ShowMeshes( surface, false );
+	if ( gameLocal.FindEntityDefDict( legsClass, false ) ) {
+		idDict args;
+		args.Set( "classname", legsClass );
+		args.SetVector( "origin", physicsObj.GetOrigin() );
+		args.SetFloat( "angle", current_yaw );
+		args.Set( "anim", "idle" );
+		gameLocal.SpawnEntityDef( args, &legs );
+	}
+	if ( legs ) {
+		legs->GetPhysics()->SetContents( 0 );
+		legs->fl.takedamage = false;
+		spawnArgs.Set( "legs_name", legs->name );
+	}
+}
+
+void idAI::Event_Quake4BossStep( int step ) {
+	quake4_ai_boss_t &boss = quake4Mind.mind_boss;
+
+	switch ( step ) {
+		case 1:
+			boss.boss_thread = Quake4RunKey( "script_recharge" );
+			break;
+		case 2:
+		case 3:
+			Quake4SetAir( step == 2 );
+			break;
+		case 4:
+			boss.wave_start = gameLocal.time;
+			boss.wave_hit = 0;
+			memcpy( boss.wave_origin, physicsObj.GetOrigin().ToFloatPtr(), sizeof( boss.wave_origin ) );
+			gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_stomp_wave" ), physicsObj.GetOrigin(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
+			gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_camshake" ), physicsObj.GetOrigin(), mat3_identity );
+			break;
+		case 5:
+		case 6:
+			boss.beam_kind = step - 4;
+			boss.beam_until = gameLocal.time + 6000;
+			boss.beam_next = gameLocal.time;
+			boss.beam_yaw = current_yaw;
+			if ( step == 5 ) {
+				// comes from beside whoever it is after
+				boss.beam_yaw += gameLocal.random.RandomInt( 2 ) ? 45.0f : -45.0f;
+			}
+			Quake4PlayEffect( "fx_sweep_muzzle", "claw_muzzle", false );
+			StartSound( "snd_laser_start", SND_CHANNEL_WEAPON, 0, false, NULL );
+			break;
+		case 7:
+			if ( boss.beam_kind ) {
+				StartSound( "snd_laser_end", SND_CHANNEL_WEAPON, 0, false, NULL );
+			}
+			boss.beam_kind = 0;
+			break;
+		case 8:
+			Event_BecomeNonSolid();
+			Hide();
+			if ( !Quake4RunKey( "script_teleport" ) ) {
+				Event_BecomeSolid();
+				Show();
+			}
+			break;
+		case 9:
+			Quake4LeaveLegs();
+			boss.boss_form = 2;
+			Quake4SetAir( true );
+			fl.takedamage = true;
+			Quake4RunKey( "script_init" );
+			break;
+		case 10:
+			Quake4PlayEffect( "fx_burn_particles", spawnArgs.GetString( "joint_chestOffset", "chest" ), false );
+			Quake4PlayEffect( "fx_burn_particles_chest", spawnArgs.GetString( "joint_chestOffset", "chest" ), false );
+			break;
+		default:
+			break;
+	}
+}
+
+/*
+=====================
+idAI::Quake4Boss
+
+Every frame, while there is a beam or a wave of it
+=====================
+*/
+void idAI::Quake4Boss( void ) {
+	quake4_ai_boss_t &boss = quake4Mind.mind_boss;
+
+	if ( boss.wave_start ) {
+		const idVec3 from( boss.wave_origin[ 0 ], boss.wave_origin[ 1 ], boss.wave_origin[ 2 ] );
+		for ( int i = 0; i < gameLocal.numClients && i < 32; i++ ) {
+			idEntity *ent = gameLocal.entities[ i ];
+			if ( !ent || !ent->IsType( idPlayer::Type ) || ent->health <= 0 || ( boss.wave_hit & ( 1 << i ) ) || !ent->GetPhysics()->HasGroundContacts() ) {
+				continue;
+			}
+			idVec3 way = ent->GetPhysics()->GetOrigin() - from;
+			const float up = way.z;
+			way.z = 0.0f;
+			if ( idMath::Fabs( up ) < 64.0f && quake4_ai_wave_under( boss.wave_start, gameLocal.time, way.Normalize() ) ) {
+				boss.wave_hit |= 1 << i;
+				ent->Damage( this, this, way, spawnArgs.GetString( "def_makron_stomp_damage", "damage_monster_base" ), 1.0f, INVALID_JOINT );
+			}
+		}
+		if ( quake4_ai_wave_over( boss.wave_start, gameLocal.time ) ) {
+			boss.wave_start = 0;
+		}
+	}
+
+	if ( !boss.beam_kind ) {
+		return;
+	}
+	idVec3 muzzle;
+	idMat3 axis;
+	const jointHandle_t joint = animator.GetJointHandle( "claw_muzzle" );
+	if ( gameLocal.time >= boss.beam_until || health <= 0 || IsHidden() || !GetJointWorldTransform( joint, gameLocal.time, muzzle, axis ) ) {
+		boss.beam_kind = 0;
+		return;
+	}
+	const idActor *target = enemy.GetEntity();
+	idVec3 way = viewAxis[ 0 ];
+	if ( target ) {
+		way = target->GetPhysics()->GetAbsBounds().GetCenter() - muzzle;
+	}
+	const float down = way.ToAngles().pitch;
+	if ( boss.beam_kind == 1 ) {
+		// all of it turns, and not as fast as one can run
+		boss.beam_yaw = quake4_ai_turn( boss.beam_yaw, way.ToYaw(), 40.0f * MS2SEC( gameLocal.msecPrecise ) );
+		current_yaw = ideal_yaw = idMath::AngleNormalize180( boss.beam_yaw );
+	} else {
+		boss.beam_yaw = axis[ 0 ].ToYaw();
+	}
+	const idVec3 dir = idAngles( down, boss.beam_yaw, 0.0f ).ToForward();
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, muzzle, muzzle + dir * 4096.0f, MASK_SHOT_RENDERMODEL, this );
+	if ( !gameLocal.quake4Effects->IsPlaying( boss.beam_effect ) ) {
+		boss.beam_effect = gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( "fx_sweep_fly" ), this, joint, vec3_origin, mat3_identity, true );
+		gameLocal.quake4Effects->Aim( boss.beam_effect );
+	}
+	gameLocal.quake4Effects->SetEnd( boss.beam_effect, tr.endpos );
+	gameLocal.quake4Effects->Keep( boss.beam_effect, 100 );
+	while ( gameLocal.time >= boss.beam_next ) {
+		boss.beam_next += 200;
+		if ( tr.fraction >= 1.0f ) {
+			continue;
+		}
+		gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_sweep_impact" ), tr.endpos, tr.c.normal.ToMat3() );
+		idEntity *hit = gameLocal.entities[ tr.c.entityNum ];
+		if ( hit && hit->fl.takedamage ) {
+			hit->Damage( this, this, dir, spawnArgs.GetString( "def_makron_sweep_damage", "damage_lightninggun" ), 1.0f, INVALID_JOINT );
+		}
+	}
+}
+
+/*
+=====================
+idAI::Quake4Woken
+
+Activated: it goes for who its level says, or for the player without having
+seen him
+=====================
+*/
+void idAI::Quake4Woken( void ) {
+	idEntity *foe = spawnArgs.GetString( "enemy" )[ 0 ] ? gameLocal.FindEntity( spawnArgs.GetString( "enemy" ) ) : NULL;
+
+	if ( quake4Mind.mind_passive ) {
+		return;
+	}
+	if ( spawnArgs.GetBool( "forceEnemy" ) ) {
+		quake4Hunts = true;
+	}
+	if ( foe && foe->IsType( idActor::Type ) && foe->health > 0 && ( ReactionTo( foe ) & ATTACK_ON_SIGHT ) ) {
+		SetEnemy( static_cast<idActor *>( foe ) );
+	}
+}
+
+/*
+=====================
+idAI::Quake4Regenerate
+=====================
+*/
+void idAI::Quake4Regenerate( void ) {
+	const int most = spawnArgs.GetInt( "health" );
+
+	if ( gameLocal.time < quake4Mind.regen_next ) {
+		return;
+	}
+	quake4Mind.regen_next = gameLocal.time + 1000;
+	if ( health > 0 && health < most ) {
+		health = Min( most, health + quake4Mind.regen_rate );
+	}
+}
+
+// the mission does not go on without some of them
+void idAI::Quake4MissionLost( void ) {
+	idDict args;
+
+	if ( !spawnArgs.GetString( "objectivetitle_failed" )[ 0 ] ) {
+		return;
+	}
+	args.Set( "objectivetitle", spawnArgs.GetString( "objectivetitle_failed" ) );
+	args.Set( "objectivetext", spawnArgs.GetString( "objectivetext_failed" ) );
+	idEntity *failure = gameLocal.SpawnEntityType( idQuake4Failure::Type, &args );
+	if ( failure ) {
+		failure->ProcessEvent( &EV_Activate, this );
+	}
 }
