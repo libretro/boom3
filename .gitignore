@@ -50,3 +50,10 @@ tools/d3d_shaders/hlsl/
 tools/quake4_fx/quake4_fx_test
 /tools/vk_cache/vk_cache_test
 /tools/quake4_debris/quake4_debris_test
+/tools/metal_host/metal_host
+/tools/metal_host/metal_host_mac
+/tools/metal_host/libmtlsim.a
+/tools/metal_host/pick_check
+/tools/metal_host/native/
+/tools/metal_host/pictures/
+/tools/metal_host/*.ppm

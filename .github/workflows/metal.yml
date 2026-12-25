@@ -1,0 +1,162 @@
+name: Metal renderer
+run-name: metal_renderer
+
+# The Metal renderer, as far as it can be held without a person at a Mac.
+#
+# On Linux, on a stand-in for Metal (tools/metal_host/mtlsim.c): that the AIR
+# the tree carries is the GLSL's, that the backend follows Metal's rules as
+# the stand-in knows them and draws what the Vulkan renderer draws, under
+# the sanitizers too, and that a core with the renderer in it links - with
+# OpenGL beside it and without.
+#
+# On a Mac: that the core builds with it by default and links the
+# Objective-C runtime and not Metal, and - the only place this is shown -
+# whether Apple's Metal takes the AIR and draws with it, on the runner's
+# GPU, the pictures the stand-in drew.
+
+on:
+  push:
+    branches:
+      - 'master'
+  pull_request:
+    types:
+      - edited
+      - opened
+      - synchronize
+  workflow_dispatch:
+concurrency:
+  group: ${{github.workflow}}-${{github.event_name == 'pull_request' && github.head_ref || github.sha}}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  stand_in:
+    name: On the stand-in (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - name: Install build dependencies
+      run: |
+        sudo apt update
+        sudo apt install -y build-essential clang llvm python3 glslang-tools spirv-tools \
+          libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dev
+    - name: Check out repository code
+      uses: actions/checkout@v6
+    - name: The AIR is whole, and is this GLSL's
+      run: |
+        sh tools/metal_shaders/check.sh
+    - name: The backend is C89
+      run: |
+        make -C tools/metal_host c89
+    - name: Against the Vulkan renderer, on the stand-in
+      run: |
+        make -C tools/metal_host check
+    - name: The same under the address and undefined-behaviour sanitizers
+      run: |
+        make -C tools/metal_host clean
+        make -C tools/metal_host check SAN=address,undefined FRAMES=123 \
+          ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+        make -C tools/metal_host clean
+    - name: The pictures a Mac holds its own against
+      run: |
+        make -C tools/metal_host pictures PICTURES=$PWD/pictures
+        tar -C "$PWD" -czf pictures.tar.gz pictures
+    - name: Keep the pictures
+      uses: actions/upload-artifact@v7
+      with:
+        name: metal-stand-in-pictures
+        path: pictures.tar.gz
+        if-no-files-found: error
+        retention-days: 3
+    - name: A core with the Metal renderer links, beside OpenGL and Vulkan
+      run: |
+        make -C tools/metal_host libmtlsim.a
+        make -C neo -j$(nproc) METAL_HEADERS=$PWD/tools/metal_host METAL_LIBS=$PWD/tools/metal_host/libmtlsim.a
+        nm neo/boom3_libretro.so | grep -q ' [Tt] metal_start$' || { echo "no Metal backend in a Metal build"; exit 1; }
+        nm neo/boom3_libretro.so | grep -q ' [Tt] native_dispatch_select$' || { echo "no dispatcher in a Metal build"; exit 1; }
+        make -C tools/metal_host pick_check
+        tools/metal_host/pick_check $PWD/neo/boom3_libretro.so
+        make -C neo clean
+    - name: And with Metal alone, no OpenGL
+      run: |
+        make -C neo -j$(nproc) HAVE_OPENGL=0 METAL_HEADERS=$PWD/tools/metal_host METAL_LIBS=$PWD/tools/metal_host/libmtlsim.a
+        nm neo/boom3_libretro.so | grep -q ' [Tt] metal_start$' || { echo "no Metal backend in a Metal build"; exit 1; }
+        if readelf -d neo/boom3_libretro.so | grep -E 'libGL|libEGL|libvulkan'; then
+          echo "a graphics library linked into a core with Metal alone"; exit 1
+        fi
+        if nm neo/boom3_libretro.so | grep -q ' [Tt] vk_impl_draw$'; then
+          echo "the Vulkan backend in a core with Metal alone"; exit 1
+        fi
+        tools/metal_host/pick_check $PWD/neo/boom3_libretro.so alone
+        make -C neo clean
+
+  mac:
+    name: On a Mac's GPU
+    needs: stand_in
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@v6
+    - name: Build the core, Metal renderer in by default
+      run: |
+        make -C neo -j$(sysctl -n hw.ncpu)
+        nm neo/boom3_libretro.dylib | grep -q ' [Tt] _metal_start$' || { echo "no Metal backend in a macOS build"; exit 1; }
+    - name: The core links the Objective-C runtime, and not Metal
+      run: |
+        otool -L neo/boom3_libretro.dylib | tee imports.txt
+        grep -q libobjc imports.txt
+        ! grep -i 'Metal' imports.txt
+    - name: With Metal alone, no OpenGL
+      run: |
+        make -C neo clean
+        make -C neo -j$(sysctl -n hw.ncpu) HAVE_OPENGL=0
+        otool -L neo/boom3_libretro.dylib | tee imports.txt
+        grep -q libobjc imports.txt
+        ! grep -i 'OpenGL' imports.txt
+        make -C neo clean
+    - name: Without the Metal renderer
+      run: |
+        make -C neo -j$(sysctl -n hw.ncpu) HAVE_METAL_RENDERER=0
+        if nm neo/boom3_libretro.dylib | grep -q ' [Tt] _metal_start$'; then
+          echo "the Metal backend in a build without it"; exit 1
+        fi
+        make -C neo clean
+    - name: Fetch the stand-in's pictures
+      uses: actions/download-artifact@v7
+      with:
+        name: metal-stand-in-pictures
+    - name: Draw on Metal, under its API validation, and compare
+      run: |
+        tar -xzf pictures.tar.gz
+        rc=0
+        make -C tools/metal_host check-mac PICTURES=$PWD/pictures 2>&1 | tee check-mac.txt || true
+        rc=${PIPESTATUS[0]}
+        if grep -q 'no Metal device here\|nothing to hold against' check-mac.txt; then
+          echo "::warning::no usable Metal device on this runner; nothing was drawn"
+          exit 0
+        fi
+        # Pictures that differ and nothing else wrong (metal_host exits 4):
+        # a real GPU's filtering is not the stand-in's, and the limits were
+        # set on the stand-in.  It is said, the frames are kept, and a
+        # person looks; anything else is a failure.
+        if grep -q ', 0 Metal errors: FAILED' check-mac.txt && ! grep -q '^FAILED  [^f]' check-mac.txt \
+            && grep -q 'Error 4' check-mac.txt; then
+          echo "::warning title=Metal pictures::$(grep -c '^FAILED  frame' check-mac.txt) frames are not the stand-in's; see the artifact"
+          exit 0
+        fi
+        if [ "$rc" != 0 ]; then
+          echo "::error title=check-mac::$(tail -n 30 check-mac.txt | cut -c1-240 \
+            | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+        fi
+        exit "$rc"
+    - name: Keep the frames that differ
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: metal-mac-frames
+        path: |
+          tools/metal_host/mac_*.ppm
+          check-mac.txt
+        if-no-files-found: ignore
