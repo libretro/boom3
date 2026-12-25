@@ -2295,12 +2295,32 @@ bool idQuake4Spawner::SpawnOne( const idVec3 *at ) {
 	idEntity *ent;
 	int seen = 0, num = 0;
 
+	// those that wait among its targets come first, and are some of its number
+	for ( int i = 0; i < targets.Num() && !at; i++ ) {
+		ent = targets[ i ].GetEntity();
+		if ( ent && ent->IsType( idAI::Type ) && ent->health > 0 && ent->IsHidden() ) {
+			ent->ProcessEvent( &EV_Activate, this );
+			if ( ent->IsHidden() ) {
+				continue;
+			}
+			if ( spawnArgs.GetString( "fx_spawning" )[ 0 ] ) {
+				gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_spawning" ), ent->GetPhysics()->GetOrigin(), mat3_identity );
+			}
+			if ( spawnArgs.GetBool( "auto_target", "1" ) ) {
+				static_cast<idAI *>( ent )->Quake4Hunt();
+			}
+			Call( "call", this );
+			Call( "call_spawned", ent );
+			return true;
+		}
+	}
+
 	// one of the places the player does not see
 	const int first = targets.Num() ? gameLocal.random.RandomInt( targets.Num() ) : 0;
 	for ( int i = 0; i < targets.Num() && !place && !at; i++ ) {
 		idEntity *target = targets[ ( first + i ) % targets.Num() ].GetEntity();
 
-		if ( !target || target->IsType( idAI::Type ) || target->IsType( idQuake4Tether::Type ) ) {
+		if ( !target || target->IsType( idAI::Type ) || target->IsType( idQuake4Tether::Type ) || target->IsType( idQuake4Spawner::Type ) ) {
 			continue;
 		}
 		num++;

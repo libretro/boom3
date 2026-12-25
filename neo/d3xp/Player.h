@@ -371,6 +371,9 @@ public:
 
 	idFuncMountedObject	*	mountedObject;
 	idEntityPtr<class idQuake4Vehicle>	quake4VehicleFocus;	// the one it could get into
+	idEntityPtr<idEntity>	quake4Friend;			// one that is in the way, and gets passed
+	int						quake4FriendSince;
+	idEntity *				Quake4PassFriend( void );
 	bool					quake4NoObjectives;		// a level has them away for a while, kept with its keys
 	bool					quake4Wrist;			// its list of objectives is up
 	idEntityPtr<idEntity>	quake4Guard;			// takes what hits this one
@@ -822,6 +825,8 @@ private:
 	void				Event_GetPreviousWeapon( void );
 	void				Event_SelectWeapon( const char *weaponName );
 	void					Event_DamageEffect( const char *damageDefName, idEntity *from );
+	void					Event_Quake4EnableTarget( void );
+	void					Event_Quake4DisableTarget( void );
 	void				Event_GetWeaponEntity( void );
 	void				Event_OpenPDA( void );
 	void				Event_PDAAvailable( void );

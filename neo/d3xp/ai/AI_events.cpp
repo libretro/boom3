@@ -3934,11 +3934,7 @@ void idAI::Event_ScriptedAnim( const char *animName, float blendFrames, float lo
 		gameLocal.DPrintf( "no '%s' for '%s' to play\n", animName, name.c_str() );
 		return;
 	}
-	if ( IsHidden() && health > 0 && spawnArgs.GetBool( "cinematic" ) && spawnArgs.GetBool( "hide" ) ) {
-		// its scene is what it waited for
-		Event_BecomeSolid();
-		Show();
-	}
+	Quake4ComeOut();
 	Quake4Order( QUAKE4_AI_ORDER_ANIM, NULL, animName, loop != 0.0f, endWithIdle != 0.0f, blendFrames, 0.0f );
 	if ( quake4Mind.order_active && !loop && physicsObj.GetClipMask()
 			&& gameLocal.clip.Contents( physicsObj.GetOrigin(), physicsObj.GetClipModel(), mat3_identity, CONTENTS_SOLID | CONTENTS_MONSTERCLIP, this ) ) {
@@ -3955,7 +3951,16 @@ void idAI::Quake4OutOfThrough( void ) {
 	}
 }
 
+// being told what to do is what one waited for that a level had hidden
+void idAI::Quake4ComeOut( void ) {
+	if ( IsHidden() && health > 0 && spawnArgs.GetBool( "hide" ) ) {
+		Event_BecomeSolid();
+		Show();
+	}
+}
+
 void idAI::Event_ScriptedMove( idEntity *ent, float minDist, float endWithIdle ) {
+	Quake4ComeOut();
 	Quake4Order( QUAKE4_AI_ORDER_MOVE, ent, "", false, endWithIdle != 0.0f, 0.0f, minDist );
 }
 

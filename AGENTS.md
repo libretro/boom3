@@ -370,6 +370,15 @@ reference frames stay the same.
   after a name are what goes with it (`idTrigger::Quake4Calls`). A name
   without a namespace is looked for in the level's own first and then in
   all. `triggerFirst` is made ready whichever way the player looks.
+- **`inline` scenery is solid** where its level does not say otherwise: the
+  level's own surfaces show it, and its entity is what one walks on.
+- **An order brings a hidden character out.** Nothing else shows those that a
+  script moves or animates. A spawner first brings out the hidden ones among
+  its targets, as part of its `count`.
+- **Whoever fights at the player's side can be walked past** after a push of a
+  moment (`idPlayer::Quake4PassFriend`): their halls are too narrow else.
+- **Nothing a level's screen says may end the game.** Most have a place for
+  a script and no name in it.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

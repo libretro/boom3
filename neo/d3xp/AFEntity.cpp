@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "AFEntity.h"
+#include "ai/AI.h"
 
 /*
 ===============================================================================
@@ -5345,6 +5346,9 @@ CLASS_DECLARATION( idEntity, idQuake4Driver )
 	EVENT( EV_Quake4FireWeapon,		idQuake4Driver::Event_FireWeapon )
 	EVENT( EV_Vehicle_LookAt,			idQuake4Driver::Event_LookAt )
 	EVENT( EV_Vehicle_SetEnemy,				idQuake4Driver::Event_LookAt )
+	EVENT( AI_ScriptedMove,			idQuake4Driver::Event_ScriptedMove )
+	EVENT( EV_Vehicle_ScriptedDone,	idQuake4Driver::Event_ScriptedDone )
+	EVENT( AI_ScriptedStop,			idQuake4Driver::Event_ScriptedStop )
 END_CLASS
 
 idQuake4Driver::idQuake4Driver() {
@@ -5451,4 +5455,17 @@ void idQuake4Driver::Event_FireWeapon( float gun, float seconds ) {
 
 void idQuake4Driver::Event_LookAt( idEntity *ent ) {
 	enemy = ent;
+}
+
+// a script sends it there, and it goes on from there as if something had set it off
+void idQuake4Driver::Event_ScriptedMove( idEntity *dest, float minDist, float endWithIdle ) {
+	place = dest;
+}
+
+void idQuake4Driver::Event_ScriptedDone( void ) {
+	idThread::ReturnInt( !place.GetEntity() || !vehicle.GetEntity() );
+}
+
+void idQuake4Driver::Event_ScriptedStop( void ) {
+	place = NULL;
 }

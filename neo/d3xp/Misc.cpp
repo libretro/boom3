@@ -1568,6 +1568,13 @@ void idStaticEntity::Spawn( void ) {
 
 	// an inline static model will not do anything at all
 	if ( spawnArgs.GetBool( "inline" ) || gameLocal.world->spawnArgs.GetBool( "inlineAllStatics" ) ) {
+		if ( com_quake4 ) {
+			// it is seen as a part of the level, but only here can one walk on it
+			// or be stopped by it
+			idEntity::Hide();
+			GetPhysics()->SetContents( spawnArgs.GetBool( "solid" ) && !spawnArgs.GetBool( "noclipmodel" ) ? CONTENTS_SOLID : 0 );
+			return;
+		}
 		Hide();
 		return;
 	}

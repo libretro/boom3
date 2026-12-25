@@ -822,6 +822,9 @@ private:
 	void					Event_ExitVehicle( float force );
 	void					Event_FireWeapon( float gun, float seconds );
 	void					Event_LookAt( idEntity *ent );
+	void					Event_ScriptedMove( idEntity *dest, float minDist, float endWithIdle );
+	void					Event_ScriptedDone( void );
+	void					Event_ScriptedStop( void );
 };
 
 #endif /* !__GAME_AFENTITY_H__ */

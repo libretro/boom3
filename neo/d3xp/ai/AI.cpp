@@ -2814,7 +2814,7 @@ void idAI::AnimMove( void ) {
 
 	physicsObj.UseFlyMove( false );
 	physicsObj.SetDelta( delta );
-	physicsObj.ForceDeltaMove( disableGravity );
+	physicsObj.ForceDeltaMove( disableGravity || quake4Mind.order_through != 0 );
 
 	RunPhysics();
 
@@ -3200,7 +3200,7 @@ void idAI::FlyMove( void ) {
 	physicsObj.UseFlyMove( true );
 	physicsObj.UseVelocityMove( false );
 	physicsObj.SetDelta( vec3_zero );
-	physicsObj.ForceDeltaMove( disableGravity );
+	physicsObj.ForceDeltaMove( disableGravity || quake4Mind.order_through != 0 );
 	RunPhysics();
 
 	monsterMoveResult_t	moveResult = physicsObj.GetMoveResult();

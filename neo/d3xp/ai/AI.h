@@ -148,6 +148,10 @@ typedef struct predictedPath_s {
 //
 // events
 //
+extern const idEventDef AI_ScriptedMove;
+extern const idEventDef AI_ScriptedStop;
+extern const idEventDef AI_Quake4EnableTarget;
+extern const idEventDef AI_Quake4DisableTarget;
 extern const idEventDef AI_BeginAttack;
 extern const idEventDef AI_EndAttack;
 extern const idEventDef AI_MuzzleFlash;
@@ -284,6 +288,7 @@ public:
 	void					Quake4Speak( const char *speech );
 	void					Quake4ReadActions( void );
 	void					Quake4Lock( void );		// shoots at where its enemy is now, for a while
+	void					Quake4ComeOut( void );
 	void					Quake4WeaponHit( int damage, int location );
 	virtual int				Quake4Shielded( int damage, const idDict &damageDef, const idVec3 &dir );
 	void					Quake4Talk( void );

@@ -3494,7 +3494,26 @@ bool idEntity::HandleGuiCommands( idEntity *entityGui, const char *cmds ) {
 						token2 += "::" + token3;
 					}
 					const function_t *func = gameLocal.program.FindFunction( token2 );
-					if ( !func ) {
+					if ( com_quake4 ) {
+						// what goes with it stands behind it, and most of its screens have
+						// a place for one and no name in it
+						idStr args;
+						idToken more;
+						while ( src.ReadToken( &more ) ) {
+							if ( more == ";" ) {
+								src.UnreadToken( &more );
+								break;
+							}
+							args += va( "%s ", more.c_str() );
+						}
+						if ( func ) {
+							idThread *thread = new idThread();
+							thread->Quake4Call( args.Length() ? NULL : entityGui, func, args );
+							thread->DelayedStart( 0 );
+						} else if ( token2.Length() ) {
+							gameLocal.Warning( "the screen of '%s' has no function '%s'", entityGui->name.c_str(), token2.c_str() );
+						}
+					} else if ( !func ) {
 						gameLocal.Error( "Can't find function '%s' for gui in entity '%s'", token2.c_str(), entityGui->name.c_str() );
 					} else {
 						idThread *thread = new idThread( func );

@@ -660,7 +660,7 @@ void idInterpreter::EnterFunction( const function_t *func, bool clearStack ) {
 idInterpreter::Quake4EnterCall
 
 With what a level wrote after the name of the function. The first it asks for,
-if that is an entity, is who it is about.
+if that is an entity, is who it is about, or is written too if that is nobody.
 ====================
 */
 void idInterpreter::Quake4EnterCall( idEntity *who, const function_t *func, const char *args ) {
@@ -679,8 +679,11 @@ void idInterpreter::Quake4EnterCall( idEntity *who, const function_t *func, cons
 			case ev_entity:
 			case ev_object:
 				ent = who;
-				if ( i > 0 ) {
-					ent = src.ReadToken( &token ) ? gameLocal.FindEntity( token[ 0 ] == '$' ? token.c_str() + 1 : token.c_str() ) : NULL;
+				if ( i > 0 || !who ) {
+					ent = NULL;
+					if ( src.ReadToken( &token ) && ( token != "$" || src.ReadToken( &token ) ) ) {
+						ent = gameLocal.FindEntity( token[ 0 ] == '$' ? token.c_str() + 1 : token.c_str() );
+					}
 				}
 				Push( ent ? ent->entityNumber + 1 : 0 );
 				break;

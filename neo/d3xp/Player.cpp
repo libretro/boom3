@@ -169,6 +169,8 @@ CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Quake4EnableObjectives,	idPlayer::Event_Quake4EnableObjectives )
 	EVENT( EV_Quake4ExtraProjPass,		idPlayer::Event_Quake4ExtraProjPass )
 	EVENT( EV_Quake4DisableObjectives,	idPlayer::Event_Quake4DisableObjectives )
+	EVENT( AI_Quake4EnableTarget,			idPlayer::Event_Quake4EnableTarget )
+	EVENT( AI_Quake4DisableTarget,			idPlayer::Event_Quake4DisableTarget )
 END_CLASS
 
 const int MAX_RESPAWN_TIME = 10000;
@@ -1254,6 +1256,7 @@ idPlayer::idPlayer() {
 	objectiveSystemOpen		= false;
 	quake4Wrist				= false;
 	quake4NoObjectives		= false;
+	quake4FriendSince		= 0;
 
 	mountedObject			= NULL;
 	enviroSuitLight			= NULL;
@@ -7277,6 +7280,46 @@ void idPlayer::GetAASLocation( idAAS *aas, idVec3 &pos, int &areaNum ) const {
 
 /*
 ==============
+idPlayer::Quake4PassFriend
+
+The trenches and halls of Quake 4 are narrow, and those who fight at the
+player's side stand in them. Who walks against one for a moment gets past him.
+==============
+*/
+idEntity *idPlayer::Quake4PassFriend( void ) {
+	const idBounds box = physicsObj.GetAbsBounds();
+	idEntity *ent = quake4Friend.GetEntity();
+
+	if ( ent && !ent->IsHidden() && ent->GetPhysics()->GetAbsBounds().Expand( 1.0f ).IntersectsBounds( box ) && quake4FriendSince < 0 ) {
+		return ent;
+	}
+	quake4Friend = NULL;
+	const idMat3 view = idAngles( 0.0f, viewAngles.yaw, 0.0f ).ToMat3();
+	idVec3 way = view[ 0 ] * usercmd.forwardmove - view[ 1 ] * usercmd.rightmove;
+	if ( way.Normalize() < 1.0f || physicsObj.GetContents() == 0 ) {
+		quake4FriendSince = 0;
+		return NULL;
+	}
+	trace_t tr;
+	const idVec3 from = physicsObj.GetOrigin() + idVec3( 0.0f, 0.0f, 1.0f );
+	gameLocal.clip.Translation( tr, from, from + way * 6.0f, physicsObj.GetClipModel(), physicsObj.GetClipModel()->GetAxis(), MASK_PLAYERSOLID, this );
+	ent = tr.fraction < 1.0f ? gameLocal.entities[ tr.c.entityNum ] : NULL;
+	if ( !ent || !ent->IsType( idAI::Type ) || ent->health <= 0 || static_cast<idActor *>( ent )->team != team ) {
+		quake4FriendSince = 0;
+		return NULL;
+	}
+	if ( quake4FriendSince <= 0 ) {
+		quake4FriendSince = Max( 1, gameLocal.time );
+	} else if ( gameLocal.time > quake4FriendSince + 350 ) {
+		quake4FriendSince = -1;
+		quake4Friend = ent;
+		return ent;
+	}
+	return NULL;
+}
+
+/*
+==============
 idPlayer::Move
 ==============
 */
@@ -7328,7 +7371,15 @@ void idPlayer::Move( void ) {
 
 	// FIXME: physics gets disabled somehow
 	BecomeActive( TH_PHYSICS );
+	idEntity *passed = com_quake4 ? Quake4PassFriend() : NULL;
+	const int contents = passed ? passed->GetPhysics()->GetContents() : 0;
+	if ( passed ) {
+		passed->GetPhysics()->SetContents( 0 );
+	}
 	RunPhysics();
+	if ( passed ) {
+		passed->GetPhysics()->SetContents( contents );
+	}
 
 	// update our last valid AAS location for the AI
 	SetAASLocation();
@@ -8667,6 +8718,15 @@ bool idPlayer::Quake4ScopeUp( void ) const {
 	const idWeapon *gun = weapon.GetEntity();
 
 	return ( usercmd.buttons & BUTTON_ZOOM ) && !quake4Riding.GetEntity() && gun && gun->Quake4Zooms() && gun->Quake4ZoomGui() && zoomFov.IsDone( gameLocal.time ) && !focusGUIent;
+}
+
+// for scripts, that have the player left alone for a while
+void idPlayer::Event_Quake4EnableTarget( void ) {
+	fl.notarget = false;
+}
+
+void idPlayer::Event_Quake4DisableTarget( void ) {
+	fl.notarget = true;
 }
 
 /*
