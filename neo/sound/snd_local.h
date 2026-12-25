@@ -604,6 +604,7 @@ public:
 
 	static const int		MAX_LOOP_JOINS = 3;
 	int						loopJoins;			// loops come into earshot in this block (AddChannelContribution)
+	void					CountPortalSteps( void );
 	void					ResolveOrigin( const int stackDepth, const soundPortalTrace_t *prevStack, const int soundArea, const float dist, const idVec3& soundOrigin, idSoundEmitterLocal *def );
 	float					FindAmplitude( idSoundEmitterLocal *sound, const int localTime, const idVec3 *listenerPosition, const s_channelType channel, bool shakesOnly );
 
@@ -617,6 +618,9 @@ public:
 	int						listenerPrivateId;
 	idVec3					listenerQU;			// position in "quake units"
 	int						listenerArea;
+	idList<int>				portalSteps;			// from each area to the listener's
+	idList<int>				portalStepsTodo;
+	int						portalStepsArea;		// where the listener was then
 	idStr					listenerAreaName;
 
 	// environmental reverb (replaces the OpenAL EFX slot): per-world DSP,

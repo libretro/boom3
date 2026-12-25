@@ -49,6 +49,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	listenerPrivateId = 0;
 	listenerQU.Zero();
 	listenerArea = 0;
+	portalStepsArea = -1;
 	reverbCachedArea = -2;		// no area resolved yet; -1 is the valid "outside world" value
 	reverbCachedGen = -1;
 	listenerAreaName = "Undefined";
@@ -143,6 +144,7 @@ void idSoundWorldLocal::ClearAllSoundEmitters() {
 		sound->Clear();
 	}
 	localSound = NULL;
+	portalStepsArea = -1;
 }
 
 /*
@@ -569,6 +571,55 @@ void idSoundWorldLocal::MixLoop( int currentSampleTime, int numFrames, float *fi
 //==============================================================================
 
 
+static const int MAX_PORTAL_TRACE_DEPTH = 10;
+
+/*
+===================
+idSoundWorldLocal::CountPortalSteps
+
+How many portals at least are between each area and the one the listener is in.
+Changes only when the listener comes into another area: a closed door is a
+portal too, so doors make no difference.
+===================
+*/
+void idSoundWorldLocal::CountPortalSteps( void ) {
+	const int numAreas = rw->NumAreas();
+	int first = 0;
+	int last = 1;
+
+	if ( portalStepsArea == listenerArea && portalSteps.Num() == numAreas ) {
+		return;
+	}
+	portalStepsArea = listenerArea;
+	portalSteps.SetNum( numAreas, false );
+	portalStepsTodo.SetNum( numAreas, false );
+	for ( int i = 0; i < numAreas; i++ ) {
+		portalSteps[ i ] = MAX_PORTAL_TRACE_DEPTH + 1;
+	}
+	if ( listenerArea >= numAreas ) {
+		// was in a level before this one
+		return;
+	}
+	portalSteps[ listenerArea ] = 0;
+	portalStepsTodo[ 0 ] = listenerArea;
+	while ( first < last ) {
+		const int area = portalStepsTodo[ first++ ];
+		const int steps = portalSteps[ area ] + 1;
+		if ( steps > MAX_PORTAL_TRACE_DEPTH ) {
+			break;
+		}
+		const int numPortals = rw->NumPortalsInArea( area );
+		for ( int p = 0; p < numPortals; p++ ) {
+			const exitPortal_t portal = rw->GetPortal( area, p );
+			const int other = portal.areas[ portal.areas[ 0 ] == area ];
+			if ( portalSteps[ other ] > MAX_PORTAL_TRACE_DEPTH ) {
+				portalSteps[ other ] = steps;
+				portalStepsTodo[ last++ ] = other;
+			}
+		}
+	}
+}
+
 /*
 ===================
 idSoundWorldLocal::ResolveOrigin
@@ -584,8 +635,6 @@ If there is no path through open portals from the sound to the listener, def->di
 set at maxDistance
 ===================
 */
-static const int MAX_PORTAL_TRACE_DEPTH = 10;
-
 void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTrace_t *prevStack, const int soundArea, const float dist, const idVec3& soundOrigin, idSoundEmitterLocal *def ) {
 
 	if ( dist >= def->distance ) {
@@ -604,6 +653,16 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 
 	if ( stackDepth == MAX_PORTAL_TRACE_DEPTH ) {
 		// don't spend too much time doing these calculations in big maps
+		return;
+	}
+
+	if ( stackDepth + portalSteps[ soundArea ] > MAX_PORTAL_TRACE_DEPTH ) {
+		// there are too few steps left to come to the listener
+		return;
+	}
+
+	if ( dist + ( soundOrigin - listenerQU ).Length() * 0.998f >= def->distance ) {
+		// not even if it went straight on from here (LengthFast says up to 0.2 % too little)
 		return;
 	}
 
@@ -628,6 +687,11 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		int otherArea = re.areas[0];
 		if ( re.areas[0] == soundArea ) {
 			otherArea = re.areas[1];
+		}
+
+		if ( stackDepth + 1 + portalSteps[ otherArea ] > MAX_PORTAL_TRACE_DEPTH || dist + occlusionDistance >= def->distance ) {
+			// would turn back there, wherever it goes through
+			continue;
 		}
 
 		// if this area is already in our portal chain, don't bother looking into it

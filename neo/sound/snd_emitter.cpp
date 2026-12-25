@@ -552,6 +552,7 @@ void idSoundEmitterLocal::Spatialize( idVec3 listenerPos, int listenerArea, idRe
 			return;
 		}
 
+		soundWorld->CountPortalSteps();
 		soundWorld->ResolveOrigin( 0, NULL, soundInArea, 0.0f, origin, this );
 		distance /= METERS_TO_DOOM;
 	} else {
