@@ -3291,11 +3291,11 @@ void idAI::Quake4Crawl( void ) {
 }
 
 void idAI::Quake4Lock( void ) {
-	const idActor *target = enemy.GetEntity();
+	idActor *target = enemy.GetEntity();
 
 	if ( target ) {
 		idVec3 chest, eyes;
-		static_cast<const idActor *>( target )->GetAIAimTargets( AI_ENEMY_VISIBLE ? target->GetPhysics()->GetOrigin() : lastVisibleEnemyPos, chest, eyes );
+		target->GetAIAimTargets( AI_ENEMY_VISIBLE ? target->GetPhysics()->GetOrigin() : lastVisibleEnemyPos, chest, eyes );
 		memcpy( quake4Mind.lock_place, chest.ToFloatPtr(), sizeof( quake4Mind.lock_place ) );
 		quake4Mind.lock_until = gameLocal.time + 1000;
 	}

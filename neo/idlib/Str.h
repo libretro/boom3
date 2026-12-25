@@ -41,6 +41,13 @@ If you have questions concerning this license or the applicable additional terms
 
 // these library functions should not be used for cross platform compatibility
 #ifndef IDSTR_NO_REDIRECT
+// read before the names below are taken: a C++ library may include them from
+// any other header of its own (Apple's has <cstring> in <atomic>), and says
+// "using ::strcmp" there
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cwchar>
 #define strcmp			idStr::Cmp		// use_idStr_Cmp
 #define strncmp			use_idStr_Cmpn
 
