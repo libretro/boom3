@@ -522,7 +522,7 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 		}
 		fc.type = FC_QUAKE4_SPEAK;
 		fc.string = new idStr( token );
-	} else if ( com_quake4 && ( token == "ai_disablePain" || token == "ai_enablePain" ) ) {
+	} else if ( com_quake4 && ( token == "ai_disablePain" || token == "ai_enablePain" || token == "ai_lockEnemyOrigin" ) ) {
 		fc.type = FC_EVENTFUNCTION;
 		fc.string = new idStr( token.c_str() + 3 );
 	} else if ( token == "melee" ) {

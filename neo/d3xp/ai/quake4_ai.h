@@ -34,7 +34,7 @@ extern "C" {
  * can, and "action_<name>_minrange", _maxrange, _rate and _chance for when.
  * Times are the game's, in ms; nothing here reads a clock. */
 
-#define QUAKE4_AI_ACTIONS	24
+#define QUAKE4_AI_ACTIONS	28
 
 typedef enum {
 	QUAKE4_AI_MELEE,		/* first, where in reach */
@@ -60,6 +60,27 @@ typedef enum {
 	QUAKE4_AI_ORDER_FACE
 } quake4_ai_order_t;
 
+/* What takes the damage before it does itself. Amounts are of damage. */
+typedef struct {
+	float	shield_left;
+	float	shield_most;		/* 0 for one that has none */
+	int		shield_asked;		/* 1 since it was half gone, 2 since it was all gone */
+} quake4_ai_shield_t;
+
+typedef enum {
+	QUAKE4_AI_SHIELD_NONE,		/* it was not there */
+	QUAKE4_AI_SHIELD_HELD,
+	QUAKE4_AI_SHIELD_BROKE
+} quake4_ai_shield_hit_t;
+
+/* damage is what is left of it for who is behind. The hit that breaks it goes
+ * no further. */
+quake4_ai_shield_hit_t quake4_ai_shield_hit( quake4_ai_shield_t *shield, int *damage );
+/* 1 the first time it is down to half, 2 the first time it is gone, or 0 */
+int quake4_ai_shield_asks( quake4_ai_shield_t *shield );
+/* So much more in a sixtieth of a second. 1 while there is room for more. */
+int quake4_ai_shield_charge( quake4_ai_shield_t *shield, float amount, float seconds );
+
 /* No pointers and nothing but int and float: a savegame has it as it is. */
 typedef struct {
 	quake4_ai_action_t	mind_actions[QUAKE4_AI_ACTIONS];
@@ -83,6 +104,14 @@ typedef struct {
 	int					heal_asked;
 	int					heal_until;			/* gives up on getting there */
 	int					heal_ready;
+	quake4_ai_shield_t	mind_shield;
+	int					burst_least;		/* shots one after another, 0 for one that does not */
+	int					burst_most;
+	float				lock_place[3];		/* shoots there and not where the enemy goes */
+	int					lock_until;
+	int					crawl_joint;		/* where an effect is on its way down, below 0 for none yet */
+	int					crawl_next;
+	int					crawl_until;
 } quake4_ai_mind_t;
 
 /* Where a level wants a character to stay: in some distance of a place, or
@@ -135,6 +164,8 @@ void quake4_ai_enable( quake4_ai_mind_t *mind, int action, float min_range, floa
 /* The action for now, or -1. enemy_seen and hurt are what the character
  * knows; an action that is chosen is not ready again for its delay. */
 int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_seen, int hurt );
+/* How many shots it has for this time, 1 at the least */
+int quake4_ai_burst( quake4_ai_mind_t *mind );
 /* From how near it can shoot, and 0 for one that has to come close */
 float quake4_ai_reach( const quake4_ai_mind_t *mind );
 

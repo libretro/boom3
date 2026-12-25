@@ -2287,6 +2287,9 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		gameLocal.Error( "Unknown damageDef '%s'", damageDefName );
 
 	int	damage = damageDef->GetInt( "damage" ) * damageScale;
+	if ( com_quake4 ) {
+		damage = Quake4Shielded( damage, *damageDef, dir );
+	}
 	damage = GetDamageForLocation( damage, location );
 
 	// inform the attacker that they hit someone

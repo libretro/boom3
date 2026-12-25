@@ -556,6 +556,7 @@ void idAI::Save( idSaveGame *savefile ) const {
 	if ( com_quake4 ) {
 		savefile->Write( &quake4Mind, sizeof( quake4Mind ) );
 		savefile->WriteString( quake4OrderAnim );
+		savefile->WriteString( quake4CrawlEffect );
 		savefile->WriteString( quake4CalmPrefix );
 		quake4OrderEnt.Save( savefile );
 		quake4Leader.Save( savefile );
@@ -763,6 +764,7 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	if ( com_quake4 ) {
 		savefile->Read( &quake4Mind, sizeof( quake4Mind ) );
 		savefile->ReadString( quake4OrderAnim );
+		savefile->ReadString( quake4CrawlEffect );
 		savefile->ReadString( quake4CalmPrefix );
 		quake4OrderEnt.Restore( savefile );
 		quake4Leader.Restore( savefile );
@@ -1246,6 +1248,10 @@ void idAI::Think( void ) {
 	if(ai_showHealth.GetBool()) {
 		idVec3 aboveHead(0,0,20);
 		gameRenderWorld->DrawText( va( "%d", ( int )health), this->GetEyePosition()+aboveHead, 0.5f, colorWhite, gameLocal.GetLocalPlayer()->viewAngles.ToMat3() );
+	}
+
+	if ( com_quake4 && quake4Mind.crawl_until ) {
+		Quake4Crawl();
 	}
 
 	if ( quake4Lamp.IsOn() ) {
@@ -3455,6 +3461,10 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	// activate targets
 	ActivateTargets( attacker );
+
+	if ( com_quake4 && spawnArgs.GetString( "fx_death" )[ 0 ] ) {
+		gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_death" ), physicsObj.GetAbsBounds().GetCenter(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
+	}
 
 	RemoveAttachments();
 	RemoveProjectile();

@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "AFEntity.h"
 #include "Player.h"
 #include "Mover.h"
+#include "ai/AI.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
 
@@ -4467,6 +4468,9 @@ idEntity::Event_SetKey
 void idEntity::Event_SetKey( const char *key, const char *value ) {
 	spawnArgs.Set( key, value );
 	UpdateChangeableSpawnArgs( NULL );
+	if ( com_quake4 && !idStr::Icmpn( key, "action_", 7 ) && IsType( idAI::Type ) ) {
+		static_cast<idAI *>( this )->Quake4ReadActions();
+	}
 }
 
 /*

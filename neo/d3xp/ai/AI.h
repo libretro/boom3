@@ -280,6 +280,9 @@ public:
 
 	void					Quake4Attack( const char *attackName, const char *jointName );
 	void					Quake4Speak( const char *speech );
+	void					Quake4ReadActions( void );
+	void					Quake4Lock( void );		// shoots at where its enemy is now, for a while
+	virtual int				Quake4Shielded( int damage, const idDict &damageDef, const idVec3 &dir );
 	void					Quake4Talk( void );
 
 	void					Spawn( void );
@@ -439,6 +442,7 @@ protected:
 	// Quake 4: what it can do and is told to do, by the def and the scripts
 	quake4_ai_mind_t		quake4Mind;
 	idStr					quake4OrderAnim;
+	idStr					quake4CrawlEffect;
 	idStr					quake4CalmPrefix;		// of the animations it has while there is no enemy
 	idEntityPtr<idEntity>	quake4OrderEnt;
 	idEntityPtr<idEntity>	quake4Leader;
@@ -476,6 +480,13 @@ protected:
 	bool					quake4Hunts;			// goes for the player without having seen it
 	void					Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animName, bool loop, bool endWithIdle, float blendFrames, float distance );
 	void					Event_Quake4Action( void );
+	void					Quake4Crawl( void );
+	void					Quake4ReadWhips( void );
+	const char *			Quake4Whip( const idVec3 &where ) const;
+	void					Event_Quake4Burst( void );
+	void					Event_Quake4Chain( int left, int out );
+	void					Event_Quake4RechargeShields( float amount );
+	void					Event_Quake4JointCrawl( const char *effectKey, float seconds );
 	void					Event_Quake4Reach( void );
 	void					Event_Quake4Follow( void );
 	void					Event_Quake4Tether( void );

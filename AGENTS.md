@@ -350,6 +350,12 @@ reference frames stay the same.
 - **A level's script waits for its characters.** An order (`scriptedMove`
   and the like) always ends, also where there is no way to the place. A
   character still hidden is not in its place yet, nor dead.
+- **Turrets and bosses** are characters too: any `rvMonster` class is.
+  One without `use_aas` stays where it is and shoots in bursts
+  (`minShots`, `maxShots`); one with `fx_landing` is dropped first. A
+  shield (`shieldHealth`, or a boss that asks its level for a recharge)
+  is in `quake4_ai.c`. A character that a script animates while it is
+  hidden comes out for that, if it is a `cinematic` one.
 - **Vehicles** are one class, `idQuake4Vehicle` (`neo/d3xp/AFEntity.cpp`):
   what one has and can do is in its defs, part by part. The numbers (how
   it hovers, walks, turns and fires, its shield) are in

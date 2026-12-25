@@ -40,6 +40,7 @@ static const quake4_ai_table_t quake4_ai_table[QUAKE4_AI_ACTIONS] = {
 	{ "meleeAttack",		QUAKE4_AI_MELEE,	0.2f },
 	{ "elbowAttack",		QUAKE4_AI_MELEE,	1.0f },
 	{ "meleeMoveAttack",	QUAKE4_AI_MELEE,	0.5f },
+	{ "slashMoveAttack",	QUAKE4_AI_MELEE,	0.5f },
 	{ "popupAttack",		QUAKE4_AI_MELEE,	4.0f },
 	{ "leapAttack",			QUAKE4_AI_SPECIAL,	3.0f },
 	{ "chargeAttack",		QUAKE4_AI_SPECIAL,	4.0f },
@@ -49,9 +50,12 @@ static const quake4_ai_table_t quake4_ai_table[QUAKE4_AI_ACTIONS] = {
 	{ "missileAttack",		QUAKE4_AI_SPECIAL,	4.0f },
 	{ "railgunAttack",		QUAKE4_AI_SPECIAL,	6.0f },
 	{ "plasmaAttack",		QUAKE4_AI_SPECIAL,	3.0f },
+	{ "dmgAttack",			QUAKE4_AI_SPECIAL,	6.0f },
+	{ "lightningAttack",	QUAKE4_AI_SPECIAL,	4.0f },
 	{ "nailgunAttack",		QUAKE4_AI_RANGED,	1.0f },
 	{ "blasterAttack",		QUAKE4_AI_RANGED,	1.0f },
 	{ "mgunAttack",			QUAKE4_AI_RANGED,	1.0f },
+	{ "whipAttack",			QUAKE4_AI_RANGED,	1.5f },
 	{ "rangedAttack",		QUAKE4_AI_RANGED,	1.0f },
 	{ "jumpBack",			QUAKE4_AI_EVADE,	4.0f },
 	{ "evadeLeft",			QUAKE4_AI_EVADE,	3.0f },
@@ -238,4 +242,48 @@ int quake4_ai_heal_to( int health, int max_health, int least, int enough, int am
 		healed = least;
 	}
 	return healed > max_health ? max_health : healed;
+}
+
+int quake4_ai_burst( quake4_ai_mind_t *mind ) {
+	const int more = mind->burst_most - mind->burst_least;
+
+	if ( mind->burst_most <= 0 ) {
+		return 1;
+	}
+	return ( mind->burst_least > 0 ? mind->burst_least : 1 ) + ( more > 0 ? (int)( quake4_ai_random( mind ) * (float)( more + 1 ) ) : 0 );
+}
+
+quake4_ai_shield_hit_t quake4_ai_shield_hit( quake4_ai_shield_t *shield, int *damage ) {
+	if ( shield->shield_left <= 0.0f || *damage <= 0 ) {
+		return QUAKE4_AI_SHIELD_NONE;
+	}
+	shield->shield_left -= (float)*damage;
+	*damage = 0;
+	if ( shield->shield_left > 0.0f ) {
+		return QUAKE4_AI_SHIELD_HELD;
+	}
+	shield->shield_left = 0.0f;
+	return QUAKE4_AI_SHIELD_BROKE;
+}
+
+int quake4_ai_shield_asks( quake4_ai_shield_t *shield ) {
+	const int asks = shield->shield_left <= 0.0f ? 2 : ( shield->shield_left <= 0.5f * shield->shield_most ? 1 : 0 );
+
+	if ( shield->shield_most <= 0.0f || asks <= shield->shield_asked ) {
+		return 0;
+	}
+	shield->shield_asked = asks;
+	return asks;
+}
+
+int quake4_ai_shield_charge( quake4_ai_shield_t *shield, float amount, float seconds ) {
+	if ( shield->shield_left < shield->shield_most ) {
+		shield->shield_left += amount * seconds * 60.0f;
+	}
+	if ( shield->shield_left < shield->shield_most ) {
+		return 1;
+	}
+	shield->shield_left = shield->shield_most;
+	shield->shield_asked = 0;
+	return 0;
 }

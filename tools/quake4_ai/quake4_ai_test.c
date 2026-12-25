@@ -140,6 +140,41 @@ int main( void ) {
 	CHECK( quake4_ai_heal_to( 0, 100, 35, 75, 50, 1 ) == 0 );
 	CHECK( quake4_ai_heal_to( 5, 100, 60, 75, 10, 0 ) == 60 );
 
+	{
+		quake4_ai_shield_t shield;
+		int hit = 60, i;
+
+		memset( &shield, 0, sizeof( shield ) );
+		CHECK( quake4_ai_shield_hit( &shield, &hit ) == QUAKE4_AI_SHIELD_NONE && hit == 60 );
+		CHECK( quake4_ai_shield_asks( &shield ) == 0 );
+		shield.shield_left = shield.shield_most = 100.0f;
+		CHECK( quake4_ai_shield_asks( &shield ) == 0 );
+		CHECK( quake4_ai_shield_hit( &shield, &hit ) == QUAKE4_AI_SHIELD_HELD && hit == 0 && shield.shield_left == 40.0f );
+		CHECK( quake4_ai_shield_asks( &shield ) == 1 && quake4_ai_shield_asks( &shield ) == 0 );
+		hit = 500;
+		CHECK( quake4_ai_shield_hit( &shield, &hit ) == QUAKE4_AI_SHIELD_BROKE && hit == 0 && shield.shield_left == 0.0f );
+		CHECK( quake4_ai_shield_asks( &shield ) == 2 && quake4_ai_shield_asks( &shield ) == 0 );
+		hit = 5;
+		CHECK( quake4_ai_shield_hit( &shield, &hit ) == QUAKE4_AI_SHIELD_NONE && hit == 5 );
+		/* as fast at any rate of frames */
+		for ( i = 0; quake4_ai_shield_charge( &shield, 2.0f, 1.0f / 240.0f ); i++ ) {
+		}
+		CHECK( i >= 198 && i <= 201 && shield.shield_left == 100.0f );
+		hit = 60;
+		quake4_ai_shield_hit( &shield, &hit );
+		CHECK( quake4_ai_shield_asks( &shield ) == 1 );
+	}
+	quake4_ai_init( &a, 9 );
+	CHECK( quake4_ai_burst( &a ) == 1 );
+	a.burst_least = 6;
+	a.burst_most = 12;
+	for ( t = 0, n = 99, last = 0; t < 500; t++ ) {
+		const int shots = quake4_ai_burst( &a );
+		n = shots < n ? shots : n;
+		last = shots > last ? shots : last;
+	}
+	CHECK( n == 6 && last == 12 );
+
 	printf( "quake4_ai: %s\n", quake4_ai_failed ? "FAILED" : "ok" );
 	return quake4_ai_failed;
 }
