@@ -545,6 +545,7 @@ protected:
 	void					Event_Quake4Order( int which );
 	void					Event_Quake4OrderAnim( void );
 	void					Event_Quake4OrderMove( void );
+	bool					Quake4HasOrder( void ) const;
 	void					Event_Quake4Calm( void );
 	void					Event_ForcePosture( int posture );
 	void					Event_SetPassivePrefix( const char *animNamePrefix );

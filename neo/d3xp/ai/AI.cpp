@@ -1141,7 +1141,13 @@ idAI::Think
 */
 void idAI::Think( void ) {
 	// if we are completely closed off from the player, don't do anything at all
-	if ( CheckDormant() ) {
+	if ( Quake4HasOrder() ) {
+		// but a level of Quake 4 waits for what it told one to do
+		const bool never = fl.neverDormant;
+		fl.neverDormant = true;
+		CheckDormant();
+		fl.neverDormant = never;
+	} else if ( CheckDormant() ) {
 		return;
 	}
 

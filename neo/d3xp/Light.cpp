@@ -55,7 +55,10 @@ const idEventDef EV_Light_SetCurrentLightLevel( "setCurrentLightLevel", "f" );
 const idEventDef EV_Light_FadeOut( "fadeOutLight", "f" );
 const idEventDef EV_Light_FadeIn( "fadeInLight", "f" );
 
+const idEventDef EV_Light_Quake4Blinked( "<quake4Blinked>", NULL );
+
 CLASS_DECLARATION( idEntity, idLight )
+	EVENT( EV_Light_Quake4Blinked,	idLight::Event_Quake4Blinked )
 	EVENT( EV_Light_SetShader,		idLight::Event_SetShader )
 	EVENT( EV_Light_GetLightParm,	idLight::Event_GetLightParm )
 	EVENT( EV_Light_SetLightParm,	idLight::Event_SetLightParm )
@@ -611,6 +614,7 @@ idLight::On
 ================
 */
 void idLight::On( void ) {
+	const bool was = IsLit();
 	currentLevel = levels;
 	// offset the start time of the shader to sync it to the game time
 	renderLight.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( gameLocal.time );
@@ -619,6 +623,9 @@ void idLight::On( void ) {
 		soundWasPlaying = false;
 	}
 	SetLightLevel();
+	if ( !was ) {
+		Quake4Blink( true );
+	}
 	BecomeActive( TH_UPDATEVISUALS );
 }
 
@@ -628,14 +635,61 @@ idLight::Off
 ================
 */
 void idLight::Off( void ) {
+	const bool was = IsLit();
 	currentLevel = 0;
 	// kill any sound it was making
 	if ( refSound.referenceSound && refSound.referenceSound->CurrentlyPlaying() ) {
 		StopSound( SND_CHANNEL_ANY, false );
 		soundWasPlaying = true;
 	}
-	SetLightLevel();
+	if ( !was || !Quake4Blink( false ) ) {
+		SetLightLevel();
+	}
 	BecomeActive( TH_UPDATEVISUALS );
+}
+
+/*
+================
+idLight::Quake4Blink
+
+Some lights of Quake 4 flicker for as long as a sound lasts when they come on
+or go off. What they flicker with goes by how loud that sound is.
+================
+*/
+bool idLight::Quake4Blink( bool on ) {
+	const char *shader = spawnArgs.GetString( on ? "texture_blinkOn" : "texture_blinkOff" );
+	const char *sound = on ? "snd_blinkOn" : "snd_blinkOff";
+	int length = 0;
+
+	if ( !com_quake4 || !shader[ 0 ] || !spawnArgs.GetString( sound )[ 0 ] || gameLocal.GameState() == GAMESTATE_STARTUP ) {
+		return false;
+	}
+	CancelEvents( &EV_Light_Quake4Blinked );
+	StopSound( SND_CHANNEL_BODY, false );
+	if ( !StartSound( sound, SND_CHANNEL_BODY, 0, false, &length ) || length <= 0 ) {
+		Event_Quake4Blinked();
+		return true;
+	}
+	renderLight.referenceSound = refSound.referenceSound;
+	SetShader( shader );
+	PostEventMS( &EV_Light_Quake4Blinked, length );
+	return true;
+}
+
+/*
+================
+idLight::Event_Quake4Blinked
+================
+*/
+void idLight::Event_Quake4Blinked( void ) {
+	const char *shader = spawnArgs.GetString( "texture_doneBlinking" );
+
+	StopSound( SND_CHANNEL_BODY, false );
+	if ( IsLit() ) {
+		StartSound( "snd_doneBlinking", SND_CHANNEL_BODY, 0, false, NULL );
+	}
+	SetShader( shader[ 0 ] ? shader : spawnArgs.GetString( "texture", "lights/squarelight1" ) );
+	SetLightLevel();
 }
 
 /*

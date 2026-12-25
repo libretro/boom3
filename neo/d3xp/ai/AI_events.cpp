@@ -3869,6 +3869,11 @@ void idAI::Event_SetPassivePrefix( const char *animNamePrefix ) {
 	quake4CalmPrefix = animNamePrefix;
 }
 
+// is at something that a level told it to do, and that comes to an end
+bool idAI::Quake4HasOrder( void ) const {
+	return com_quake4 && health > 0 && !fl.hidden && ( ( quake4Mind.order_active && !quake4Mind.order_loop ) || !Quake4InTether() );
+}
+
 void idAI::Event_Quake4OrderMove( void ) {
 	quake4Mind.tether_going = 0;
 	MoveToEntity( quake4OrderEnt.GetEntity() );

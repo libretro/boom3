@@ -2945,6 +2945,12 @@ idDeclModelDef::HasAnim
 */
 bool idDeclModelDef::HasAnim( const char *name ) const {
 	int	i;
+	const int len = strlen( name );
+
+	if ( com_quake4 && len && idStr::CharIsNumeric( name[ len - 1 ] ) ) {
+		// a certain one, as in GetAnim: Name() leaves the number away
+		return GetSpecificAnim( name ) != 0;
+	}
 
 	// find any animations with same name
 	for( i = 0; i < anims.Num(); i++ ) {

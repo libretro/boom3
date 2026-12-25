@@ -734,6 +734,7 @@ public:
 
 	// one more, that something thrown there brings
 	void						SpawnAt( const idVec3 &origin );
+	bool						IsOver( void );
 
 private:
 	quake4_ai_spawner_t			spawner;

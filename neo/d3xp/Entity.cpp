@@ -5298,6 +5298,11 @@ idAnimatedEntity::~idAnimatedEntity
 idAnimatedEntity::~idAnimatedEntity() {
 	damageEffect_t	*de;
 
+	if ( com_quake4 && scriptObject.HasObject() ) {
+		// with nothing left to wait for, its state would go round without end
+		idThread::KillThread( va( "%s_quake4state", name.c_str() ) );
+	}
+
 	for ( de = damageEffects; de; de = damageEffects ) {
 		damageEffects = de->next;
 		delete de;

@@ -2343,6 +2343,12 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	if ( kv && kv->GetValue().Length() ) {
 		declManager->FindType( DECL_MATERIAL, kv->GetValue() );
 	}
+	for ( kv = com_quake4 ? dict->MatchPrefix( "texture_", NULL ) : NULL; kv; kv = dict->MatchPrefix( "texture_", kv ) ) {
+		// what a light flickers with
+		if ( kv->GetValue().Length() ) {
+			declManager->FindType( DECL_MATERIAL, kv->GetValue() );
+		}
+	}
 
 	kv = dict->MatchPrefix( "mtr", NULL );
 	while( kv ) {

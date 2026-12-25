@@ -1970,7 +1970,7 @@ void idQuake4Mood::Event_Activate( idEntity *activator ) {
 idQuake4AITrigger
 
 Triggers its targets once those of them that are characters are dead, where
-they are to be, or stand still
+they are to be, or stand still. A spawner among them stands for all it brings.
 
 ===============================================================================
 */
@@ -2057,13 +2057,17 @@ void idQuake4AITrigger::Event_Check( void ) {
 	if ( !found ) {
 		found = true;
 		for ( int i = 0; i < targets.Num(); i++ ) {
-			if ( targets[ i ].GetEntity() && targets[ i ].GetEntity()->IsType( idAI::Type ) ) {
+			if ( targets[ i ].GetEntity() && ( targets[ i ].GetEntity()->IsType( idAI::Type ) || targets[ i ].GetEntity()->IsType( idQuake4Spawner::Type ) ) ) {
 				tested.Append( targets[ i ] );
 			}
 		}
 	}
 	for ( int i = 0; i < tested.Num(); i++ ) {
-		const idEntity *ent = tested[ i ].GetEntity();
+		idEntity *ent = tested[ i ].GetEntity();
+		if ( ent && ent->IsType( idQuake4Spawner::Type ) ) {
+			met += dead && static_cast<idQuake4Spawner *>( ent )->IsOver();
+			continue;
+		}
 		const idAI *character = ent ? static_cast<const idAI *>( ent ) : NULL;
 		const bool gone = !character || character->health <= 0;
 
@@ -2079,7 +2083,7 @@ void idQuake4AITrigger::Event_Check( void ) {
 	for ( int i = 0; i < targets.Num(); i++ ) {
 		idEntity *ent = targets[ i ].GetEntity();
 
-		if ( ent && !ent->IsType( idAI::Type ) ) {
+		if ( ent && !ent->IsType( idAI::Type ) && !ent->IsType( idQuake4Spawner::Type ) ) {
 			ent->ProcessEvent( &EV_Activate, this );
 		}
 	}
@@ -2227,15 +2231,31 @@ void idQuake4Spawner::Event_Activate( idEntity *activator ) {
 		// has no places of its own: SpawnAt has them come
 		return;
 	}
+	if ( !spawner.spawner_on && spawner.spawner_left == 0 && EventIsPosted( &EV_Quake4Check ) ) {
+		// is on its way out
+		return;
+	}
 	quake4_ai_spawner_trigger( &spawner, gameLocal.time );
 	CancelEvents( &EV_Quake4Check );
 	if ( spawner.spawner_on ) {
 		PostEventMS( &EV_Quake4Check, 0 );
 	} else {
 		if ( spawnArgs.GetBool( "remove", "1" ) ) {
-			PostEventMS( &EV_Remove, 0 );
+			spawner.spawner_left = 0;
+			PostEventMS( &EV_Quake4Check, 0 );
 		}
 	}
+}
+
+/*
+================
+idQuake4Spawner::IsOver
+
+Brings no more, and those it brought are dead
+================
+*/
+bool idQuake4Spawner::IsOver( void ) {
+	return spawner.spawner_left == 0 && !NumActive();
 }
 
 int idQuake4Spawner::NumActive( void ) {
@@ -2419,6 +2439,16 @@ bool idQuake4Spawner::SpawnOne( const idVec3 *at ) {
 
 void idQuake4Spawner::Event_Check( void ) {
 	int count = 0;
+
+	if ( !spawner.spawner_on && spawner.spawner_left == 0 ) {
+		// was turned off: goes once nobody can ask it for those it brought
+		if ( NumActive() ) {
+			PostEventMS( &EV_Quake4Check, 500 );
+		} else {
+			PostEventMS( &EV_Remove, 0 );
+		}
+		return;
+	}
 
 	for ( int due = quake4_ai_spawner_due( &spawner, gameLocal.time, NumActive() ); due > 0 && SpawnOne( NULL ); due-- ) {
 		count++;

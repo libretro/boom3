@@ -94,7 +94,10 @@ const idEventDef EV_StopSpline( "stopSpline", NULL );
 const idEventDef EV_IsMoving( "isMoving", NULL, 'd' );
 const idEventDef EV_IsRotating( "isRotating", NULL, 'd' );
 
+const idEventDef EV_Quake4Attach( "<quake4Attach>", NULL );
+
 CLASS_DECLARATION( idEntity, idMover )
+	EVENT( EV_Quake4Attach,				idMover::Event_Quake4Attach )
 	EVENT( EV_FindGuiTargets,		idMover::Event_FindGuiTargets )
 	EVENT( EV_Thread_SetCallback,	idMover::Event_SetCallback )
 	EVENT( EV_TeamBlocked,			idMover::Event_TeamBlocked )
@@ -382,6 +385,24 @@ void idMover::Spawn( void ) {
 		fl.takedamage = true;
 	}
 
+	if ( com_quake4 && spawnArgs.GetString( "attachedEntity" )[ 0 ] ) {
+		PostEventMS( &EV_Quake4Attach, 0 );
+	}
+}
+
+/*
+================
+idMover::Event_Quake4Attach
+
+The solid part of an arm of a machine goes where that arm goes
+================
+*/
+void idMover::Event_Quake4Attach( void ) {
+	idEntity *machine = gameLocal.FindEntity( spawnArgs.GetString( "attachedEntity" ) );
+
+	if ( machine ) {
+		BindToJoint( machine, spawnArgs.GetString( "attachedBone" ), true );
+	}
 }
 
 /*
@@ -2969,7 +2990,7 @@ bool idElevator::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 
 	if ( token.Icmp( "changefloor" ) == 0 ) {
 		if ( src->ReadToken( &token ) ) {
-			int newFloor = atoi( token );
+			int newFloor = com_quake4 ? Quake4Floor( token ) : atoi( token );
 			if ( newFloor == currentFloor ) {
 				// open currentFloor and interior doors
 				OpenInnerDoor();
@@ -3111,6 +3132,66 @@ idDoor *idElevator::GetDoor( const char *name ) {
 
 /*
 ================
+idElevator::Quake4Floor
+
+A screen of Quake 4 says a number, or up or down from where it is
+================
+*/
+int idElevator::Quake4Floor( const char *said ) const {
+	const int way = !idStr::Icmp( said, "up" ) ? 1 : !idStr::Icmp( said, "down" ) ? -1 : 0;
+	int best = currentFloor;
+
+	if ( !way ) {
+		return atoi( said );
+	}
+	for ( int i = 0; i < floorInfo.Num(); i++ ) {
+		const int away = ( floorInfo[ i ].floor - currentFloor ) * way;
+		if ( away > 0 && ( best == currentFloor || away < ( best - currentFloor ) * way ) ) {
+			best = floorInfo[ i ].floor;
+		}
+	}
+	return best;
+}
+
+/*
+================
+idElevator::Quake4ShowFloor
+
+Its own screens and those that show where it is know the first floor, the last
+and this one, and are told that it has come there
+================
+*/
+void idElevator::Quake4ShowFloor( void ) {
+	int top = currentFloor;
+	int bottom = currentFloor;
+
+	for ( int i = 0; i < floorInfo.Num(); i++ ) {
+		top = Max( top, floorInfo[ i ].floor );
+		bottom = Min( bottom, floorInfo[ i ].floor );
+	}
+	const idKeyValue *kv = NULL;
+	idEntity *ent = this;
+	do {
+		for ( int j = 0; ent && ent->GetRenderEntity() && j < MAX_RENDERENTITY_GUI; j++ ) {
+			idUserInterface *gui = ent->GetRenderEntity()->gui[ j ];
+			if ( gui ) {
+				gui->SetStateInt( "topfloor", top );
+				gui->SetStateInt( "bottomfloor", bottom );
+				gui->SetStateInt( "floor", currentFloor );
+				gui->StateChanged( gameLocal.slow.time, true );
+				gui->HandleNamedEvent( "updateFloor" );
+			}
+		}
+		if ( ent ) {
+			ent->UpdateVisuals();
+		}
+		kv = spawnArgs.MatchPrefix( "statusGui", kv );
+		ent = kv ? gameLocal.FindEntity( kv->GetValue() ) : NULL;
+	} while ( kv );
+}
+
+/*
+================
 idElevator::Event_PostFloorArrival
 ================
 */
@@ -3149,6 +3230,15 @@ void idElevator::DoneMoving( void ) {
 			ent->UpdateVisuals();
 		}
 		kv = spawnArgs.MatchPrefix( "statusGui", kv );
+	}
+	if ( com_quake4 ) {
+		// a floor can have something that waits for the lift to come there
+		idEntity *waits = gameLocal.FindEntity( spawnArgs.GetString( va( "floorTarget_%i", currentFloor ) ) );
+		Quake4ShowFloor();
+		if ( waits ) {
+			waits->Signal( SIG_TRIGGER );
+			waits->PostEventMS( &EV_Activate, 0, gameLocal.GetLocalPlayer() );
+		}
 	}
 	if ( spawnArgs.GetInt( "pauseOnFloor", "-1" ) == currentFloor ) {
 		PostEventSec( &EV_PostArrival, spawnArgs.GetFloat( "pauseTime" ) );

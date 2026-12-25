@@ -29,6 +29,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
  * weapon has that another does not is in its entityDef. All of this is
  * written for this core. */
 const char * const quake4_script_text[] = {
+	"scriptEvent float inAnimState( float channel, string stateFunction );\n",
 	"scriptEvent float quake4Burst();\n",
 	"scriptEvent void quake4Chain( float left, float out );\n",
 	"scriptEvent void allowMovement( float yes );\n",
@@ -872,6 +873,10 @@ const char * const quake4_script_text[] = {
 	"\n",
 	"\tisActing = false;\n",
 	"\tkind = quake4Order( 0 );\n",
+	"\tif ( kind != 1 && inAnimState( 1, \"Torso_Order\" ) ) {\n",
+	"\t\t// it still does over and over what it was told to before\n",
+	"\t\tanimState( 1, \"Torso_Body\", 4 );\n",
+	"\t}\n",
 	"\tif ( kind == 1 ) {\n",
 	"\t\tstopMove();\n",
 	"\t\tisActing = true;\n",

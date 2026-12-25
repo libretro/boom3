@@ -187,6 +187,7 @@ private:
 	void					Event_SetDecelSound( const char *sound );
 	void					Event_SetMoveSound( const char *sound );
 	void					Event_FindGuiTargets( void );
+	void					Event_Quake4Attach( void );
 	void					Event_InitGuiTargets( void );
 	void					Event_EnableSplineAngles( void );
 	void					Event_DisableSplineAngles( void );
@@ -426,6 +427,8 @@ private:
 	class idDoor *			GetDoor( const char *name );
 	void					Think( void );
 	void					ReadFloors( void );
+	int						Quake4Floor( const char *said ) const;
+	void					Quake4ShowFloor( void );
 	void					OpenInnerDoor( void );
 	void					OpenFloorDoor( int floor );
 	void					CloseAllDoors( void );

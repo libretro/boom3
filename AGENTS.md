@@ -377,6 +377,20 @@ reference frames stay the same.
   its targets, as part of its `count`.
 - **Whoever fights at the player's side can be walked past** after a push of a
   moment (`idPlayer::Quake4PassFriend`): their halls are too narrow else.
+- **What a level waits for never sleeps.** Characters out of sight do
+  (`CheckDormant`), but not one that has an order to end or is on its way
+  into its tether (`idAI::Quake4HasOrder`). An order takes the place of the
+  one before, also of an animation that goes on and on.
+- **An `ai_trigger` counts a spawner among its targets as all that it
+  brings**, and goes off once the last of them is dead. It does not trigger
+  it.
+- **A name with a number at its end is that one animation.** `Name()` leaves
+  the number away, so ask `HasAnim` and not the list.
+- **Lifts** say to their screens which floor is the first, the last and this
+  one (`idElevator::Quake4ShowFloor`), hear `up` and `down` as well as a
+  number, and trigger `floorTarget_<floor>` when they come there.
+- **A thing's script ends with the thing** (`_quake4state` threads): one that
+  waits for what is gone goes round without end, and that ends the game.
 - **Nothing a level's screen says may end the game.** Most have a place for
   a script and no name in it.
 - **The game's defs say what their keys are for**, in `editor_var` lines.

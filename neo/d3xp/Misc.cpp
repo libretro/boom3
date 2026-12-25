@@ -2786,7 +2786,7 @@ void idEarthQuake::Quake4Quake( const idVec3 &where ) {
 		}
 		if ( ent->IsType( idLight::Type ) ) {
 			idLight *light = static_cast<idLight *>( ent );
-			if ( light->IsLit() ) {
+			if ( light->IsLit() && ( light->spawnArgs.GetFloat( "quakeOffTime", "1" ) > 0.0f || !light->Quake4Blink( true ) ) ) {
 				light->Off();
 				light->PostEventSec( &EV_Light_On, 0.1f + 0.3f * gameLocal.random.RandomFloat() );
 			}

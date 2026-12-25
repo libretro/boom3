@@ -77,6 +77,7 @@ public:
 	void			SetRadius( float radius );
 	void			On( void );
 	void			Off( void );
+	bool			Quake4Blink( bool on );
 	bool			IsLit( void ) const { return currentLevel > 0; }
 	void			Fade( const idVec4 &to, float fadeTime );
 	void			FadeOut( float time );
@@ -138,6 +139,7 @@ private:
 	void			Event_SetSoundHandles( void );
 	void			Event_FadeOut( float time );
 	void			Event_FadeIn( float time );
+	void			Event_Quake4Blinked( void );
 };
 
 #endif /* !__GAME_LIGHT_H__ */
