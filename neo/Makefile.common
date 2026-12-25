@@ -405,7 +405,7 @@ ifeq ($(GLES),1)
 endif
 # The engine side the native renderers share: it names no API, and draws
 # through the vkb_ backend interface whichever backend stands behind it.
-ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D9_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
+ifneq (,$(filter 1,$(HAVE_VULKAN_RENDERER) $(HAVE_D3D9_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER) $(HAVE_METAL_RENDERER)))
 	SRC_RENDERER += $(CORE_DIR)/renderer/draw_vulkan.cpp
 	# the render thread they share: it names no API either
 	SRC_NATIVE_SHARED := $(CORE_DIR)/renderer/vk/vk_thread.c
@@ -456,6 +456,23 @@ ifeq ($(HAVE_D3D12_RENDERER),1)
 		$(CORE_DIR)/renderer/d3d12/d3d12_target.c \
 		$(CORE_DIR)/renderer/d3d12/d3d12_draw.c \
 		$(CORE_DIR)/renderer/d3d12/d3d12_shadow.c
+endif
+ifeq ($(HAVE_METAL_RENDERER),1)
+	# the Metal renderer's device side, for macOS, iOS and tvOS: C that
+	# talks to the Objective-C runtime, and AIR that is already compiled
+	SRC_METAL := \
+		$(CORE_DIR)/renderer/metal/metal_device.c \
+		$(CORE_DIR)/renderer/metal/metal_image.c \
+		$(CORE_DIR)/renderer/metal/metal_buffer.c \
+		$(CORE_DIR)/renderer/metal/metal_state.c \
+		$(CORE_DIR)/renderer/metal/metal_frame.c \
+		$(CORE_DIR)/renderer/metal/metal_target.c \
+		$(CORE_DIR)/renderer/metal/metal_draw.c
+endif
+ifneq ($(HAVE_OPENGL),1)
+	# a core with Metal alone links no OpenGL: the names its GL code
+	# refers to, which nothing in such a core calls
+	SRC_METAL += $(CORE_DIR)/sys/libretro/gl_absent.c
 endif
 ifeq ($(HAVE_DEKO3D_RENDERER),1)
 	# the deko3d renderer's device side, for the Switch
@@ -522,6 +539,7 @@ SOURCES_C	:=\
 	$(SRC_D3D11) \
 	$(SRC_D3D12) \
 	$(SRC_DEKO3D) \
+	$(SRC_METAL) \
 	$(SRC_NATIVE_DISPATCH) \
 	$(LIBRETRO_COMM_DIR)/formats/data_transfer.c $(LIBRETRO_COMM_DIR)/streams/data_transfer_file.c \
 	$(LIBRETRO_COMM_DIR)/memmap/memmap.c \

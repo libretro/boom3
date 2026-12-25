@@ -520,6 +520,7 @@ static const char *R_NativeRendererName( rendererKind_t kind ) {
 		case R_RENDERER_D3D11:  return "Direct3D 11";
 		case R_RENDERER_D3D12:  return "Direct3D 12";
 		case R_RENDERER_DEKO3D: return "deko3d";
+		case R_RENDERER_METAL:  return "Metal";
 		default:                return "Vulkan";
 	}
 }
@@ -531,6 +532,7 @@ static const char *R_NativeRendererVersion( rendererKind_t kind ) {
 		case R_RENDERER_D3D11:  return "11.0";
 		case R_RENDERER_D3D12:  return "12.0";
 		case R_RENDERER_DEKO3D: return "1.0";
+		case R_RENDERER_METAL:  return "1.1";
 		default:                return "1.1";
 	}
 }

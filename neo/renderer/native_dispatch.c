@@ -7,7 +7,8 @@
  * buffers, a program and the state bits of a draw.  On a build that has
  * a renderer speaking it besides Vulkan - Windows, where Vulkan and the
  * Direct3D ones are all compiled in and the core option picks one at
- * load, or the Switch, where deko3d is the only one - this file owns the
+ * load, the Switch, where deko3d is the only one, or a Mac, an iPhone or
+ * an Apple TV, where it is Metal - this file owns the
  * vkb_ names and forwards each to the backend that is up.  The Vulkan
  * backend's own definitions are renamed out of the way by the preprocessor
  * (vk/vk_impl_names.h), so neither the engine side nor a backend has a
@@ -125,6 +126,21 @@ static const struct native_backend native_deko3d =
 };
 #endif
 
+/* --- the Metal backend -------------------------------------------------- */
+
+#ifdef HAVE_METAL_RENDERER
+#include "metal/metal_backend.h"
+
+static const struct native_backend native_metal =
+{
+#define NATIVE_FN(ret, name, params, args)  metal_##name,
+#define NATIVE_VOID(name, params, args)     metal_##name,
+#include "native_abi.inc"
+#undef NATIVE_FN
+#undef NATIVE_VOID
+};
+#endif
+
 /* The backend that is up.  Chosen once, before the context is asked for,
  * and not changed while a context lives.  It starts on Vulkan because the
  * Vulkan negotiation interface is asked for before any context exists. */
@@ -138,6 +154,8 @@ static const struct native_backend *native_up = &native_d3d12;
 static const struct native_backend *native_up = &native_deko3d;
 #elif defined(HAVE_D3D9_RENDERER)
 static const struct native_backend *native_up = &native_d3d9;
+#elif defined(HAVE_METAL_RENDERER)
+static const struct native_backend *native_up = &native_metal;
 #else
 static const struct native_backend *native_up = NULL;
 #endif
@@ -169,6 +187,11 @@ int native_dispatch_select(enum native_dispatch_backend backend)
 #ifdef HAVE_D3D9_RENDERER
       case NATIVE_DISPATCH_D3D9:
          native_up = &native_d3d9;
+         return 1;
+#endif
+#ifdef HAVE_METAL_RENDERER
+      case NATIVE_DISPATCH_METAL:
+         native_up = &native_metal;
          return 1;
 #endif
       default:

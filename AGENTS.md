@@ -435,11 +435,69 @@ reference frames stay the same.
   stay as they are. When what is saved for Quake 4 changes, raise the
   number in `idProgram::CalculateChecksum`.
 
+## The Metal renderer
+
+`neo/renderer/metal/` is the device side for macOS, iOS and tvOS, behind
+the same `vkb_` description every native renderer answers
+(`native_dispatch.c`). Its rules, beside the ones above:
+
+- **C89, and no Objective-C.** Every file is a `.c` that MSVC's C89 would
+  take. Metal's objects are sent their messages through the Objective-C
+  runtime (`MTL_CALL`), never a message that returns a struct, and the
+  core links `libobjc` alone: no `.m`, no `.mm`, no Metal header, no
+  framework named at the link.
+- **Shaders are AIR, made from the GLSL.** `neo/renderer/metal/air/*.h`
+  is built by `tools/metal_shaders/compile.sh` from
+  `neo/renderer/vk/shaders`, the source every bytecode backend has, and
+  committed. No Metal shading language is written anywhere, not into a
+  temporary, and nothing compiles a shader at run time. A change under
+  `vk/shaders` rebuilds the AIR in the same commit;
+  `tools/metal_shaders/check.sh` fails on AIR that is not the GLSL's.
+- **A new `air.` name is unproven until a Mac has run it.** `gen_air.py`
+  lists the ones it writes. One it did not write before is named in the
+  commit that adds it, and is not called working until Metal on a Mac has
+  drawn with it.
+- **Nothing waits for the GPU.** No `waitUntilCompleted`, no lock, no
+  sleep, no clock. Memory the CPU writes for the GPU (the frame slots'
+  rings, the staging chunks) is written again only when the command
+  buffer that read it says it has completed, which is asked with
+  `status`. Where every other slot is still on the GPU the frame carries
+  on in the ring it has (`metal_slots_shared`): it never waits and never
+  skips.
+- **The frontend's queue, and its turn.** Everything is committed on the
+  queue the frontend lends, before `video_refresh`, and the frame is a
+  texture handed over with `set_texture`: no copy of it is made, and the
+  display transform that works in place swaps two textures rather than
+  copying one. The render interface is called on the thread that calls
+  `retro_run` and no other (`metal_frame_handoff`, `metal_present`).
+- **Every state is made when the context comes up or at a warm.** The
+  libraries and functions at `metal_start`; pipeline and depth-stencil
+  states at `metal_warm`, from the one function that makes a draw's keys
+  (`mtl_keys_from_draw`), so a warm and a draw cannot disagree. A state
+  made at a draw is a miss, counted as on every renderer.
+- **Passes are a tile GPU's.** A pass opens at its first draw. A clear of
+  the whole target before it is the pass's load action; a draw that
+  covers the target unblended makes the load `DontCare`; anything else
+  loads, and is counted (`metal_pass_loads`). Depth and stencil are
+  stored only where a later pass reads them and never at the end of a
+  frame. A change that adds a pass, or makes one load what it used not
+  to, says why.
+- **What Metal has not got is counted, not faked.** The depth bounds
+  test is dropped (`metal_depth_bounds_dropped`), and shadow volumes are
+  built by the engine (`metal_shadows_available` is 0).
+- **No Mac, no "works".** `tools/metal_host` holds the backend against
+  the Vulkan one on a stand-in for Metal (`mtlsim`), under the
+  sanitizers too: `make -C tools/metal_host check`. That shows the
+  backend's use of Metal follows the rules the stand-in knows, and that
+  the AIR computes what the SPIR-V does. Whether Apple's Metal takes the
+  AIR and draws the same is shown only on a Mac, and a change is
+  described by what it was run on.
+
 ## Copies of the scene
 
 `_currentRender`, `_scratch` and the like count rows from the bottom in
-materials and in the game, as GL has them. The Vulkan and Direct3D
-renderers keep them from the top; `RB_VK_CopyTextureMatrix` turns a
+materials and in the game, as GL has them. The Vulkan, Direct3D and
+Metal renderers keep them from the top; `RB_VK_CopyTextureMatrix` turns a
 stage's texture coordinates round, by `idImage::copyHeight`. A shader
 that reads one by screen position does it by itself.
 

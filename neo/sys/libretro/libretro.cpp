@@ -96,17 +96,23 @@ extern "C" {
 #include "../libretro-common/include/libretro_deko3d.h"
 #include "renderer/deko3d/deko3d_backend.h"
 #endif
+#ifdef BOOM3_METAL_RENDERER
+#include "../libretro-common/include/libretro_metal.h"
+#include "renderer/metal/metal_backend.h"
+#endif
 static bool lr_vulkan( void );
 static bool lr_d3d11( void );
 static bool lr_d3d12( void );
 static bool lr_deko3d( void );
 static bool lr_d3d9( void );
+static bool lr_metal( void );
 static bool lr_native( void );
 #define LR_VULKAN() lr_vulkan()
 #define LR_D3D11()  lr_d3d11()
 #define LR_D3D12()  lr_d3d12()
 #define LR_DEKO3D() lr_deko3d()
 #define LR_D3D9()   lr_d3d9()
+#define LR_METAL()  lr_metal()
 #define LR_NATIVE() lr_native()
 
 /* the frontend's HDR state, queried on retro_run's thread (hdr_fe_query) */
@@ -1263,11 +1269,19 @@ static bool lr_d3d9( void ) {
 #endif
 }
 
+static bool lr_metal( void ) {
+#ifdef BOOM3_METAL_RENDERER
+	return libretro_renderer == R_RENDERER_METAL;
+#else
+	return false;
+#endif
+}
+
 /* Any renderer that draws through an API of its own: there is no GL
  * context, glsm is not set up, and the present passes are the backend's.
  * Everything that asked LR_NATIVE() because it meant "not GL" asks this. */
 static bool lr_native( void ) {
-	return lr_vulkan() || lr_d3d11() || lr_d3d12() || lr_deko3d() || lr_d3d9();
+	return lr_vulkan() || lr_d3d11() || lr_d3d12() || lr_deko3d() || lr_d3d9() || lr_metal();
 }
 
 /* The display transform's lookup tables are GL textures, or the Vulkan
@@ -1308,6 +1322,10 @@ static retro_hw_context_type get_hw_context_type(void)
 #ifdef BOOM3_DEKO3D_RENDERER
    if (LR_DEKO3D())
       return RETRO_HW_CONTEXT_DEKO3D;
+#endif
+#ifdef BOOM3_METAL_RENDERER
+   if (LR_METAL())
+      return RETRO_HW_CONTEXT_METAL;
 #endif
 #ifdef HAVE_OPENGLES
 #if defined(HAVE_OPENGLES_3_2)
@@ -3147,6 +3165,14 @@ static void extract_directory(char *buf, const char *path, size_t size)
 /* The requested native renderer's backend, on the frontend's device.  Each
  * takes its own render interface; from here on the engine side draws
  * through vkb_ whichever it was. */
+#ifdef BOOM3_METAL_RENDERER
+static void lr_metal_log( const char *text )
+{
+   if (log_cb)
+      log_cb(RETRO_LOG_ERROR, "%s", text);   /* a whole line, core's name and all */
+}
+#endif
+
 static bool lr_native_backend_up( void )
 {
 #ifdef BOOM3_VULKAN_RENDERER
@@ -3255,6 +3281,28 @@ static bool lr_native_backend_up( void )
       return true;
    }
 #endif
+#ifdef BOOM3_METAL_RENDERER
+   if (LR_METAL())
+   {
+      const struct retro_hw_render_interface_metal *iface = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) || !iface
+            || iface->interface_type != RETRO_HW_RENDER_INTERFACE_METAL)
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the frontend has no Metal render interface.\n");
+         return false;
+      }
+      native_dispatch_select(NATIVE_DISPATCH_METAL);
+      /* what Metal says when it refuses a library or a pipeline state */
+      metal_set_log(lr_metal_log);
+      /* metal_start checks the interface version, the device and the AIR */
+      if (!metal_start(iface, scr_width, scr_height))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: the Metal backend did not come up.\n");
+         return false;
+      }
+      return true;
+   }
+#endif
    return false;
 }
 
@@ -3269,6 +3317,8 @@ static const char *lr_native_name( void )
       return "deko3d";
    if (LR_D3D9())
       return "d3d9";
+   if (LR_METAL())
+      return "metal";
    return "vulkan";
 }
 #endif
@@ -3298,9 +3348,13 @@ static bool lr_native_context_kept( void )
       if (LR_D3D12() && d3d12_restarted((const struct retro_hw_render_interface_d3d12 *)iface))
          return true;
 #endif
+#ifdef BOOM3_METAL_RENDERER
+      if (LR_METAL() && metal_restarted((const struct retro_hw_render_interface_metal *)iface))
+         return true;
+#endif
    }
-#if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER)
-   if (LR_D3D11() || LR_D3D12())
+#if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER) || defined(BOOM3_METAL_RENDERER)
+   if (LR_D3D11() || LR_D3D12() || LR_METAL())
       context_destroy();
 #endif
    return false;
@@ -3506,6 +3560,14 @@ static void context_destroy(void)
         if (log_cb)
             log_cb(RETRO_LOG_INFO, "boom3: %s ownership violations %u, staging spills %u\n",
                   lr_native_name(), vkb_owner_violations(), vkb_upload_spills());
+#ifdef BOOM3_METAL_RENDERER
+        /* what Metal has not got and was drawn without, and what a frame
+         * cost a tile GPU: passes, and those that loaded their colour */
+        if (LR_METAL() && log_cb)
+            log_cb(RETRO_LOG_INFO, "boom3: metal depth bounds dropped %u, GPU shadows dropped %u, frame slots shared %u, passes %u of which %u loaded\n",
+                  metal_depth_bounds_dropped(), metal_gpu_shadows_dropped(), metal_slots_shared(),
+                  metal_passes(), metal_pass_loads());
+#endif
         RB_VK_ShadowsDown();
         vkb_shutdown();
     }
@@ -4303,6 +4365,21 @@ static bool context_framebuffer_lock(void *data)
  * compatibility driver ARB2, the renderer written for it. */
 static rendererKind_t renderer_auto(void)
 {
+#if defined(BOOM3_METAL_RENDERER)
+   /* A frontend on its Metal driver prefers a Metal context, and auto
+    * takes the Metal renderer there on every Apple target - the GLES
+    * builds of iOS and tvOS included, which is why this stands before
+    * them.  A build with no OpenGL beside it has nothing else to take. */
+   {
+      unsigned preferred = RETRO_HW_CONTEXT_NONE;
+      environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred);
+      if (preferred == RETRO_HW_CONTEXT_METAL)
+         return R_RENDERER_METAL;
+   }
+#if defined(BOOM3_NO_OPENGL)
+   return R_RENDERER_METAL;
+#endif
+#endif
 #if defined(BOOM3_DEKO3D_RENDERER)
    /* On the Switch targets deko3d is the native API and the GLES context
     * is an translation layer over it, so auto takes deko3d where the
@@ -4363,6 +4440,15 @@ static rendererKind_t renderer_option(void)
    var.value = NULL;
    if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
       return renderer_auto();
+#ifdef BOOM3_METAL_RENDERER
+   /* only the Apple targets build this, which is the only place the
+    * option offers it */
+   if (!strcmp(var.value, "metal"))
+      return R_RENDERER_METAL;
+#if defined(BOOM3_NO_OPENGL)
+   return R_RENDERER_METAL;
+#endif
+#endif
 #ifdef BOOM3_DEKO3D_RENDERER
    /* only the Switch targets build this, which is the only place the
     * option offers it */
@@ -4375,6 +4461,11 @@ static rendererKind_t renderer_option(void)
    if (!strcmp(var.value, "es3"))
       return R_RENDERER_ES3;
 #elif defined(HAVE_OPENGLES)
+#ifdef BOOM3_METAL_RENDERER
+   /* the one GLES build with a choice: 'auto' is the frontend's driver */
+   if (!strcmp(var.value, "auto"))
+      return renderer_auto();
+#endif
    return R_RENDERER_ES2;
 #elif defined(BOOM3_GLSL_RENDERERS)
    if (!strcmp(var.value, "arb2"))
@@ -4464,6 +4555,30 @@ static bool initialize_opengl(void)
       if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       {
          log_cb(RETRO_LOG_ERROR, "boom3: no Direct3D 11 context from the frontend.\n");
+         return false;
+      }
+      libretro_shared_context = false;
+      return true;
+   }
+#endif
+#ifdef BOOM3_METAL_RENDERER
+   if (LR_METAL())
+   {
+      /* The frontend lends its device and its command queue
+       * (libretro_metal.h); the frame is a texture of the core's, handed
+       * over without a copy.  Its first row is the top one. */
+      hw_render.context_type    = RETRO_HW_CONTEXT_METAL;
+      hw_render.bottom_left_origin = false;
+      hw_render.version_major   = 1;
+      hw_render.version_minor   = 0;
+      hw_render.context_reset   = context_reset;
+      hw_render.context_destroy = context_destroy;
+      /* the frontend keeps the device and the queue when it restarts its
+       * video, and everything stays loaded: see lr_native_context_kept */
+      hw_render.cache_context   = true;
+      if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
+      {
+         log_cb(RETRO_LOG_ERROR, "boom3: no Metal context from the frontend.\n");
          return false;
       }
       libretro_shared_context = false;
@@ -4710,7 +4825,7 @@ bool retro_load_game(const struct retro_game_info *info)
 	libretro_renderer = renderer_option();
 	if (log_cb)
 	{
-		static const char *const names[] = { "ARB2", "ES2", "ES3", "ES3.1", "Vulkan", "Direct3D 11", "Direct3D 12", "deko3d", "Direct3D 9" };
+		static const char *const names[] = { "ARB2", "ES2", "ES3", "ES3.1", "Vulkan", "Direct3D 11", "Direct3D 12", "deko3d", "Direct3D 9", "Metal" };
 		log_cb(RETRO_LOG_INFO, "[boom3] renderer: %s\n",
 				(unsigned)libretro_renderer < sizeof(names) / sizeof(names[0]) ? names[libretro_renderer] : "?");
 	}
@@ -5156,6 +5271,18 @@ static void retro_run_frame(void)
       if (environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) && iface
             && iface->interface_type == RETRO_HW_RENDER_INTERFACE_VULKAN)
          vulkan_interface_moved((const struct retro_hw_render_interface_vulkan *)iface);
+   }
+#endif
+#ifdef BOOM3_METAL_RENDERER
+   if (LR_METAL())
+   {
+      /* The same holds of the Metal driver: the interface is asked for
+       * again each frame, and the backend goes on with it where the
+       * device and the queue are the ones it is on. */
+      const struct retro_hw_render_interface *iface = NULL;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void *)&iface) && iface
+            && iface->interface_type == RETRO_HW_RENDER_INTERFACE_METAL)
+         metal_interface_moved((const struct retro_hw_render_interface_metal *)iface);
    }
 #endif
 
@@ -10696,6 +10823,14 @@ static void vk_present( void ) {
 	 * and fence go to the frontend here, the render thread joined. */
 	if ( LR_DEKO3D() && vk_presented ) {
 		deko3d_present();
+	}
+#endif
+#ifdef BOOM3_METAL_RENDERER
+	/* The same holds of the Metal interface: the frame's texture goes to
+	 * the frontend here.  Its command buffers were committed when the
+	 * frame ended, so the frontend's own work on the queue follows them. */
+	if ( LR_METAL() && vk_presented ) {
+		metal_present();
 	}
 #endif
 	video_cb( vk_presented ? RETRO_HW_FRAME_BUFFER_VALID : NULL, scr_width, scr_height, 0 );

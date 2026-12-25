@@ -51,7 +51,40 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       },
       "auto"
    },
-#if defined(HAVE_OPENGLES3)
+#if defined(BOOM3_METAL_RENDERER) && defined(BOOM3_NO_OPENGL)
+   /* a build with the Metal renderer and no OpenGL one beside it */
+	{
+      "doom_renderer",
+      "Renderer (Restart Required)",
+      NULL,
+      "Which renderer draws the game. This build has one. 'Metal' draws through Apple's own API on the device and the command queue the frontend's Metal driver holds, straight into a texture the frontend presents without a copy, with shaders compiled ahead of the build and every pipeline state made before it is drawn with; it is what 'Auto' takes with that driver.",
+      NULL,
+      NULL,
+      {
+         { "auto",  "Auto" },
+         { "metal", "Metal" },
+         { NULL, NULL },
+      },
+      "auto"
+   },
+#elif defined(HAVE_OPENGLES) && !defined(HAVE_OPENGLES3) && defined(BOOM3_METAL_RENDERER)
+   /* iOS and tvOS: the OpenGL ES 2 renderer, and Metal beside it */
+	{
+      "doom_renderer",
+      "Renderer (Restart Required)",
+      NULL,
+      "Which renderer draws the game. 'Auto' follows the frontend's video driver: Metal on the Metal driver, OpenGL ES 2 on any other. 'Metal' draws through Apple's own API on the device and the command queue the frontend's Metal driver holds, straight into a texture the frontend presents without a copy, with shaders compiled ahead of the build and every pipeline state made before it is drawn with; it is what 'Auto' takes with that driver.",
+      NULL,
+      NULL,
+      {
+         { "auto",  "Auto" },
+         { "metal", "Metal" },
+         { "es2",   "OpenGL ES 2.0" },
+         { NULL, NULL },
+      },
+      "auto"
+   },
+#elif defined(HAVE_OPENGLES3)
 	{
       "doom_renderer",
       "Renderer (Restart Required)",
@@ -69,6 +102,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          /* the Switch and Switch 2 targets build the deko3d renderer and
           * are the only builds that offer it */
          { "deko3d", "deko3d" },
+#endif
+#if defined(BOOM3_METAL_RENDERER)
+         { "metal", "Metal" },
 #endif
          { "es3",  "OpenGL ES 3.0" },
          { "es31", "OpenGL ES 3.1" },
@@ -88,6 +124,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #if defined(BOOM3_D3D11_RENDERER) || defined(BOOM3_D3D12_RENDERER)
       " The Direct3D renderers draw on the device the frontend's D3D driver already holds, with shader bytecode compiled ahead of the build rather than at a draw: 'Direct3D 11' on a feature level 11 device, 'Direct3D 12' with its pipeline states built when the backend comes up and when a material is parsed, never at a draw."
 #endif
+#if defined(BOOM3_METAL_RENDERER)
+      " 'Metal' draws through Apple's own API on the device and the command queue the frontend's Metal driver holds, straight into a texture the frontend presents without a copy, with shaders compiled ahead of the build and every pipeline state made before it is drawn with; it is what 'Auto' takes with that driver."
+#endif
 #if defined(BOOM3_D3D9_RENDERER)
       " 'Direct3D 9' draws on the frontend's Direct3D 9 device with shader model 3 bytecode, likewise compiled ahead of the build."
 #endif
@@ -105,6 +144,11 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
 #if defined(BOOM3_DEKO3D_RENDERER)
          { "deko3d", "deko3d" },
+#endif
+#if defined(BOOM3_METAL_RENDERER)
+         /* the macOS, iOS and tvOS targets build the Metal renderer and
+          * are the only builds that offer it */
+         { "metal", "Metal" },
 #endif
 #if defined(BOOM3_D3D9_RENDERER)
          { "d3d9", "Direct3D 9" },

@@ -23,6 +23,18 @@ HAVE_D3D12_RENDERER ?= 0
 # BOOM3_DEKO3D_READY=0 leaves it out there too.
 HAVE_DEKO3D_RENDERER ?= 0
 BOOM3_DEKO3D_READY   ?= 1
+# The Metal renderer: macOS, iOS and tvOS, where the frontend's Metal driver
+# serves it a device and a command queue through libretro_metal.h.  The
+# Apple targets turn it on themselves further down and HAVE_METAL_RENDERER=0
+# leaves it out there; no other target has it.  The one exception is a test
+# build: METAL_HEADERS=<dir> names a stand-in for the Objective-C runtime's
+# headers (tools/metal_host) and METAL_LIBS what is linked for it, which is
+# how the glue is compiled and linked where there is no Mac.
+# HAVE_OPENGL=0, with the Metal renderer, makes a core with no OpenGL
+# renderer offered and no OpenGL library linked.
+HAVE_OPENGL ?= 1
+METAL_HEADERS ?=
+METAL_LIBS    ?=
 
 ifneq ($(SANITIZER),)
    CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)
@@ -401,6 +413,34 @@ ifeq ($(platform), libounce)
    override HAVE_DEKO3D_RENDERER := 1
 endif
 endif
+
+# Metal is Apple's: the renderer is on by default on the macOS, iOS and tvOS
+# targets and on no other.  Like every native renderer it shares the GLSL
+# renderers' engine side, which a GLES target always has and a desktop one
+# has with HAVE_GLSL_RENDERERS.
+ifneq (,$(filter macosx ios tvos,$(D3_OSTYPE)))
+   HAVE_METAL_RENDERER ?= 1
+else ifneq ($(METAL_HEADERS),)
+   HAVE_METAL_RENDERER ?= 1
+else
+   override HAVE_METAL_RENDERER := 0
+endif
+ifneq ($(GLES),1)
+ifneq ($(HAVE_GLSL_RENDERERS),1)
+   override HAVE_METAL_RENDERER := 0
+endif
+endif
+ifneq ($(HAVE_METAL_RENDERER),1)
+   # nothing else draws without OpenGL
+   override HAVE_OPENGL := 1
+endif
+ifneq ($(HAVE_OPENGL),1)
+   # no OpenGL library, and no Vulkan renderer either: Metal alone
+   GL_LIB :=
+   HAVE_VULKAN_RENDERER := 0
+   CFLAGS   += -DBOOM3_NO_OPENGL
+   CXXFLAGS += -DBOOM3_NO_OPENGL
+endif
 ifneq ($(GLES),1)
 ifeq ($(HAVE_GLSL_RENDERERS),1)
    CFLAGS += -DHAVE_GLSL_RENDERERS
@@ -459,16 +499,30 @@ ifeq ($(HAVE_DEKO3D_RENDERER),1)
    CXXFLAGS += -DHAVE_DEKO3D_RENDERER
 endif
 
+ifeq ($(HAVE_METAL_RENDERER),1)
+   # The backend sends Metal its messages through the Objective-C runtime
+   # and links to that alone: no Metal header is read and no framework is
+   # named.  Its shaders are AIR in the tree (renderer/metal/air).
+   CFLAGS   += -DHAVE_METAL_RENDERER
+   CXXFLAGS += -DHAVE_METAL_RENDERER
+ifneq ($(METAL_HEADERS),)
+   CFLAGS   += -isystem $(METAL_HEADERS)
+   LIBS     += $(METAL_LIBS)
+else
+   LIBS     += -lobjc
+endif
+endif
+
 # One engine side drives every native renderer through the vkb_ functions.
 # The Vulkan backend defines those names itself, so a build whose only
 # native renderer is Vulkan calls it directly and none of this is compiled.
-# Every other backend defines its own names (d3d9_, d3d11_, d3d12_, deko3d_), so a
+# Every other backend defines its own names (d3d9_, d3d11_, d3d12_, deko3d_, metal_), so a
 # build with any of them has the dispatcher own the vkb_ names and forward
 # to the renderer that is up (renderer/native_dispatch.c) - whether or not
 # Vulkan is there beside it.  It can be forced on with Vulkan alone, which
 # is how the dispatcher is gated against the Vulkan frame hashes on Linux.
 BOOM3_NATIVE_DISPATCH ?= 0
-ifneq (,$(filter 1,$(HAVE_D3D9_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER)))
+ifneq (,$(filter 1,$(HAVE_D3D9_RENDERER) $(HAVE_D3D11_RENDERER) $(HAVE_D3D12_RENDERER) $(HAVE_DEKO3D_RENDERER) $(HAVE_METAL_RENDERER)))
    BOOM3_NATIVE_DISPATCH := 1
 endif
 ifeq ($(BOOM3_NATIVE_DISPATCH),1)

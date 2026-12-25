@@ -85,13 +85,21 @@ and libounce targets, and on no other.  Nothing here widens that.
 #define BOOM3_DEKO3D_RENDERER
 #endif
 /*
+The Metal renderer is Apple's: the Makefile defines HAVE_METAL_RENDERER on
+the macOS, iOS and tvOS targets, where the frontend's Metal driver serves it
+a device through libretro_metal.h.
+*/
+#if defined(HAVE_METAL_RENDERER)
+#define BOOM3_METAL_RENDERER
+#endif
+/*
 The renderers that draw through an API of their own rather than through GL.
 They share the GLSL renderers' engine side - the renderer option, the GL
 no-op entry points - and call no GL themselves.
 */
 #if defined(BOOM3_VULKAN_RENDERER) || defined(BOOM3_D3D11_RENDERER) || \
     defined(BOOM3_D3D12_RENDERER) || defined(BOOM3_DEKO3D_RENDERER) || \
-    defined(BOOM3_D3D9_RENDERER)
+    defined(BOOM3_D3D9_RENDERER) || defined(BOOM3_METAL_RENDERER)
 #define BOOM3_NATIVE_RENDERERS
 #endif
 
@@ -115,7 +123,8 @@ typedef enum {
 	R_RENDERER_D3D11,
 	R_RENDERER_D3D12,
 	R_RENDERER_DEKO3D,
-	R_RENDERER_D3D9
+	R_RENDERER_D3D9,
+	R_RENDERER_METAL
 } rendererKind_t;
 
 // whether the renderer running is the Vulkan one; it counts as a GLSL one
@@ -144,6 +153,12 @@ typedef enum {
 #define R_Deko3DRenderer()	false
 #endif
 
+#if defined(BOOM3_METAL_RENDERER)
+#define R_MetalRenderer()	( glConfig.renderer == R_RENDERER_METAL )
+#else
+#define R_MetalRenderer()	false
+#endif
+
 #if defined(BOOM3_D3D9_RENDERER)
 #define R_D3D9Renderer()	( glConfig.renderer == R_RENDERER_D3D9 )
 #else
@@ -158,7 +173,7 @@ typedef enum {
 // whether the renderer running draws through an API of its own rather than
 // GL.  Code that would otherwise call GL asks this before it does.
 #if defined(BOOM3_NATIVE_RENDERERS)
-#define R_NativeRenderer()	( R_VulkanRenderer() || R_D3D11Renderer() || R_D3D12Renderer() || R_Deko3DRenderer() || R_D3D9Renderer() )
+#define R_NativeRenderer()	( R_VulkanRenderer() || R_D3D11Renderer() || R_D3D12Renderer() || R_Deko3DRenderer() || R_D3D9Renderer() || R_MetalRenderer() )
 #else
 #define R_NativeRenderer()	false
 #endif

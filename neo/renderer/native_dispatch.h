@@ -15,7 +15,8 @@ enum native_dispatch_backend
    NATIVE_DISPATCH_D3D11,
    NATIVE_DISPATCH_D3D12,
    NATIVE_DISPATCH_DEKO3D,
-   NATIVE_DISPATCH_D3D9
+   NATIVE_DISPATCH_D3D9,
+   NATIVE_DISPATCH_METAL
 };
 
 /* Chooses the backend, before the context is asked for.  0 when this build
