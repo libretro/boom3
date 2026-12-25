@@ -75,6 +75,7 @@ public :
 	static void				MakeHitscan( idDict &projectile );
 	void					Quake4StopFly( const char *next );
 	void					Quake4Impact( const trace_t &collision, const idVec3 &velocity );
+	void					Quake4Penetrate( const trace_t &collision, const idVec3 &dir, float damageScale );
 	int						quake4Fly;			// the effect it flies with
 	idVec3					quake4From;			// where what is seen of its way begins
 
@@ -166,6 +167,7 @@ protected:
 	float					speed;
 	idEntityPtr<idEntity>	enemy;
 	virtual void			GetSeekPos( idVec3 &out );
+	int						Quake4Aims( idVec3 &to ) const;
 
 private:
 	idAngles				rndScale;

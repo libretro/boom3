@@ -312,6 +312,9 @@ void idWeapon::Save( idSaveGame *savefile ) const {
 		quake4Lamp.Save( savefile );
 		savefile->WriteJoint( quake4LampJoint );
 		savefile->WriteDict( &quake4AltDict );
+		savefile->WriteDict( &quake4Keys );
+		quake4Locked.Save( savefile );
+		savefile->WriteInt( quake4LockUntil );
 	}
 
 	savefile->WriteInt( status );
@@ -472,6 +475,11 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 		quake4Lamp.Restore( savefile );
 		savefile->ReadJoint( quake4LampJoint );
 		savefile->ReadDict( &quake4AltDict );
+		savefile->ReadDict( &quake4Keys );
+		quake4Locked.Restore( savefile );
+		savefile->ReadInt( quake4LockUntil );
+		quake4Guides = false;
+		memset( quake4Chains, 0, sizeof( quake4Chains ) );
 		quake4LampPressed = false;
 		quake4Alt = false;
 	}
@@ -697,8 +705,9 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 		}
 	}
 #endif
-	if ( com_quake4 ) {
+	if ( com_quake4 && weaponDef ) {
 		Quake4FindZoomGui();
+		FindProjectile( weaponDef->GetName() );
 	}
 }
 
@@ -718,6 +727,12 @@ void idWeapon::Clear( void ) {
 		gameLocal.quake4Effects->Stop( this, "" );
 	}
 	quake4Beam = 0;
+	quake4Keys.Clear();
+	quake4Guides = false;
+	quake4GuideTo.Zero();
+	quake4Locked = NULL;
+	quake4LockUntil = 0;
+	memset( quake4Chains, 0, sizeof( quake4Chains ) );
 	quake4LampPressed = false;
 	quake4Alt = false;
 	quake4LampJoint = INVALID_JOINT;
@@ -967,6 +982,247 @@ void idWeapon::InitWorldModel( const idDeclEntityDef *def ) {
 	ejectJointWorld = ent->GetAnimator()->GetJointHandle( "eject" );
 }
 
+ID_INLINE const idDict &idWeapon::Keys( void ) const {
+	return com_quake4 && quake4Keys.GetNumKeyVals() ? quake4Keys : weaponDef->dict;
+}
+
+/*
+================
+idWeapon::FindProjectile
+================
+*/
+void idWeapon::FindProjectile( const char *objectname ) {
+	const char *projectileName;
+
+	// get the projectile
+	projectileDict.Clear();
+
+	projectileName = Keys().GetString( "def_projectile" );
+	if ( projectileName[0] != '\0' ) {
+		const idDeclEntityDef *projectileDef = gameLocal.FindEntityDef( projectileName, false );
+		if ( !projectileDef ) {
+			gameLocal.Warning( "Unknown projectile '%s' in weapon '%s'", projectileName, objectname );
+		} else {
+			const char *spawnclass = projectileDef->dict.GetString( "spawnclass" );
+			idTypeInfo *cls = idClass::GetClass( spawnclass );
+			if ( !cls && com_quake4 ) {
+				cls = idGameLocal::Quake4Class( spawnclass );
+			}
+			if ( !cls || !cls->IsType( idProjectile::Type ) ) {
+				gameLocal.Warning( "Invalid spawnclass '%s' on projectile '%s' (used by weapon '%s')", spawnclass, projectileName, objectname );
+			} else {
+				projectileDict = projectileDef->dict;
+			}
+		}
+	}
+
+	if ( com_quake4 && !projectileDict.GetNumKeyVals() ) {
+		// Quake 4's bullets have no flight: a definition of where they hit and
+		// what they do, or the weapon's own. A projectile that is there the
+		// same frame stands in
+		const idDict *hitscanDef = gameLocal.FindEntityDefDict( Keys().GetString( "def_hitscan" ), false );
+		if ( hitscanDef ) {
+			projectileDict = *hitscanDef;
+		} else {
+			projectileDict.Set( "classname", Keys().GetString( "def_projectile", "hitscan_bullet" ) );
+			projectileDict.Set( "def_damage", Keys().GetString( "def_damage" ) );
+			projectileDict.Set( "range", Keys().GetString( "range", "1600" ) );
+			for ( const idKeyValue *kv = Keys().MatchPrefix( "fx_impact" ); kv; kv = Keys().MatchPrefix( "fx_impact", kv ) ) {
+				projectileDict.Set( kv->GetKey(), kv->GetValue() );
+			}
+		}
+		idProjectile::MakeHitscan( projectileDict );
+	}
+}
+
+/*
+================
+idWeapon::Quake4FindMods
+
+What was built into it since the player has it: each of those has keys that
+take the place of the weapon's own, and parts of it that show.
+================
+*/
+static bool Quake4WeaponMod( const idDeclEntityDef *mod, const char *weaponName ) {
+	return mod && !idStr::Icmp( mod->dict.GetString( "weapon" ), weaponName );
+}
+
+void idWeapon::Quake4FindMods( void ) {
+	quake4Keys.Clear();
+	if ( !com_quake4 || !weaponDef || !owner ) {
+		return;
+	}
+	for ( int i = 0; i < declManager->GetNumDecls( DECL_ENTITYDEF ); i++ ) {
+		const char *modName = declManager->DeclByIndex( DECL_ENTITYDEF, i, false )->GetName();
+		if ( idStr::Icmpn( modName, "wpmod_", 6 ) || !owner->inventory.Quake4HasMod( modName ) ) {
+			continue;
+		}
+		const idDeclEntityDef *mod = gameLocal.FindEntityDef( modName, false );
+		if ( !Quake4WeaponMod( mod, weaponDef->GetName() ) ) {
+			continue;
+		}
+		if ( !quake4Keys.GetNumKeyVals() ) {
+			quake4Keys = weaponDef->dict;
+		}
+		for ( int j = 0; j < mod->dict.GetNumKeyVals(); j++ ) {
+			const idKeyValue *kv = mod->dict.GetKeyVal( j );
+			if ( kv->GetKey().Icmp( "weapon" ) && kv->GetKey().Icmp( "classname" ) && kv->GetKey().Icmp( "inherit" ) && kv->GetKey().Icmpn( "mod_", 4 ) && kv->GetKey().Icmpn( "editor_", 7 ) ) {
+				quake4Keys.Set( kv->GetKey(), kv->GetValue() );
+			}
+		}
+	}
+}
+
+// the parts of all it could have, and does or does not
+void idWeapon::Quake4ShowMods( void ) {
+	for ( int i = 0; i < declManager->GetNumDecls( DECL_ENTITYDEF ); i++ ) {
+		const char *modName = declManager->DeclByIndex( DECL_ENTITYDEF, i, false )->GetName();
+		if ( idStr::Icmpn( modName, "wpmod_", 6 ) ) {
+			continue;
+		}
+		const idDeclEntityDef *mod = gameLocal.FindEntityDef( modName, false );
+		if ( !Quake4WeaponMod( mod, weaponDef->GetName() ) ) {
+			continue;
+		}
+		const bool has = owner->inventory.Quake4HasMod( modName );
+		for ( const idKeyValue *kv = mod->dict.MatchPrefix( "mod_showSurface" ); kv; kv = mod->dict.MatchPrefix( "mod_showSurface", kv ) ) {
+			ShowMeshes( kv->GetValue(), has );
+		}
+		for ( const idKeyValue *kv = mod->dict.MatchPrefix( "mod_hideSurface" ); kv; kv = mod->dict.MatchPrefix( "mod_hideSurface", kv ) ) {
+			ShowMeshes( kv->GetValue(), !has );
+		}
+	}
+}
+
+// one was built in while it is in the hand
+void idWeapon::Quake4Upgrade( void ) {
+	if ( !weaponDef || !owner ) {
+		return;
+	}
+	Quake4FindMods();
+	clipSize = Keys().GetInt( "clipSize" );
+	spawnArgs = Keys();
+	zoomFov = Keys().GetInt( "zoomFov", "70" );
+	if ( quake4Alt ) {
+		quake4Alt = false;
+	}
+	FindProjectile( weaponDef->GetName() );
+	Quake4FindAlt();
+	Quake4FindZoomGui();
+	Quake4ShowMods();
+}
+
+void idWeapon::Quake4FindAlt( void ) {
+	quake4AltDict.Clear();
+	const idDict *alt = gameLocal.FindEntityDefDict( Keys().GetString( "def_altProjectile" ), false );
+	if ( alt ) {
+		quake4AltDict = *alt;
+	}
+}
+
+/*
+================
+idWeapon::Quake4Guide
+
+While the player zooms with something that can guide its shots: it stays with
+an enemy that was in its sight, or its rockets go where the player looks
+================
+*/
+void idWeapon::Quake4Guide( void ) {
+	const float range = Keys().GetFloat( "lockRange" );
+
+	quake4Guides = range > 0.0f && !IsHidden() && owner->Quake4Zooming();
+	if ( !quake4Guides ) {
+		quake4Locked = NULL;
+		return;
+	}
+
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, playerViewOrigin, playerViewOrigin + playerViewAxis[ 0 ] * range, MASK_SHOT_RENDERMODEL | CONTENTS_BODY, owner );
+	quake4GuideTo = tr.endpos;
+	if ( !quake4AltDict.GetNumKeyVals() ) {
+		return;
+	}
+	idEntity *seen = tr.fraction < 1.0f ? gameLocal.GetTraceEntity( tr ) : NULL;
+	if ( seen && seen->IsType( idActor::Type ) && seen->health > 0 && static_cast<idActor *>( seen )->team != owner->team ) {
+		quake4Locked = seen;
+		quake4LockUntil = gameLocal.time + SEC2MS( Keys().GetFloat( "lockHoldTime", "1" ) );
+	}
+	idEntity *locked = quake4Locked.GetEntity();
+	if ( locked && ( locked->health <= 0 || locked->IsHidden() || gameLocal.time > quake4LockUntil ) ) {
+		quake4Locked = NULL;
+	}
+}
+
+/*
+================
+idWeapon::Quake4Chain
+
+Lightning goes on from who it hits to who is near
+================
+*/
+void idWeapon::Quake4Chain( idEntity *first, const idVec3 &dir ) {
+	const char *beam = Keys().GetString( "fx_trail_world", Keys().GetString( "fx_trail" ) );
+	float jump = 0.0f;
+	float reach = 0.0f;
+	idEntity *hit[ QUAKE4_CHAIN_MOST + 1 ];
+	idEntity *list[ MAX_GENTITIES ];
+
+	sscanf( Keys().GetString( "chainLightningRange", "0 0" ), "%f %f", &jump, &reach );
+	if ( jump <= 0.0f || !first || !first->IsType( idActor::Type ) ) {
+		return;
+	}
+	const idVec3 origin = first->GetPhysics()->GetAbsBounds().GetCenter();
+	const int count = gameLocal.clip.EntitiesTouchingBounds( idBounds( origin ).Expand( reach ), CONTENTS_BODY, list, MAX_GENTITIES );
+
+	hit[ 0 ] = first;
+	for ( int n = 0; n < QUAKE4_CHAIN_MOST; n++ ) {
+		const idVec3 from = hit[ n ]->GetPhysics()->GetAbsBounds().GetCenter();
+		float best = jump;
+		idEntity *next = NULL;
+
+		for ( int i = 0; i < count; i++ ) {
+			idEntity *ent = list[ i ];
+			bool had = false;
+			for ( int j = 0; j <= n; j++ ) {
+				had |= hit[ j ] == ent;
+			}
+			if ( had || !ent->IsType( idActor::Type ) || ent->health <= 0 || ent->IsHidden() || !ent->fl.takedamage || static_cast<idActor *>( ent )->team == owner->team ) {
+				continue;
+			}
+			const idVec3 to = ent->GetPhysics()->GetAbsBounds().GetCenter();
+			const float away = ( to - from ).LengthFast();
+			trace_t tr;
+			if ( away >= best || ( to - origin ).LengthFast() > reach ) {
+				continue;
+			}
+			gameLocal.clip.TracePoint( tr, from, to, MASK_SOLID, hit[ n ] );
+			if ( tr.fraction < 1.0f && gameLocal.GetTraceEntity( tr ) != ent ) {
+				continue;
+			}
+			best = away;
+			next = ent;
+		}
+		if ( !next ) {
+			return;
+		}
+		hit[ n + 1 ] = next;
+		const idVec3 to = next->GetPhysics()->GetAbsBounds().GetCenter();
+		if ( beam[ 0 ] ) {
+			if ( quake4ChainFrom[ n ].GetEntity() != hit[ n ] || !gameLocal.quake4Effects->IsPlaying( quake4Chains[ n ] ) ) {
+				gameLocal.quake4Effects->Stop( quake4Chains[ n ] );
+				quake4Chains[ n ] = gameLocal.quake4Effects->PlayBound( beam, hit[ n ], INVALID_JOINT,
+					( from - hit[ n ]->GetPhysics()->GetOrigin() ) * hit[ n ]->GetPhysics()->GetAxis().Transpose(), mat3_identity, true );
+				quake4ChainFrom[ n ] = hit[ n ];
+				gameLocal.quake4Effects->Aim( quake4Chains[ n ] );
+			}
+			gameLocal.quake4Effects->SetEnd( quake4Chains[ n ], to );
+			gameLocal.quake4Effects->Keep( quake4Chains[ n ], SEC2MS( Keys().GetFloat( "fireRate", "0.1" ) ) + 50 );
+		}
+		next->Damage( owner, owner, ( to - from ) / best, Keys().GetString( "def_damage" ), 1.0f, INVALID_JOINT );
+	}
+}
+
 /*
 ================
 idWeapon::GetWeaponDef
@@ -991,35 +1247,36 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	assert( owner );
 
 	weaponDef			= gameLocal.FindEntityDef( objectname );
+	Quake4FindMods();
 
-	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
-	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
-	clipSize			= weaponDef->dict.GetInt( "clipSize" );
-	lowAmmo				= weaponDef->dict.GetInt( "lowAmmo" );
+	ammoType			= GetAmmoNumForName( Keys().GetString( "ammoType" ) );
+	ammoRequired		= Keys().GetInt( "ammoRequired" );
+	clipSize			= Keys().GetInt( "clipSize" );
+	lowAmmo				= Keys().GetInt( "lowAmmo" );
 
-	icon				= weaponDef->dict.GetString( "icon" );
-	silent_fire			= weaponDef->dict.GetBool( "silent_fire" );
-	powerAmmo			= weaponDef->dict.GetBool( "powerAmmo" );
+	icon				= Keys().GetString( "icon" );
+	silent_fire			= Keys().GetBool( "silent_fire" );
+	powerAmmo			= Keys().GetBool( "powerAmmo" );
 
-	muzzle_kick_time	= SEC2MS( weaponDef->dict.GetFloat( "muzzle_kick_time" ) );
-	muzzle_kick_maxtime	= SEC2MS( weaponDef->dict.GetFloat( "muzzle_kick_maxtime" ) );
-	muzzle_kick_angles	= weaponDef->dict.GetAngles( "muzzle_kick_angles" );
-	muzzle_kick_offset	= weaponDef->dict.GetVector( "muzzle_kick_offset" );
+	muzzle_kick_time	= SEC2MS( Keys().GetFloat( "muzzle_kick_time" ) );
+	muzzle_kick_maxtime	= SEC2MS( Keys().GetFloat( "muzzle_kick_maxtime" ) );
+	muzzle_kick_angles	= Keys().GetAngles( "muzzle_kick_angles" );
+	muzzle_kick_offset	= Keys().GetVector( "muzzle_kick_offset" );
 
-	hideTime			= SEC2MS( weaponDef->dict.GetFloat( "hide_time", "0.3" ) );
-	hideDistance		= weaponDef->dict.GetFloat( "hide_distance", "-15" );
+	hideTime			= SEC2MS( Keys().GetFloat( "hide_time", "0.3" ) );
+	hideDistance		= Keys().GetFloat( "hide_distance", "-15" );
 
 	// muzzle smoke
-	smokeName = weaponDef->dict.GetString( "smoke_muzzle" );
+	smokeName = Keys().GetString( "smoke_muzzle" );
 	if ( *smokeName != '\0' ) {
 		weaponSmoke = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, smokeName ) );
 	} else {
 		weaponSmoke = NULL;
 	}
-	continuousSmoke = weaponDef->dict.GetBool( "continuousSmoke" );
+	continuousSmoke = Keys().GetBool( "continuousSmoke" );
 	weaponSmokeStartTime = ( continuousSmoke ) ? gameLocal.time : 0;
 
-	smokeName = weaponDef->dict.GetString( "smoke_strike" );
+	smokeName = Keys().GetString( "smoke_strike" );
 	if ( *smokeName != '\0' ) {
 		strikeSmoke = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, smokeName ) );
 	} else {
@@ -1032,7 +1289,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	// setup gui light
 	memset( &guiLight, 0, sizeof( guiLight ) );
-	const char *guiLightShader = weaponDef->dict.GetString( "mtr_guiLightShader" );
+	const char *guiLightShader = Keys().GetString( "mtr_guiLightShader" );
 	if ( *guiLightShader != '\0' ) {
 		guiLight.shader = declManager->FindMaterial( guiLightShader, false );
 		guiLight.lightRadius[0] = guiLight.lightRadius[1] = guiLight.lightRadius[2] = 3;
@@ -1040,17 +1297,17 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	}
 
 	// setup the view model
-	vmodel = weaponDef->dict.GetString( "model_view" );
+	vmodel = Keys().GetString( "model_view" );
 	SetModel( vmodel );
 
 	// setup the world model
 	InitWorldModel( weaponDef );
 
 	// copy the sounds from the weapon view model def into out spawnargs
-	const idKeyValue *kv = weaponDef->dict.MatchPrefix( "snd_" );
+	const idKeyValue *kv = Keys().MatchPrefix( "snd_" );
 	while( kv ) {
 		spawnArgs.Set( kv->GetKey(), kv->GetValue() );
-		kv = weaponDef->dict.MatchPrefix( "snd_", kv );
+		kv = Keys().MatchPrefix( "snd_", kv );
 	}
 
 	// find some joints in the model for locating effects
@@ -1058,19 +1315,15 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	flashJointView = animator.GetJointHandle( "flash" );
 	ejectJointView = animator.GetJointHandle( "eject" );
 	if ( com_quake4 ) {
-		const char *flash = weaponDef->dict.GetString( "joint_view_flash", "flash" );
-		barrelJointView = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_barrel", flash ) );
+		const char *flash = Keys().GetString( "joint_view_flash", "flash" );
+		barrelJointView = animator.GetJointHandle( Keys().GetString( "joint_view_barrel", flash ) );
 		flashJointView = animator.GetJointHandle( flash );
-		ejectJointView = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_eject", "eject" ) );
-		quake4LampJoint = animator.GetJointHandle( weaponDef->dict.GetString( "joint_view_flashlight" ) );
-		quake4Lamp.Setup( weaponDef->dict );
+		ejectJointView = animator.GetJointHandle( Keys().GetString( "joint_view_eject", "eject" ) );
+		quake4LampJoint = animator.GetJointHandle( Keys().GetString( "joint_view_flashlight" ) );
+		quake4Lamp.Setup( Keys() );
 		ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
 		Quake4FindZoomGui();
-		quake4AltDict.Clear();
-		const idDict *alt = gameLocal.FindEntityDefDict( weaponDef->dict.GetString( "def_altProjectile" ), false );
-		if ( alt ) {
-			quake4AltDict = *alt;
-		}
+		Quake4FindAlt();
 	}
 	guiLightJointView = animator.GetJointHandle( "guiLight" );
 	ventLightJointView = animator.GetJointHandle( "ventLight" );
@@ -1088,51 +1341,13 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	}
 #endif
 
-	idStr smokeJoint = weaponDef->dict.GetString("smoke_joint");
+	idStr smokeJoint = Keys().GetString("smoke_joint");
 	if(smokeJoint.Length() > 0)
 		smokeJointView = animator.GetJointHandle( smokeJoint );
 	else
 		smokeJointView = INVALID_JOINT;
 
-	// get the projectile
-	projectileDict.Clear();
-
-	projectileName = weaponDef->dict.GetString( "def_projectile" );
-	if ( projectileName[0] != '\0' ) {
-		const idDeclEntityDef *projectileDef = gameLocal.FindEntityDef( projectileName, false );
-		if ( !projectileDef ) {
-			gameLocal.Warning( "Unknown projectile '%s' in weapon '%s'", projectileName, objectname );
-		} else {
-			const char *spawnclass = projectileDef->dict.GetString( "spawnclass" );
-			idTypeInfo *cls = idClass::GetClass( spawnclass );
-			if ( !cls && com_quake4 ) {
-				cls = idGameLocal::Quake4Class( spawnclass );
-			}
-			if ( !cls || !cls->IsType( idProjectile::Type ) ) {
-				gameLocal.Warning( "Invalid spawnclass '%s' on projectile '%s' (used by weapon '%s')", spawnclass, projectileName, objectname );
-			} else {
-				projectileDict = projectileDef->dict;
-			}
-		}
-	}
-
-	if ( com_quake4 && !projectileDict.GetNumKeyVals() ) {
-		// Quake 4's bullets have no flight: a definition of where they hit and
-		// what they do, or the weapon's own. A projectile that is there the
-		// same frame stands in
-		const idDict *hitscanDef = gameLocal.FindEntityDefDict( weaponDef->dict.GetString( "def_hitscan" ), false );
-		if ( hitscanDef ) {
-			projectileDict = *hitscanDef;
-		} else {
-			projectileDict.Set( "classname", weaponDef->dict.GetString( "def_projectile", "hitscan_bullet" ) );
-			projectileDict.Set( "def_damage", weaponDef->dict.GetString( "def_damage" ) );
-			projectileDict.Set( "range", weaponDef->dict.GetString( "range", "1600" ) );
-			for ( const idKeyValue *kv = weaponDef->dict.MatchPrefix( "fx_impact" ); kv; kv = weaponDef->dict.MatchPrefix( "fx_impact", kv ) ) {
-				projectileDict.Set( kv->GetKey(), kv->GetValue() );
-			}
-		}
-		idProjectile::MakeHitscan( projectileDict );
-	}
+	FindProjectile( objectname );
 
 	// set up muzzleflash render light
 	const idMaterial*flashShader;
@@ -1142,15 +1357,15 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	float			flashRadius;
 	bool			flashPointLight;
 
-	weaponDef->dict.GetString( "mtr_flashShader", "", &shader );
+	Keys().GetString( "mtr_flashShader", "", &shader );
 	flashShader = declManager->FindMaterial( shader, false );
-	flashPointLight = weaponDef->dict.GetBool( "flashPointLight", "1" );
-	weaponDef->dict.GetVector( "flashColor", "0 0 0", flashColor );
-	flashRadius		= (float)weaponDef->dict.GetInt( "flashRadius" );	// if 0, no light will spawn
-	flashTime		= SEC2MS( weaponDef->dict.GetFloat( "flashTime", "0.25" ) );
-	flashTarget		= weaponDef->dict.GetVector( "flashTarget" );
-	flashUp			= weaponDef->dict.GetVector( "flashUp" );
-	flashRight		= weaponDef->dict.GetVector( "flashRight" );
+	flashPointLight = Keys().GetBool( "flashPointLight", "1" );
+	Keys().GetVector( "flashColor", "0 0 0", flashColor );
+	flashRadius		= (float)Keys().GetInt( "flashRadius" );	// if 0, no light will spawn
+	flashTime		= SEC2MS( Keys().GetFloat( "flashTime", "0.25" ) );
+	flashTarget		= Keys().GetVector( "flashTarget" );
+	flashUp			= Keys().GetVector( "flashUp" );
+	flashRight		= Keys().GetVector( "flashRight" );
 
 	memset( &muzzleFlash, 0, sizeof( muzzleFlash ) );
 	muzzleFlash.lightId = LIGHTID_VIEW_MUZZLE_FLASH + owner->entityNumber;
@@ -1186,16 +1401,16 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	//-----------------------------------
 
-	nozzleFx			= weaponDef->dict.GetBool("nozzleFx");
-	nozzleFxFade		= weaponDef->dict.GetInt("nozzleFxFade", "1500");
-	nozzleGlowColor		= weaponDef->dict.GetVector("nozzleGlowColor", "1 1 1");
-	nozzleGlowRadius	= weaponDef->dict.GetFloat("nozzleGlowRadius", "10");
-	weaponDef->dict.GetString( "mtr_nozzleGlowShader", "", &shader );
+	nozzleFx			= Keys().GetBool("nozzleFx");
+	nozzleFxFade		= Keys().GetInt("nozzleFxFade", "1500");
+	nozzleGlowColor		= Keys().GetVector("nozzleGlowColor", "1 1 1");
+	nozzleGlowRadius	= Keys().GetFloat("nozzleGlowRadius", "10");
+	Keys().GetString( "mtr_nozzleGlowShader", "", &shader );
 	nozzleGlowShader = declManager->FindMaterial( shader, false );
 
 	// get the melee damage def
-	meleeDistance = weaponDef->dict.GetFloat( "melee_distance" );
-	meleeDefName = weaponDef->dict.GetString( "def_melee" );
+	meleeDistance = Keys().GetFloat( "melee_distance" );
+	meleeDefName = Keys().GetString( "def_melee" );
 	if ( meleeDefName.Length() ) {
 		meleeDef = gameLocal.FindEntityDef( meleeDefName, false );
 		if ( !meleeDef ) {
@@ -1205,8 +1420,8 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	// get the brass def
 	brassDict.Clear();
-	brassDelay = weaponDef->dict.GetInt( "ejectBrassDelay", "0" );
-	brassDefName = weaponDef->dict.GetString( "def_ejectBrass" );
+	brassDelay = Keys().GetInt( "ejectBrassDelay", "0" );
+	brassDefName = Keys().GetString( "def_ejectBrass" );
 
 	if ( brassDefName[0] ) {
 		const idDeclEntityDef *brassDef = gameLocal.FindEntityDef( brassDefName, false );
@@ -1233,22 +1448,22 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	}
 
 	renderEntity.gui[ 0 ] = NULL;
-	guiName = weaponDef->dict.GetString( "gui" );
+	guiName = Keys().GetString( "gui" );
 	if ( guiName[0] ) {
 		renderEntity.gui[ 0 ] = uiManager->FindGui( guiName, true, false, true );
 	}
 
-	zoomFov = weaponDef->dict.GetInt( "zoomFov", "70" );
-	berserk = weaponDef->dict.GetInt( "berserk", "2" );
+	zoomFov = Keys().GetInt( "zoomFov", "70" );
+	berserk = Keys().GetInt( "berserk", "2" );
 
-	weaponAngleOffsetAverages = weaponDef->dict.GetInt( "weaponAngleOffsetAverages", "10" );
-	weaponAngleOffsetScale = weaponDef->dict.GetFloat( "weaponAngleOffsetScale", "0.25" );
-	weaponAngleOffsetMax = weaponDef->dict.GetFloat( "weaponAngleOffsetMax", "10" );
+	weaponAngleOffsetAverages = Keys().GetInt( "weaponAngleOffsetAverages", "10" );
+	weaponAngleOffsetScale = Keys().GetFloat( "weaponAngleOffsetScale", "0.25" );
+	weaponAngleOffsetMax = Keys().GetFloat( "weaponAngleOffsetMax", "10" );
 
-	weaponOffsetTime = weaponDef->dict.GetFloat( "weaponOffsetTime", "400" );
-	weaponOffsetScale = weaponDef->dict.GetFloat( "weaponOffsetScale", "0.005" );
+	weaponOffsetTime = Keys().GetFloat( "weaponOffsetTime", "400" );
+	weaponOffsetScale = Keys().GetFloat( "weaponOffsetScale", "0.005" );
 
-	if ( !weaponDef->dict.GetString( "weapon_scriptobject", NULL, &objectType ) ) {
+	if ( !Keys().GetString( "weapon_scriptobject", NULL, &objectType ) ) {
 		gameLocal.Error( "No 'weapon_scriptobject' set on '%s'.", objectname );
 	}
 
@@ -1267,10 +1482,11 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	WEAPON_RAISEWEAPON.LinkTo(	scriptObject, "WEAPON_RAISEWEAPON" );
 	WEAPON_LOWERWEAPON.LinkTo(	scriptObject, "WEAPON_LOWERWEAPON" );
 
-	spawnArgs = weaponDef->dict;
+	spawnArgs = Keys();
 	if ( com_quake4 ) {
 		HideMeshes();
 		ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
+		Quake4ShowMods();
 	}
 
 	shader = spawnArgs.GetString( "snd_hum" );
@@ -1288,14 +1504,14 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	UpdateSkin();
 
 	idEntity *ent = worldModel.GetEntity();
-	DetermineTimeGroup( weaponDef->dict.GetBool( "slowmo", "0" ) );
+	DetermineTimeGroup( Keys().GetBool( "slowmo", "0" ) );
 	if ( ent )
-		ent->DetermineTimeGroup( weaponDef->dict.GetBool( "slowmo", "0" ) );
+		ent->DetermineTimeGroup( Keys().GetBool( "slowmo", "0" ) );
 
 	//Initialize the particles
 	if ( !gameLocal.isMultiplayer ) {
 
-		const idKeyValue *pkv = weaponDef->dict.MatchPrefix( "weapon_particle", NULL );
+		const idKeyValue *pkv = Keys().MatchPrefix( "weapon_particle", NULL );
 		while( pkv ) {
 			WeaponParticle_t newParticle;
 			memset( &newParticle, 0, sizeof( newParticle ) );
@@ -1304,13 +1520,13 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 			strcpy(newParticle.name, name.c_str());
 
-			idStr jointName = weaponDef->dict.GetString(va("%s_joint", name.c_str()));
+			idStr jointName = Keys().GetString(va("%s_joint", name.c_str()));
 			newParticle.joint = animator.GetJointHandle(jointName.c_str());
-			newParticle.smoke = weaponDef->dict.GetBool(va("%s_smoke", name.c_str()));
+			newParticle.smoke = Keys().GetBool(va("%s_smoke", name.c_str()));
 			newParticle.active = false;
 			newParticle.startTime = 0;
 
-			idStr particle = weaponDef->dict.GetString(va("%s_particle", name.c_str()));
+			idStr particle = Keys().GetString(va("%s_particle", name.c_str()));
 			strcpy(newParticle.particlename, particle.c_str());
 
 			if(newParticle.smoke) {
@@ -1332,10 +1548,10 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 			weaponParticles.Set(name.c_str(), newParticle);
 
-			pkv = weaponDef->dict.MatchPrefix( "weapon_particle", pkv );
+			pkv = Keys().MatchPrefix( "weapon_particle", pkv );
 		}
 
-		const idKeyValue *lkv = weaponDef->dict.MatchPrefix( "weapon_light", NULL );
+		const idKeyValue *lkv = Keys().MatchPrefix( "weapon_light", NULL );
 		while( lkv ) {
 			WeaponLight_t newLight;
 			memset( &newLight, 0, sizeof( newLight ) );
@@ -1347,13 +1563,13 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 			idStr name = lkv->GetValue();
 			strcpy(newLight.name, name.c_str());
 
-			idStr jointName = weaponDef->dict.GetString(va("%s_joint", name.c_str()));
+			idStr jointName = Keys().GetString(va("%s_joint", name.c_str()));
 			newLight.joint = animator.GetJointHandle(jointName.c_str());
 
-			idStr shader = weaponDef->dict.GetString(va("%s_shader", name.c_str()));
+			idStr shader = Keys().GetString(va("%s_shader", name.c_str()));
 			newLight.light.shader = declManager->FindMaterial( shader, false );
 
-			float radius = weaponDef->dict.GetFloat(va("%s_radius", name.c_str()));
+			float radius = Keys().GetFloat(va("%s_radius", name.c_str()));
 			newLight.light.lightRadius[0] = newLight.light.lightRadius[1] = newLight.light.lightRadius[2] = radius;
 			newLight.light.pointLight = true;
 			newLight.light.noShadows = true;
@@ -1362,7 +1578,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 			weaponLights.Set(name.c_str(), newLight);
 
-			lkv = weaponDef->dict.MatchPrefix( "weapon_light", lkv );
+			lkv = Keys().MatchPrefix( "weapon_light", lkv );
 		}
 	}
 }
@@ -1835,7 +2051,7 @@ bool idWeapon::CanDrop( void ) const {
 	if ( !weaponDef || !worldModel.GetEntity() ) {
 		return false;
 	}
-	const char *classname = weaponDef->dict.GetString( "def_dropItem" );
+	const char *classname = Keys().GetString( "def_dropItem" );
 	if ( !classname[ 0 ] ) {
 		return false;
 	}
@@ -1875,7 +2091,7 @@ idEntity * idWeapon::DropItem( const idVec3 &velocity, int activateDelay, int re
 	if ( !allowDrop ) {
 		return NULL;
 	}
-	const char *classname = weaponDef->dict.GetString( "def_dropItem" );
+	const char *classname = Keys().GetString( "def_dropItem" );
 	if ( !classname[0] ) {
 		return NULL;
 	}
@@ -2464,6 +2680,7 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		if ( quake4LampJoint != INVALID_JOINT ) {
 			GetGlobalJointTransform( true, quake4LampJoint, lampOrigin, lampAxis );
 		}
+		Quake4Guide();
 		quake4Lamp.Present( lampOrigin, playerViewAxis, IsHidden() || ( !showViewModel && !owner->Quake4ScopeUp() ) );
 	}
 
@@ -3173,6 +3390,10 @@ void idWeapon::Event_PlayAnim( int channel, const char *animname ) {
 	int anim;
 
 	anim = animator.GetAnim( animname );
+	if ( !anim && com_quake4 && quake4Keys.GetNumKeyVals() && !idStr::Icmp( animname, "reload" ) ) {
+		// all at once, now that it has a clip
+		anim = animator.GetAnim( "reload_clip" );
+	}
 	if ( !anim && com_quake4 ) {
 		// some of its weapons have several of one kind
 		static const char * const names[] = { "1", "_slow", "_loop", "_start", "_clip", "_clip1hold", "_empty" };
@@ -3442,12 +3663,19 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		return;
 	}
 
-	if ( com_quake4 && owner->Quake4ScopeUp() && weaponDef->dict.FindKey( "spreadZoom" ) ) {
-		spread = weaponDef->dict.GetFloat( "spreadZoom" );
+	if ( com_quake4 && owner->Quake4ScopeUp() && Keys().FindKey( "spreadZoom" ) ) {
+		spread = Keys().GetFloat( "spreadZoom" );
+	}
+
+	const bool seeks = com_quake4 && !quake4Alt && quake4Locked.GetEntity() && quake4AltDict.GetNumKeyVals();
+	if ( seeks ) {
+		// these go after it
+		spread = Keys().GetFloat( "spreadSeek", va( "%f", spread ) );
+		Event_Quake4Alt( 1 );
 	}
 
 	if ( !projectileDict.GetNumKeyVals() ) {
-		const char *classname = weaponDef->dict.GetString( "classname" );
+		const char *classname = Keys().GetString( "classname" );
 		gameLocal.Warning( "No projectile defined on '%s'", classname );
 		return;
 	}
@@ -3557,7 +3785,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 			}
 
 			if ( !ent || !ent->IsType( idProjectile::Type ) ) {
-				const char *projectileName = weaponDef->dict.GetString( "def_projectile" );
+				const char *projectileName = Keys().GetString( "def_projectile" );
 				gameLocal.Error( "'%s' is not an idProjectile", projectileName );
 			}
 
@@ -3599,6 +3827,9 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		if ( com_quake4 ) {
 			Quake4Fire( muzzleOrigin, playerViewAxis[ 0 ] );
 		}
+		if ( seeks ) {
+			Event_Quake4Alt( 0 );
+		}
 
 		// toss the brass
 		if ( brassDelay >= 0 && !com_quake4 )
@@ -3610,7 +3841,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		MuzzleFlashLight();
 	}
 
-	owner->WeaponFireFeedback( &weaponDef->dict );
+	owner->WeaponFireFeedback( &Keys() );
 
 	// reset muzzle smoke
 	weaponSmokeStartTime = gameLocal.realClientTime;
@@ -3623,8 +3854,8 @@ idWeapon::Quake4FindZoomGui
 */
 void idWeapon::Quake4FindZoomGui( void ) {
 	quake4ZoomGui = NULL;
-	if ( weaponDef && weaponDef->dict.GetFloat( "zoomFov" ) > 0.0f && weaponDef->dict.GetString( "gui_zoom" )[ 0 ] ) {
-		quake4ZoomGui = uiManager->FindGui( weaponDef->dict.GetString( "gui_zoom" ), true );
+	if ( weaponDef && Keys().GetFloat( "zoomFov" ) > 0.0f && Keys().GetString( "gui_zoom" )[ 0 ] ) {
+		quake4ZoomGui = uiManager->FindGui( Keys().GetString( "gui_zoom" ), true );
 	}
 }
 
@@ -3640,7 +3871,7 @@ void idWeapon::Quake4ToggleLamp( void ) {
 	quake4Lamp.Turn( !quake4Lamp.IsOn() );
 	quake4LampPressed = true;
 	ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
-	StartSoundShader( declManager->FindSound( weaponDef->dict.GetString( "snd_flashlight", "weapon_blaster_flashlight" ) ), SND_CHANNEL_ITEM, 0, false, NULL );
+	StartSoundShader( declManager->FindSound( Keys().GetString( "snd_flashlight", "weapon_blaster_flashlight" ) ), SND_CHANNEL_ITEM, 0, false, NULL );
 }
 
 void idWeapon::Event_Quake4Lamp( void ) {
@@ -3660,11 +3891,11 @@ void idWeapon::Event_Quake4Alt( int alt ) {
 }
 
 bool idWeapon::Quake4Zooms( void ) const {
-	return weaponDef && weaponDef->dict.GetFloat( "zoomFov" ) > 0.0f && !IsHidden();
+	return weaponDef && Keys().GetFloat( "zoomFov" ) > 0.0f && !IsHidden();
 }
 
 float idWeapon::Quake4ZoomTime( void ) const {
-	return SEC2MS( weaponDef ? weaponDef->dict.GetFloat( "zoomTime", "0.1" ) : 0.1f );
+	return SEC2MS( weaponDef ? Keys().GetFloat( "zoomTime", "0.1" ) : 0.1f );
 }
 
 /*
@@ -3675,7 +3906,7 @@ What is seen of a shot at the weapon
 ================
 */
 void idWeapon::Quake4Fire( const idVec3 &from, const idVec3 &dir ) {
-	const idDict &def = weaponDef->dict;
+	const idDict &def = Keys();
 	const char *flash = def.GetString( "fx_muzzleflash", def.GetString( quake4Alt ? "fx_chargedflash" : "fx_normalflash" ) );
 	const char *beam = def.GetString( "fx_trail" );
 
@@ -3692,6 +3923,9 @@ void idWeapon::Quake4Fire( const idVec3 &from, const idVec3 &dir ) {
 		}
 		gameLocal.quake4Effects->SetEnd( quake4Beam, tr.endpos );
 		gameLocal.quake4Effects->Keep( quake4Beam, SEC2MS( def.GetFloat( "fireRate", "0.1" ) ) + 50 );
+		if ( tr.fraction < 1.0f && !gameLocal.isClient ) {
+			Quake4Chain( gameLocal.GetTraceEntity( tr ), dir );
+		}
 	}
 }
 
@@ -3718,7 +3952,7 @@ void idWeapon::Event_LaunchProjectilesEllipse( int num_projectiles, float spread
 	}
 
 	if ( !projectileDict.GetNumKeyVals() ) {
-		const char *classname = weaponDef->dict.GetString( "classname" );
+		const char *classname = Keys().GetString( "classname" );
 		gameLocal.Warning( "No projectile defined on '%s'", classname );
 		return;
 	}
@@ -3793,7 +4027,7 @@ void idWeapon::Event_LaunchProjectilesEllipse( int num_projectiles, float spread
 
 			gameLocal.SpawnEntityDef( projectileDict, &ent );
 			if ( !ent || !ent->IsType( idProjectile::Type ) ) {
-				const char *projectileName = weaponDef->dict.GetString( "def_projectile" );
+				const char *projectileName = Keys().GetString( "def_projectile" );
 				gameLocal.Error( "'%s' is not an idProjectile", projectileName );
 			}
 
@@ -3829,7 +4063,7 @@ void idWeapon::Event_LaunchProjectilesEllipse( int num_projectiles, float spread
 		MuzzleFlashLight();
 	}
 
-	owner->WeaponFireFeedback( &weaponDef->dict );
+	owner->WeaponFireFeedback( &Keys() );
 
 	// reset muzzle smoke
 	weaponSmokeStartTime = gameLocal.time;
@@ -3949,7 +4183,7 @@ void idWeapon::Event_Melee( void ) {
 	trace_t		tr;
 
 	if ( !meleeDef ) {
-		gameLocal.Error( "No meleeDef on '%s'", weaponDef->dict.GetString( "classname" ) );
+		gameLocal.Error( "No meleeDef on '%s'", Keys().GetString( "classname" ) );
 	}
 
 	if ( !gameLocal.isClient ) {
@@ -3986,7 +4220,7 @@ void idWeapon::Event_Melee( void ) {
 
 			// weapon stealing - do this before damaging so weapons are not dropped twice
 			if ( gameLocal.isMultiplayer
-				&& weaponDef && weaponDef->dict.GetBool( "stealing" )
+				&& weaponDef && Keys().GetBool( "stealing" )
 				&& ent->IsType( idPlayer::Type )
 				&& !owner->PowerUpActive( BERSERK )
 				&& ( (gameLocal.gameType != GAME_TDM ) || gameLocal.serverInfo.GetBool( "si_teamDamage" ) || ( owner->team != static_cast< idPlayer * >( ent )->team ) )
@@ -4015,7 +4249,7 @@ void idWeapon::Event_Melee( void ) {
 				hit = true;
 			}
 
-			if ( weaponDef->dict.GetBool( "impact_damage_effect" ) ) {
+			if ( Keys().GetBool( "impact_damage_effect" ) ) {
 
 				if ( ent->spawnArgs.GetBool( "bleed" ) ) {
 
@@ -4041,7 +4275,7 @@ void idWeapon::Event_Melee( void ) {
 					if ( gameLocal.time > nextStrikeFx ) {
 						const char *decal;
 						// project decal
-						decal = weaponDef->dict.GetString( "mtr_strike" );
+						decal = Keys().GetString( "mtr_strike" );
 						if ( decal && *decal ) {
 							gameLocal.ProjectDecal( tr.c.point, -tr.c.normal, 8.0f, true, 6.0, decal );
 						}
@@ -4063,12 +4297,12 @@ void idWeapon::Event_Melee( void ) {
 		}
 
 		idThread::ReturnInt( hit );
-		owner->WeaponFireFeedback( &weaponDef->dict );
+		owner->WeaponFireFeedback( &Keys() );
 		return;
 	}
 
 	idThread::ReturnInt( 0 );
-	owner->WeaponFireFeedback( &weaponDef->dict );
+	owner->WeaponFireFeedback( &Keys() );
 }
 
 /*
@@ -4124,13 +4358,13 @@ void idWeapon::Event_EjectBrass( void ) {
 	if ( gameLocal.quake4Effects ) {
 		// the def outlives the weapon, this one's copy may not
 		gameLocal.quake4Effects->Eject( gameLocal.FindEntityDefDict( brassDict.GetString( "classname" ), false ),
-			origin + weaponDef->dict.GetVector( "ejectOffset" ) * playerViewAxis, playerViewAxis, owner->GetPhysics()->GetLinearVelocity() );
+			origin + Keys().GetVector( "ejectOffset" ) * playerViewAxis, playerViewAxis, owner->GetPhysics()->GetLinearVelocity() );
 		return;
 	}
 
 	gameLocal.SpawnEntityDef( brassDict, &ent, false );
 	if ( !ent || !ent->IsType( idDebris::Type ) ) {
-		gameLocal.Error( "'%s' is not an idDebris", weaponDef ? weaponDef->dict.GetString( "def_ejectBrass" ) : "def_ejectBrass" );
+		gameLocal.Error( "'%s' is not an idDebris", weaponDef ? Keys().GetString( "def_ejectBrass" ) : "def_ejectBrass" );
 	}
 	idDebris *debris = static_cast<idDebris *>(ent);
 	debris->Create( owner, origin, axis );

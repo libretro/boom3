@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "script/Script_Thread.h"
 #include "Player.h"
+#include "ai/AI.h"
 
 #include "Trigger.h"
 
@@ -125,6 +126,40 @@ void idTrigger::Enable( void ) {
 
 /*
 ================
+idTrigger::Quake4Calls
+
+A level can have it call more than one function, and say after a name what goes
+with it. False if this one only calls the one it knows.
+================
+*/
+bool idTrigger::Quake4Calls( idEntity *who ) const {
+	int count = 0;
+	bool plain = true;
+
+	for ( const idKeyValue *kv = spawnArgs.MatchPrefix( "call" ); kv; kv = spawnArgs.MatchPrefix( "call", kv ) ) {
+		count++;
+		plain = plain && !kv->GetKey()[ 4 ] && kv->GetValue().Find( ' ' ) < 0;
+	}
+	if ( !count || plain ) {
+		return false;
+	}
+	for ( const idKeyValue *kv = spawnArgs.MatchPrefix( "call" ); kv; kv = spawnArgs.MatchPrefix( "call", kv ) ) {
+		if ( kv->GetKey()[ 4 ] && !idStr::CharIsNumeric( kv->GetKey()[ 4 ] ) ) {
+			continue;
+		}
+		const int end = kv->GetValue().Find( ' ' );
+		const function_t *func = gameLocal.program.FindFunction( end > 0 ? kv->GetValue().Left( end ) : kv->GetValue() );
+		if ( func ) {
+			idThread *thread = new idThread();
+			thread->Quake4Call( who, func, end > 0 ? kv->GetValue().c_str() + end : "" );
+			thread->DelayedStart( 0 );
+		}
+	}
+	return true;
+}
+
+/*
+================
 idTrigger::Disable
 ================
 */
@@ -132,6 +167,20 @@ void idTrigger::Disable( void ) {
 	// we may be relinked if we're bound to another object, so clear the contents as well
 	GetPhysics()->SetContents( 0 );
 	GetPhysics()->DisableClip();
+}
+
+void idTrigger::CallScriptWith( idEntity *who ) const {
+	if ( Quake4Calls( who ) ) {
+		return;
+	}
+	idThread *thread = new idThread();
+
+	if ( scriptFunction->type->NumParameters() > 0 ) {
+		thread->CallFunction( who, scriptFunction, true );
+	} else {
+		thread->CallFunction( scriptFunction, false );
+	}
+	thread->DelayedStart( 0 );
 }
 
 /*
@@ -142,6 +191,9 @@ idTrigger::CallScript
 void idTrigger::CallScript( idEntity *activator ) const {
 	idThread *thread;
 
+	if ( com_quake4 && Quake4Calls( spawnArgs.GetBool( "triggerWithSelf" ) || !activator ? const_cast<idTrigger *>( this ) : activator ) ) {
+		return;
+	}
 	if ( scriptFunction ) {
 		if ( com_quake4 && scriptFunction->type->NumParameters() > 0 ) {
 			// one that asks who it was, or which of the triggers where the level
@@ -233,6 +285,9 @@ void idTrigger::Spawn( void ) {
 
 	idStr funcname = spawnArgs.GetString( "call", "" );
 	if ( funcname.Length() ) {
+		if ( com_quake4 && funcname.Find( ' ' ) > 0 ) {
+			funcname = funcname.Left( funcname.Find( ' ' ) );
+		}
 		scriptFunction = gameLocal.program.FindFunction( funcname );
 		if ( scriptFunction == NULL ) {
 			gameLocal.Warning( "trigger '%s' at (%s) calls unknown function '%s'", name.c_str(), GetPhysics()->GetOrigin().ToString(0), funcname.c_str() );
@@ -372,6 +427,10 @@ void idTrigger_Multi::Spawn( void ) {
 	}
 }
 
+static bool Quake4Rides( const idEntity *ent ) {
+	return ent->IsType( idQuake4Vehicle::Type ) || ( ent->IsType( idActor::Type ) && static_cast<const idActor *>( ent )->quake4Riding.GetEntity() );
+}
+
 /*
 ================
 idTrigger_Multi::CheckFacing
@@ -384,6 +443,9 @@ bool idTrigger_Multi::CheckFacing( idEntity *activator ) {
 		}
 		idPlayer *player = static_cast< idPlayer* >( activator );
 		float dot = player->viewAngles.ToForward() * GetPhysics()->GetAxis()[0];
+		if ( com_quake4 && spawnArgs.FindKey( "angleFacing" ) ) {
+			dot = player->viewAngles.ToForward() * idAngles( 0.0f, spawnArgs.GetFloat( "angleFacing" ), 0.0f ).ToForward();
+		}
 		float angle = RAD2DEG( idMath::ACos( dot ) );
 		if ( angle  > spawnArgs.GetFloat( "angleLimit", "30" ) ) {
 			return false;
@@ -399,8 +461,17 @@ idTrigger_Multi::TriggerAction
 ================
 */
 void idTrigger_Multi::TriggerAction( idEntity *activator ) {
-	ActivateTargets( triggerWithSelf ? this : activator );
-	CallScript( activator );
+	if ( com_quake4 && scriptFunction && spawnArgs.GetBool( "_callWithTargets" ) ) {
+		// they are who the script is about, and are not triggered
+		for ( int i = 0; i < targets.Num(); i++ ) {
+			if ( targets[ i ].GetEntity() ) {
+				CallScriptWith( targets[ i ].GetEntity() );
+			}
+		}
+	} else {
+		ActivateTargets( triggerWithSelf ? this : activator );
+		CallScript( activator );
+	}
 
 	if ( wait >= 0 ) {
 		nextTriggerTime = gameLocal.time + SEC2MS( wait + random * gameLocal.random.CRandomFloat() );
@@ -436,6 +507,12 @@ so wait for the delay time before firing
 void idTrigger_Multi::Event_Trigger( idEntity *activator ) {
 	if ( nextTriggerTime > gameLocal.time ) {
 		// can't retrigger until the wait is over
+		return;
+	}
+
+	if ( com_quake4 && triggerFirst ) {
+		// made ready from afar: where the player looks or what he has counts later
+		triggerFirst = false;
 		return;
 	}
 
@@ -476,7 +553,12 @@ void idTrigger_Multi::Event_Touch( idEntity *other, trace_t *trace ) {
 	}
 
 	bool player = other->IsType( idPlayer::Type );
-	if ( player ) {
+	if ( com_quake4 && spawnArgs.GetBool( "onlyVehicle" ) ) {
+		// what one rides is what is there
+		if ( !Quake4Rides( other ) ) {
+			return;
+		}
+	} else if ( player ) {
 		if ( !touchClient ) {
 			return;
 		}
@@ -1024,6 +1106,9 @@ void idTrigger_Hurt::Event_Touch( idEntity *other, trace_t *trace ) {
 			if ( !other->IsType( idPlayer::Type ) )
 				return;
 		}
+		if ( com_quake4 && spawnArgs.GetBool( "onlyVehicle" ) && !Quake4Rides( other ) ) {
+			return;
+		}
 		damage = spawnArgs.GetString( "def_damage", "damage_painTrigger" );
 
 		idVec3 dir = vec3_origin;
@@ -1171,6 +1256,13 @@ void idTrigger_Touch::TouchEntities( void ) {
 		if ( !gameLocal.clip.ContentsModel( cm->GetOrigin(), cm, cm->GetAxis(), -1,
 									clipModel->Handle(), clipModel->GetOrigin(), clipModel->GetAxis() ) ) {
 			continue;
+		}
+
+		if ( com_quake4 && spawnArgs.GetString( "filterTeam" )[ 0 ] ) {
+			const int side = idStr::Icmp( spawnArgs.GetString( "filterTeam" ), "strogg" ) ? 0 : 1;
+			if ( !entity->IsType( idAI::Type ) || entity->health <= 0 || static_cast<idAI *>( entity )->team != side ) {
+				continue;
+			}
 		}
 
 		ActivateTargets( entity );

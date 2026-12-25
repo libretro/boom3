@@ -657,6 +657,53 @@ void idInterpreter::EnterFunction( const function_t *func, bool clearStack ) {
 
 /*
 ====================
+idInterpreter::Quake4EnterCall
+
+With what a level wrote after the name of the function. The first it asks for,
+if that is an entity, is who it is about.
+====================
+*/
+void idInterpreter::Quake4EnterCall( idEntity *who, const function_t *func, const char *args ) {
+	idLexer src( args, strlen( args ), "call", LEXFL_NOERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWPATHNAMES );
+	idToken token;
+	idEntity *ent;
+	idVec3 place;
+	float number;
+
+	Reset();
+	popParms = 0;
+	for ( int i = 0; i < func->type->NumParameters(); i++ ) {
+		const etype_t kind = func->type->GetParmType( i )->Type();
+
+		switch ( kind ) {
+			case ev_entity:
+			case ev_object:
+				ent = who;
+				if ( i > 0 ) {
+					ent = src.ReadToken( &token ) ? gameLocal.FindEntity( token[ 0 ] == '$' ? token.c_str() + 1 : token.c_str() ) : NULL;
+				}
+				Push( ent ? ent->entityNumber + 1 : 0 );
+				break;
+			case ev_string:
+				PushString( src.ReadToken( &token ) ? token.c_str() : "" );
+				break;
+			case ev_vector:
+				place.x = src.ParseFloat();
+				place.y = src.ParseFloat();
+				place.z = src.ParseFloat();
+				PushVector( place );
+				break;
+			default:
+				number = src.ParseFloat();
+				Push( *reinterpret_cast<int *>( &number ) );
+				break;
+		}
+	}
+	EnterFunction( func, false );
+}
+
+/*
+====================
 idInterpreter::LeaveFunction
 ====================
 */

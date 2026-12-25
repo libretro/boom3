@@ -3168,6 +3168,54 @@ const char *idAI::Quake4Whip( const idVec3 &where ) const {
 
 /*
 =====================
+idAI::Quake4WeaponHit
+
+Some carry a gun that can be shot off them. How much of it is left stays with
+its keys, and so does that it has none.
+=====================
+*/
+typedef struct {
+	const char *lose_zone;
+	const char *lose_health;
+	const char *lose_action;
+	const char *lose_burst;		// the effect of it, and what stays of it
+	const char *lose_trail;
+} quake4AiLose_t;
+
+static const quake4AiLose_t quake4AiLoses[] = {
+	{ "gun",			"railgunHealth",		"action_railgunAttack",	"fx_railgun_explode",	"fx_railgun_burn" },
+	{ "flamethrower",	"flamethrowerHealth",	"action_flameThrower",	"fx_destroy_arm",		"fx_destroy_arm_trail" }
+};
+
+void idAI::Quake4WeaponHit( int damage, int location ) {
+	const char *zone = GetDamageGroup( location );
+
+	for ( int i = 0; i < (int)( sizeof( quake4AiLoses ) / sizeof( quake4AiLoses[ 0 ] ) ); i++ ) {
+		const quake4AiLose_t &lose = quake4AiLoses[ i ];
+		const int left = spawnArgs.GetInt( lose.lose_health );
+		if ( left <= 0 || idStr::Icmp( zone, lose.lose_zone ) ) {
+			continue;
+		}
+		spawnArgs.SetInt( lose.lose_health, left - damage );
+		if ( left > damage ) {
+			return;
+		}
+		spawnArgs.Set( lose.lose_action, "0" );
+		Quake4ReadActions();
+		EndAttack();
+		if ( animator.HasAnim( "damage_idle" ) ) {
+			animPrefix = "damage";
+		}
+		const jointHandle_t joint = (jointHandle_t)location;
+		gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( lose.lose_burst ), this, joint, vec3_origin, mat3_identity );
+		gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( lose.lose_trail ), this, joint, vec3_origin, mat3_identity, true );
+		Quake4RunKey( "script_postWeaponDestroyed" );
+		return;
+	}
+}
+
+/*
+=====================
 idAI::Quake4Shielded
 =====================
 */
@@ -3501,7 +3549,8 @@ void idAI::Event_Quake4Action( void ) {
 }
 
 void idAI::Event_Quake4Reach( void ) {
-	idThread::ReturnFloat( 0.75f * quake4_ai_reach( &quake4Mind ) );
+	// or it goes on until they touch
+	idThread::ReturnFloat( spawnArgs.GetBool( "forceRush" ) ? 0.0f : 0.75f * quake4_ai_reach( &quake4Mind ) );
 }
 
 /*
@@ -3584,6 +3633,10 @@ void idAI::Event_Quake4Heal( int step ) {
 
 	switch ( step ) {
 		case 0:
+			if ( away >= 90.0f && spawnArgs.GetBool( "stationary" ) ) {
+				// one has to come to it
+				break;
+			}
 			if ( ( quake4Mind.heal_enabled || asked ) && gameLocal.time >= quake4Mind.heal_ready
 					&& ( asked || ( !spawnArgs.GetBool( "noAutoHeal" ) && away < spawnArgs.GetFloat( "patientRange", "640" ) && CanSee( player, false ) ) )
 					&& Quake4HealTo( asked ) != player->health ) {

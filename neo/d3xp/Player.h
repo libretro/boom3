@@ -169,6 +169,7 @@ public:
 	bool					pdaOpened;
 	bool					turkeyScore;
 	idList<idDict *>		items;
+	bool					Quake4HasMod( const char *modName ) const;	// built into its weapon
 	idStrList				pdas;
 	idStrList				pdaSecurity;
 	idStrList				videos;
@@ -469,6 +470,7 @@ public:
 	float					DefaultFov( void ) const;
 	float					CalcFov( bool honorZoom );
 	bool					Quake4ScopeUp( void ) const;
+	bool					Quake4Zooming( void ) const;
 	void					CalculateViewWeaponPos( idVec3 &origin, idMat3 &axis );
 #if defined(BOOM3_VR)
 	// in VR, the weapon hand's pointing (aim) or holding pose in the world;

@@ -1055,6 +1055,11 @@ void idTarget_SetInfluence::Event_Activate( idEntity *activator ) {
 		fovSetting.Init( gameLocal.time, SEC2MS( spawnArgs.GetFloat( "fovTime" ) ), player->DefaultFov(), fov );
 		BecomeActive( TH_THINK );
 	}
+	if ( com_quake4 && spawnArgs.GetFloat( "fov_initial" ) > 0.0f ) {
+		// back to what it is, unless that is said too
+		fovSetting.Init( gameLocal.time, SEC2MS( spawnArgs.GetFloat( "fovTime" ) ), spawnArgs.GetFloat( "fov_initial" ), fov ? fov : player->DefaultFov() );
+		BecomeActive( TH_THINK );
+	}
 
 	for ( i = 0; i < genericList.Num(); i++ ) {
 		ent = gameLocal.entities[genericList[i]];
@@ -2145,7 +2150,9 @@ void idQuake4Launcher::Event_Launch( void ) {
 		ent = targets[ i ].GetEntity();
 		if ( ent && ent->IsType( idQuake4FxEntity::Type ) ) {
 			ent->ProcessEvent( &EV_Activate, this );
-		} else if ( ent && ( i == 0 || !targets[ 0 ].GetEntity() ) ) {
+		}
+		// where it goes, also if that is an effect
+		if ( ent && ( i == 0 || !targets[ 0 ].GetEntity() ) ) {
 			dir = ent->GetPhysics()->GetOrigin() - origin;
 			dir.Normalize();
 		}

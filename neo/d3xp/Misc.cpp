@@ -554,6 +554,26 @@ void idDamagable::BecomeBroken( idEntity *activator ) {
 
 /*
 ================
+idDamagable::Damage
+
+Some of Quake 4's break by one thing only, and not by what goes off near them
+================
+*/
+void idDamagable::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location ) {
+	if ( com_quake4 ) {
+		const idDict *def = gameLocal.FindEntityDefDict( damageDefName, false );
+		const char *filter = spawnArgs.GetString( "damage_filter" );
+
+		if ( def && ( ( filter[ 0 ] && !def->GetBool( va( "filter_%s", filter ) ) )
+				|| ( spawnArgs.GetBool( "noSplash" ) && def->GetFloat( "radius" ) > 0.0f ) ) ) {
+			return;
+		}
+	}
+	idEntity::Damage( inflictor, attacker, dir, damageDefName, damageScale, location );
+}
+
+/*
+================
 idDamagable::Killed
 ================
 */
@@ -2667,7 +2687,7 @@ void idEarthQuake::Spawn( void ) {
 	nextTriggerTime = 0;
 	shakeStopTime = 0;
 	wait = spawnArgs.GetFloat( "wait", "15" );
-	random = spawnArgs.GetFloat( "random", "5" );
+	random = spawnArgs.GetFloat( "random", com_quake4 ? spawnArgs.GetString( "randomDelay", "5" ) : "5" );
 	triggered = spawnArgs.GetBool( "triggered" );
 	playerOriented = spawnArgs.GetBool( "playerOriented" );
 	disabled = false;
@@ -2712,6 +2732,9 @@ void idEarthQuake::Event_Activate( idEntity *activator ) {
 	}
 
 	ActivateTargets( activator );
+	if ( com_quake4 ) {
+		Quake4Quake( playerOriented ? player->GetPhysics()->GetOrigin() : GetPhysics()->GetOrigin() );
+	}
 
 	const idSoundShader *shader = declManager->FindSound( spawnArgs.GetString( "snd_quake" ) );
 	if ( playerOriented ) {
@@ -2736,6 +2759,35 @@ void idEarthQuake::Event_Activate( idEntity *activator ) {
 	}
 }
 
+
+/*
+================
+idEarthQuake::Quake4Quake
+
+What is near may come loose, and lights go off for a moment
+================
+*/
+void idEarthQuake::Quake4Quake( const idVec3 &where ) {
+	const float reach = spawnArgs.GetFloat( "affectEntities" );
+	idEntity *next;
+
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); reach > 0.0f && ent; ent = next ) {
+		next = ent->spawnNode.Next();
+		const float chance = ent->spawnArgs.GetFloat( "quakeChance" );
+		if ( chance <= 0.0f || ( ent->GetPhysics()->GetOrigin() - where ).LengthSqr() > Square( reach ) || gameLocal.random.RandomFloat() >= chance ) {
+			continue;
+		}
+		if ( ent->IsType( idLight::Type ) ) {
+			idLight *light = static_cast<idLight *>( ent );
+			if ( light->IsLit() ) {
+				light->Off();
+				light->PostEventSec( &EV_Light_On, 0.1f + 0.3f * gameLocal.random.RandomFloat() );
+			}
+		} else {
+			ent->PostEventMS( &EV_Activate, 0, this );
+		}
+	}
+}
 
 /*
 ===============
@@ -2964,6 +3016,7 @@ const idEventDef EV_ResetRadioHud( "<resetradiohud>", "e" );
 CLASS_DECLARATION( idEntity, idFuncRadioChatter )
 EVENT( EV_Activate,				idFuncRadioChatter::Event_Activate )
 EVENT( EV_ResetRadioHud,		idFuncRadioChatter::Event_ResetRadioHud )
+EVENT( EV_IsActive,				idFuncRadioChatter::Event_IsActive )
 END_CLASS
 
 /*
@@ -3031,6 +3084,11 @@ void idFuncRadioChatter::Event_Activate( idEntity *activator ) {
 	// certain frame commands when the chatter is triggered
 	PostEventSec( &EV_ResetRadioHud, time, player );
 
+}
+
+// whether it is still heard, for a script that waits for that
+void idFuncRadioChatter::Event_IsActive( void ) {
+	idThread::ReturnInt( EventIsPosted( &EV_ResetRadioHud ) );
 }
 
 /*

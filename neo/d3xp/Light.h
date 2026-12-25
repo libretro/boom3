@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+extern const idEventDef EV_Light_On;
 extern const idEventDef EV_Light_GetLightParm;
 extern const idEventDef EV_Light_SetLightParm;
 extern const idEventDef EV_Light_SetLightParms;
@@ -76,6 +77,7 @@ public:
 	void			SetRadius( float radius );
 	void			On( void );
 	void			Off( void );
+	bool			IsLit( void ) const { return currentLevel > 0; }
 	void			Fade( const idVec4 &to, float fadeTime );
 	void			FadeOut( float time );
 	void			FadeIn( float time );

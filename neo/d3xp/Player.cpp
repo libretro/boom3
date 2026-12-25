@@ -977,6 +977,20 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 	} else if ( !idStr::Icmp( statname, "item" ) || !idStr::Icmp( statname, "icon" ) || !idStr::Icmp( statname, "name" ) ) {
 		// ignore these as they're handled elsewhere
 		return false;
+	} else if ( com_quake4 && !idStr::Icmp( statname, "weaponmod" ) ) {
+		if ( Quake4HasMod( value ) ) {
+			return false;
+		}
+		// it is kept with what the player has, and so also to the next level
+		idDict *mod = new idDict;
+		mod->Set( "inv_weaponmod", value );
+		items.Append( mod );
+		if ( owner->weapon.GetEntity() ) {
+			owner->weapon.GetEntity()->Quake4Upgrade();
+		}
+		return true;
+	} else if ( com_quake4 && !idStr::Icmp( statname, "objective" ) ) {
+		return false;
 	} else {
 		// unknown item
 		gameLocal.Warning( "Unknown stat '%s' added to player's inventory", statname );
@@ -8609,6 +8623,37 @@ float idPlayer::DefaultFov( void ) const {
 	}
 
 	return fov;
+}
+
+/*
+==================
+idInventory::Quake4HasMod
+
+What an item said is built into a weapon. One can say several.
+==================
+*/
+bool idInventory::Quake4HasMod( const char *modName ) const {
+	for ( int i = 0; i < items.Num(); i++ ) {
+		const char *mods = items[ i ]->GetString( "inv_weaponmod" );
+		if ( !mods[ 0 ] ) {
+			continue;
+		}
+		idLexer src( mods, strlen( mods ), "inv_weaponmod", LEXFL_NOERRORS | LEXFL_NOSTRINGCONCAT );
+		idToken token;
+		while ( src.ReadToken( &token ) ) {
+			if ( !token.Icmp( modName ) ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// zooms, also where that shows no scope
+bool idPlayer::Quake4Zooming( void ) const {
+	const idWeapon *gun = weapon.GetEntity();
+
+	return ( usercmd.buttons & BUTTON_ZOOM ) && !quake4Riding.GetEntity() && gun && gun->Quake4Zooms() && !focusGUIent;
 }
 
 /*

@@ -3327,6 +3327,9 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 
 	AI_PAIN = idActor::Pain( inflictor, attacker, damage, dir, location );
 	AI_DAMAGE = true;
+	if ( com_quake4 && location >= 0 ) {
+		Quake4WeaponHit( damage, location );
+	}
 
 	// force a blink
 	blink_time = 0;

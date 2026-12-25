@@ -622,6 +622,9 @@ void idMover::DoneMoving( void ) {
 	move_thread = 0;
 
 	StopSound( SND_CHANNEL_BODY, false );
+	if ( com_quake4 ) {
+		StartSound( "snd_stopped", SND_CHANNEL_BODY2, 0, false, NULL );
+	}
 }
 
 /*
@@ -4243,6 +4246,7 @@ targeted by another entity.
 */
 
 const idEventDef EV_Door_StartOpen( "<startOpen>", NULL );
+const idEventDef EV_Quake4DoorGo( "<quake4DoorGo>", "e" );
 const idEventDef EV_Door_SpawnDoorTrigger( "<spawnDoorTrigger>", NULL );
 const idEventDef EV_Door_SpawnSoundTrigger( "<spawnSoundTrigger>", NULL );
 const idEventDef EV_Door_Open( "open", NULL );
@@ -4257,6 +4261,7 @@ CLASS_DECLARATION( idMover_Binary, idDoor )
 	EVENT( EV_Touch,					idDoor::Event_Touch )
 	EVENT( EV_Activate,					idDoor::Event_Activate )
 	EVENT( EV_Door_StartOpen,			idDoor::Event_StartOpen )
+	EVENT( EV_Quake4DoorGo,				idDoor::Event_Quake4Go )
 	EVENT( EV_Door_SpawnDoorTrigger,	idDoor::Event_SpawnDoorTrigger )
 	EVENT( EV_Door_SpawnSoundTrigger,	idDoor::Event_SpawnSoundTrigger )
 	EVENT( EV_Door_Open,				idDoor::Event_Open )
@@ -4399,7 +4404,7 @@ void idDoor::Spawn( void ) {
 	spawnArgs.GetFloat( "lip", "8", lip );
 
 	// by default no damage
-	spawnArgs.GetFloat( "damage", "0", damage );
+	spawnArgs.GetFloat( "damage", com_quake4 ? spawnArgs.GetString( "dmg", "0" ) : "0", damage );
 
 	// trigger size
 	spawnArgs.GetFloat( "triggersize", "120", triggersize );
@@ -4906,7 +4911,10 @@ void idDoor::Event_Reached_BinaryMover( void ) {
 		while( kv ) {
 			idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
 			if ( ent ) {
-				ent->PostEventMS( &EV_Activate, 0, moveMaster->GetActivator() );
+				if ( !com_quake4 || moveMaster == this || idStr::Icmp( moveMaster->spawnArgs.GetString( kv->GetKey() ), kv->GetValue() ) ) {
+					// both halves of a door can have it, for one latch
+					ent->PostEventMS( &EV_Activate, 0, moveMaster->GetActivator() );
+				}
 			}
 			kv = spawnArgs.MatchPrefix( "triggerClosed", kv );
 		}
@@ -4965,6 +4973,43 @@ void idDoor::Event_PartBlocked( idEntity *blockingEntity ) {
 
 /*
 ================
+idDoor::Quake4Unlatch
+
+A door can have something that comes off it first (triggerOnOpen), for as long
+as openWait says. True while it does not open yet.
+================
+*/
+bool idDoor::Quake4Unlatch( idEntity *activator ) {
+	idMover_Binary *master = moveMaster ? moveMaster : this;
+	const float seconds = com_quake4 ? spawnArgs.GetFloat( "openWait", master->spawnArgs.GetString( "openWait", "0" ) ) : 0.0f;
+
+	if ( seconds <= 0.0f || ( master->IsType( idDoor::Type ) ? static_cast<idDoor *>( master ) : this )->moverState != MOVER_POS1 ) {
+		return false;
+	}
+	if ( master->EventIsPosted( &EV_Quake4DoorGo ) ) {
+		return true;
+	}
+	idStr before;
+	for ( idMover_Binary *part = master; part; part = part->GetActivateChain() ) {
+		const char *latch = part->spawnArgs.GetString( "triggerOnOpen" );
+		idEntity *ent = latch[ 0 ] && before.Icmp( latch ) ? gameLocal.FindEntity( latch ) : NULL;
+		if ( ent ) {
+			before = latch;
+			ent->ProcessEvent( &EV_Activate, activator );
+		}
+	}
+	master->PostEventSec( &EV_Quake4DoorGo, seconds, activator );
+	return true;
+}
+
+void idDoor::Event_Quake4Go( idEntity *activator ) {
+	if ( !IsLocked() ) {
+		Use( this, activator );
+	}
+}
+
+/*
+================
 idDoor::Event_Touch
 ================
 */
@@ -4979,7 +5024,7 @@ void idDoor::Event_Touch( idEntity *other, trace_t *trace ) {
 
 	if ( trigger && trace->c.id == trigger->GetId() ) {
 		if ( !IsNoTouch() && !IsLocked() && GetMoverState() != MOVER_1TO2 ) {
-			if ( AllowPlayerOnly( other ) )
+			if ( AllowPlayerOnly( other ) && !Quake4Unlatch( other ) )
 				Use( this, other );
 		}
 	} else if ( sndTrigger && trace->c.id == sndTrigger->GetId() ) {
@@ -5058,6 +5103,10 @@ void idDoor::Event_Activate( idEntity *activator ) {
 				return;
 			}
 		}
+	}
+
+	if ( Quake4Unlatch( activator ) ) {
+		return;
 	}
 
 	ActivateTargets( activator );

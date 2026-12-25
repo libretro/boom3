@@ -893,8 +893,8 @@ void Cmd_Damage_f( const idCmdArgs &args ) {
 	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk( false ) ) {
 		return;
 	}
-	if ( args.Argc() != 3 ) {
-		gameLocal.Printf( "usage: damage <name of entity to damage> <damage>\n" );
+	if ( args.Argc() != 3 && args.Argc() != 4 ) {
+		gameLocal.Printf( "usage: damage <name of entity to damage> <damage> [joint]\n" );
 		return;
 	}
 
@@ -904,7 +904,8 @@ void Cmd_Damage_f( const idCmdArgs &args ) {
 		return;
 	}
 
-	ent->Damage( gameLocal.world, gameLocal.world, idVec3( 0, 0, 1 ), "damage_moverCrush", atoi( args.Argv( 2 ) ), INVALID_JOINT );
+	ent->Damage( gameLocal.world, gameLocal.world, idVec3( 0, 0, 1 ), "damage_moverCrush", atoi( args.Argv( 2 ) ),
+		args.Argc() == 4 && ent->GetAnimator() ? ent->GetAnimator()->GetJointHandle( args.Argv( 3 ) ) : INVALID_JOINT );
 }
 
 

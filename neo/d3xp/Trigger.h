@@ -62,6 +62,8 @@ public:
 
 protected:
 	void				CallScript( idEntity *activator ) const;
+	void				CallScriptWith( idEntity *who ) const;
+	bool				Quake4Calls( idEntity *who ) const;
 
 	void				Event_Enable( void );
 	void				Event_Disable( void );

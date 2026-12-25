@@ -525,6 +525,9 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 	} else if ( com_quake4 && ( token == "ai_disablePain" || token == "ai_enablePain" || token == "ai_lockEnemyOrigin" ) ) {
 		fc.type = FC_EVENTFUNCTION;
 		fc.string = new idStr( token.c_str() + 3 );
+	} else if ( com_quake4 && ( token == "ai_disableDamage" || token == "ai_enableDamage" ) ) {
+		fc.type = FC_EVENTFUNCTION;
+		fc.string = new idStr( token == "ai_disableDamage" ? "ignoreDamage" : "allowDamage" );
 	} else if ( token == "melee" ) {
 		if( !src.ReadTokenOnLine( &token ) ) {
 			return "Unexpected end of line";

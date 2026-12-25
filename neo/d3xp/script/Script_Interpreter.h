@@ -110,6 +110,7 @@ public:
 
 	void				ThreadCall( idInterpreter *source, const function_t *func, int args );
 	void				EnterFunction( const function_t *func, bool clearStack );
+	void				Quake4EnterCall( idEntity *who, const function_t *func, const char *args );
 	void				EnterObjectFunction( idEntity *self, const function_t *func, bool clearStack );
 
 	bool				Execute( void );

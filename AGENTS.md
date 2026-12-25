@@ -365,6 +365,18 @@ reference frames stay the same.
 - **A trigger's script gets who set it off**, or the trigger itself where it
   has `triggerWithSelf`. An `ai_trigger` that something in its level
   triggers looks at its characters from then on, and not before.
+  With `_callWithTargets` it runs once for each target, which it gets, and
+  those are not triggered. `call1` and so on are more of them, and words
+  after a name are what goes with it (`idTrigger::Quake4Calls`). A name
+  without a namespace is looked for in the level's own first and then in
+  all. `triggerFirst` is made ready whichever way the player looks.
+- **The game's defs say what their keys are for**, in `editor_var` lines.
+  Compare those that levels use with those the source reads before a key is
+  taken to do nothing.
+- **What is built into a weapon** (`wpmod_*`) is an item with
+  `inv_weaponmod` among what the player has, and so goes with him.
+  `idWeapon::Keys()` are the weapon's with those of what is built into it:
+  read a weapon's keys through that and not from its def.
 - **Where characters stay and do not go** is said by things in the level:
   tethers (`idQuake4Tether`: a radius, a line, or a named location, and
   the spot itself where the level names none) and `ai_avoid`

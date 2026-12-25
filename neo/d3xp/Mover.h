@@ -594,6 +594,8 @@ private:
 	void					GetLocalTriggerPosition( const idClipModel *trigger );
 	void					CalcTriggerBounds( float size, idBounds &bounds );
 
+	bool					Quake4Unlatch( idEntity *activator );
+	void					Event_Quake4Go( idEntity *activator );
 	void					Event_Reached_BinaryMover( void );
 	void					Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntity );
 	void					Event_PartBlocked( idEntity *blockingEntity );

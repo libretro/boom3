@@ -754,6 +754,11 @@ void idThread::CallFunction( idEntity *self, const function_t *func, bool clearS
 	interpreter.EnterObjectFunction( self, func, clearStack );
 }
 
+void idThread::Quake4Call( idEntity *who, const function_t *func, const char *args ) {
+	ClearWaitFor();
+	interpreter.Quake4EnterCall( who, func, args );
+}
+
 /*
 ================
 idThread::ClearWaitFor

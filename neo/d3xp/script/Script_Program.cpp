@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "script/Script_Program.h"
+#include "WorldSpawn.h"
 #include "script/quake4_script.h"
 
 // simple types.  function types are dynamically allocated
@@ -1537,6 +1538,25 @@ function_t *idProgram::FindFunction( const char *name ) const {
 
 	idStr funcName = fullname.Right( fullname.Length() - start );
 	def = GetDef( NULL, funcName, namespaceDef );
+	if ( !def && com_quake4 && !start && gameLocal.world ) {
+		// a level of Quake 4 leaves out where: in its own script, or in another
+		const idStr level = gameLocal.world->spawnArgs.GetString( "call" );
+		pos = level.Find( "::" );
+		if ( pos > 0 ) {
+			function_t *own = FindFunction( level.Left( pos + 2 ) + funcName );
+			if ( own ) {
+				return own;
+			}
+		}
+		const idStr ending = "::" + funcName;
+		for ( int i = 0; i < functions.Num(); i++ ) {
+			const char *full = functions[ i ].Name();
+			const int more = idStr::Length( full ) - ending.Length();
+			if ( more > 0 && !functions[ i ].eventdef && functions[ i ].def->scope && functions[ i ].def->scope->Type() == ev_namespace && !idStr::Cmp( full + more, ending ) ) {
+				return const_cast<function_t *>( &functions[ i ] );
+			}
+		}
+	}
 	if ( !def ) {
 		// couldn't find function
 		return NULL;
@@ -2091,7 +2111,7 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 	if ( com_quake4 ) {
 		// raised when what Quake 4's classes save changes: a save from before
 		// then starts its level again, as with other scripts
-		result ^= 6 * 0x10001;
+		result ^= 7 * 0x10001;
 	}
 
 	return result;

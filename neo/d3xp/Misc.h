@@ -162,6 +162,7 @@ public:
 	void			Restore( idRestoreGame *savefile );
 
 	void			Spawn( void );
+	virtual void		Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
 	void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
 
 	virtual void		Hide( void );
@@ -660,6 +661,7 @@ private:
 	bool				disabled;
 	float				shakeTime;
 
+	void				Quake4Quake( const idVec3 &where );
 	void				Event_Activate( idEntity *activator );
 };
 
@@ -764,6 +766,7 @@ private:
 	float				time;
 	void				Event_Activate( idEntity *activator );
 	void				Event_ResetRadioHud( idEntity *activator );
+	void				Event_IsActive( void );
 };
 
 

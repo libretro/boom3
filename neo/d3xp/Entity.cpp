@@ -4243,6 +4243,12 @@ idEntity::Event_StartSound
 void idEntity::Event_StartSound( const char *soundName, int channel, int netSync ) {
 	int time;
 
+	if ( com_quake4 && !idStr::Icmpn( soundName, "lipsync_", 8 ) && IsType( idAI::Type ) ) {
+		// something to say, not a sound of its own
+		static_cast<idAI *>( this )->Quake4Speak( soundName );
+		idThread::ReturnFloat( 0.0f );
+		return;
+	}
 	StartSound( soundName, ( s_channelType )channel, 0, ( netSync != 0 ), &time );
 	idThread::ReturnFloat( MS2SEC( time ) );
 }

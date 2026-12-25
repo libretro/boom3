@@ -603,7 +603,20 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 			return false;
 		}
 	} else {
-		if ( !projectileFlags.detonate_on_world ) {
+		bool goesOn = !projectileFlags.detonate_on_world;
+		if ( com_quake4 && goesOn && spawnArgs.FindKey( "bounce_count" ) ) {
+			// what is left of them stays with its keys
+			const int left = spawnArgs.GetInt( "bounce_count" );
+			if ( left == 0 ) {
+				goesOn = false;
+			} else if ( left > 0 ) {
+				spawnArgs.SetInt( "bounce_count", left - 1 );
+			}
+			if ( goesOn && spawnArgs.GetString( "fx_bounce" )[ 0 ] ) {
+				gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_bounce" ), collision.c.point, collision.c.normal.ToMat3() );
+			}
+		}
+		if ( goesOn ) {
 			if ( !StartSound( "snd_ricochet", SND_CHANNEL_ITEM, 0, true, NULL ) ) {
 				float len = velocity.Length();
 				if ( len > BOUNCE_SOUND_MIN_VELOCITY ) {
@@ -647,6 +660,10 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 			ent->Damage( this, owner.GetEntity(), dir, damageDefName, damageScale, CLIPMODEL_ID_TO_JOINT_HANDLE( collision.c.id ) );
 			ignore = ent;
 		}
+	}
+
+	if ( com_quake4 && ent->IsType( idActor::Type ) && spawnArgs.GetFloat( "penetrate" ) > 0.0f ) {
+		Quake4Penetrate( collision, dir, damagePower ? damagePower : 1.0f );
 	}
 
 	// if the projectile causes a damage effect
@@ -779,6 +796,44 @@ void idProjectile::Quake4StopFly( const char *next ) {
 	if ( next[ 0 ] && spawnArgs.GetString( next )[ 0 ] ) {
 		gameLocal.quake4Effects->Play( spawnArgs.GetString( next ), GetPhysics()->GetOrigin(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
 	}
+}
+
+/*
+================
+idProjectile::Quake4Penetrate
+
+Goes on through who it hit, to whoever is behind, with less each time
+================
+*/
+void idProjectile::Quake4Penetrate( const trace_t &collision, const idVec3 &dir, float damageScale ) {
+	const float less = spawnArgs.GetFloat( "penetrate" );
+	const idVec3 end = collision.c.point + dir * spawnArgs.GetFloat( "range", "8192" );
+	const idVec3 from = quake4From;
+	idEntity *through = gameLocal.entities[ collision.c.entityNum ];
+	idVec3 at = collision.c.point;
+	idVec3 back;
+
+	for ( int i = 0; i < 8; i++ ) {
+		trace_t tr;
+
+		damageScale *= less;
+		gameLocal.clip.TracePoint( tr, at, end, MASK_SHOT_RENDERMODEL, through );
+		if ( tr.fraction >= 1.0f ) {
+			break;
+		}
+		quake4From = at;
+		Quake4Impact( tr, dir );
+		idEntity *hit = gameLocal.entities[ tr.c.entityNum ];
+		if ( hit && hit->fl.takedamage ) {
+			hit->Damage( this, owner.GetEntity(), dir, spawnArgs.GetString( "def_damage" ), damageScale, CLIPMODEL_ID_TO_JOINT_HANDLE( tr.c.id ) );
+		}
+		if ( !hit || !hit->IsType( idActor::Type ) ) {
+			break;
+		}
+		through = hit;
+		at = tr.c.point;
+	}
+	quake4From = from;
 }
 
 /*
@@ -1588,6 +1643,26 @@ void idGuidedProjectile::GetSeekPos( idVec3 &out ) {
 
 /*
 ================
+idGuidedProjectile::Quake4Aims
+
+One of the player's in Quake 4 only turns where he has it: 1 to a place, 0
+to its enemy, and -1 for straight on
+================
+*/
+int idGuidedProjectile::Quake4Aims( idVec3 &to ) const {
+	if ( !com_quake4 || !owner.GetEntity() || !owner.GetEntity()->IsType( idPlayer::Type ) || enemy.GetEntity() ) {
+		return 0;
+	}
+	const idWeapon *gun = static_cast<const idPlayer *>( owner.GetEntity() )->weapon.GetEntity();
+	if ( !gun || !gun->Quake4Guides() || gun->Quake4Locked() ) {
+		return -1;
+	}
+	to = gun->Quake4GuideTo();
+	return 1;
+}
+
+/*
+================
 idGuidedProjectile::Think
 ================
 */
@@ -1604,9 +1679,15 @@ void idGuidedProjectile::Think( void ) {
 	float		frac;
 	int			i;
 
-	if ( state == LAUNCHED && !unGuided ) {
+	idVec3 aimed;
+	const int aims = Quake4Aims( aimed );
+
+	if ( state == LAUNCHED && !unGuided && aims >= 0 ) {
 
 		GetSeekPos( seekPos );
+		if ( aims > 0 ) {
+			seekPos = aimed;
+		}
 
 		if ( rndUpdateTime < gameLocal.time ) {
 			rndAng[ 0 ] = rndScale[ 0 ] * gameLocal.random.CRandomFloat();
@@ -1627,7 +1708,7 @@ void idGuidedProjectile::Think( void ) {
 			frac = 1.0f;
 		}
 
-		diff = dirAng - angles + rndAng * frac;
+		diff = dirAng - angles + ( aims > 0 ? ang_zero : rndAng * frac );
 
 		// clamp the to the max turn rate
 		diff.Normalize180();
@@ -1673,6 +1754,9 @@ void idGuidedProjectile::Launch( const idVec3 &start, const idVec3 &dir, const i
 	if ( owner.GetEntity() ) {
 		if ( owner.GetEntity()->IsType( idAI::Type ) ) {
 			enemy = static_cast<idAI *>( owner.GetEntity() )->GetEnemy();
+		} else if ( com_quake4 && owner.GetEntity()->IsType( idPlayer::Type ) ) {
+			const idWeapon *gun = static_cast<idPlayer *>( owner.GetEntity() )->weapon.GetEntity();
+			enemy = gun ? gun->Quake4Locked() : NULL;
 		} else if ( owner.GetEntity()->IsType( idPlayer::Type ) ) {
 			trace_t tr;
 			idPlayer *player = static_cast<idPlayer*>( owner.GetEntity() );

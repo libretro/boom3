@@ -168,6 +168,10 @@ public:
 	int						GetZoomFov( void );
 	// Quake 4's: only some guns look closer, and those have a scope to show
 	bool					Quake4Zooms( void ) const;
+	void					Quake4Upgrade( void );
+	bool					Quake4Guides( void ) const { return quake4Guides; }
+	const idVec3 &			Quake4GuideTo( void ) const { return quake4GuideTo; }
+	idEntity *				Quake4Locked( void ) const { return quake4Locked.GetEntity(); }
 	float					Quake4ZoomTime( void ) const;
 	idUserInterface *		Quake4ZoomGui( void ) const { return quake4ZoomGui; }
 	void					Quake4ToggleLamp( void );
@@ -326,6 +330,22 @@ private:
 	bool					quake4LampPressed;	// for the script, that has the hand to it
 	bool					quake4Alt;			// what it fires now is the other of the two
 	idDict					quake4AltDict;
+	// its keys with those of what was built into it, and nothing if that is nothing
+	idDict					quake4Keys;
+	const idDict &			Keys( void ) const;
+	enum { QUAKE4_CHAIN_MOST = 3 };
+	int						quake4Chains[ QUAKE4_CHAIN_MOST ];	// the effects, that end by themselves
+	idEntityPtr<idEntity>	quake4ChainFrom[ QUAKE4_CHAIN_MOST ];
+	idEntityPtr<idEntity>	quake4Locked;
+	int						quake4LockUntil;
+	bool					quake4Guides;		// looked at each frame
+	idVec3					quake4GuideTo;
+	void					FindProjectile( const char *objectname );
+	void					Quake4FindMods( void );
+	void					Quake4ShowMods( void );
+	void					Quake4FindAlt( void );
+	void					Quake4Guide( void );
+	void					Quake4Chain( idEntity *first, const idVec3 &dir );
 	idUserInterface *		quake4ZoomGui;
 	void					Quake4FindZoomGui( void );
 	void					Event_Quake4Lamp( void );
