@@ -98,6 +98,8 @@ void deko3d_draw(const vkb_draw_t *draw)
          || draw->stencil == VKB_STENCIL_MARK)
       deko3d_target_depth_writable();
 
+   deko3d_copies_wait();
+   dko.drawn = 1;
    if (!deko3d_state_apply(draw, deko3d_target_has_depth()))
       return;
 

@@ -1378,6 +1378,31 @@ int dkgl_read(const DkImage *image, unsigned char *rgba, unsigned w, unsigned h)
    return 1;
 }
 
+/* What deko3d keeps a command buffer's lists in, runs of 1 KB: it gives none
+ * back, and dkCmdBufClear loses all but the last, so there is one more for
+ * every frame that needs two. */
+static unsigned list_runs;
+
+static DkResult host_alloc(void *user, size_t alignment, size_t size, void **out)
+{
+   (void)user;
+   if (size == 1024)
+      list_runs++;
+   *out = aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment);
+   return *out ? DkResult_Success : DkResult_OutOfMemory;
+}
+
+static void host_free(void *user, void *memory)
+{
+   (void)user;
+   free(memory);
+}
+
+unsigned dkgl_list_runs(void)
+{
+   return list_runs;
+}
+
 DkDevice dkgl_start(const char *dir)
 {
    static const EGLint cfg_attr[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE };
@@ -1408,6 +1433,8 @@ DkDevice dkgl_start(const char *dir)
 
    dkDeviceMakerDefaults(&m);
    m.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft;
+   m.cbAlloc = host_alloc;
+   m.cbFree  = host_free;
    return dkDeviceCreate(&m);
 }
 

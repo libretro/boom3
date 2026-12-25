@@ -170,6 +170,13 @@
 /* command memory is handed to the command buffer a run at a time */
 #define DKO_CMD_CHUNK (256u * 1024u)
 
+/* deko3d (0.5.0 and before) keeps what a command buffer's lists are made of
+ * in runs of 1 KB with room for 62 pieces, and dkCmdBufClear loses all of
+ * them but the last. A frame with more pieces than this goes on in a list of
+ * its own (deko3d_pieces). */
+#define DKO_LIST_PIECES 48u
+#define DKO_LIST_CHUNK  (32u * 1024u)
+
 /* The sampled images a program takes: image[6] at bindings 2..7, and the
  * in-place pass's own target at 8, where the shaders read what is an input
  * attachment under Vulkan. */
@@ -246,6 +253,9 @@ typedef struct dko_state
    unsigned           syncIndex;     /* read on the main thread at the handoff */
    unsigned           frameWidth;
    unsigned           frameHeight;
+   unsigned           pieces;        /* of the command buffer's lists, since it was cleared */
+   unsigned char      drawn;         /* draws or dispatches since the engines last waited for each other */
+   unsigned char      copied;        /* copies since then */
    unsigned char      frameOpen;     /* between begin and end: the command buffer is recording */
    unsigned char      ready;
 } dko_state_t;
@@ -308,6 +318,15 @@ int  deko3d_program_fullscreen(unsigned program);
 const DkShader *deko3d_shadow_shader(int sil);
 
 /* --- frame and targets -------------------------------------------------- */
+/* room for that many more pieces of the frame's list: a full barrier and an
+ * indirect draw are two each, and so is every buffer bound for a dispatch
+ * one, the dispatch another */
+void            deko3d_pieces(unsigned count);
+/* The copy and 2D engines run beside the 3D engine, and only a full barrier
+ * has one wait for the other: before a copy, for the draws; before a draw or
+ * a fence, for the copies. */
+void            deko3d_copy_begin(void);
+void            deko3d_copies_wait(void);
 unsigned        deko3d_frame_image_id(void);
 unsigned        deko3d_frame_depth_id(void);
 enum vkb_format deko3d_frame_engine_format(void);

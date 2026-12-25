@@ -345,9 +345,8 @@ static void dko_copy(dko_image_t *from, unsigned sx, unsigned sy,
    dstRect.x = dx;  dstRect.y = dy;  dstRect.z = 0;
    dstRect.width = w;  dstRect.height = h;  dstRect.depth = 1;
 
-   dko_pass_barrier();
+   deko3d_copy_begin();
    dkCmdBufCopyImage(dko.cmd, &src, &srcRect, &dst, &dstRect, 0);
-   dko_pass_barrier();
 }
 
 /*
@@ -669,7 +668,7 @@ int deko3d_capture(int x, int y, int w, int h, const char *name)
    to.imageHeight = 0;
 
    /* what was drawn so far is what is read */
-   dko_pass_barrier();
+   deko3d_copy_begin();
    dkCmdBufCopyImageToBuffer(dko.cmd, &view, &rect, &to, 0);
 
    c->serial = dko.serialNext;

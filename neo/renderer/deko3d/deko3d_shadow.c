@@ -208,6 +208,7 @@ static void dko_shadow_dispatch(const dko_shadow_set_t *set, DkGpuAddr blocks, i
    const DkShader *shader = deko3d_shadow_shader(sil);
    unsigned i;
 
+   deko3d_pieces(4);
    dkCmdBufBindShaders(dko.cmd, DkStageFlag_Compute, &shader, 1);
    for (i = 0; i < set->count; i++)
    {
@@ -219,6 +220,7 @@ static void dko_shadow_dispatch(const dko_shadow_set_t *set, DkGpuAddr blocks, i
       in[DKO_SHADOW_INDEXES].addr = deko3d_buffer_addr(v->indexBuffer, &in[DKO_SHADOW_INDEXES].size);
       in[DKO_SHADOW_SIL].addr     = deko3d_buffer_addr(v->silBuffer, &in[DKO_SHADOW_SIL].size);
       planes.addr                 = deko3d_buffer_addr(v->planeBuffer, &planes.size);
+      deko3d_pieces(6);
       dkCmdBufBindStorageBuffers(dko.cmd, DkStage_Compute, DKO_SHADOW_CACHE, in, 3);
       dkCmdBufBindStorageBuffers(dko.cmd, DkStage_Compute, DKO_SHADOW_PLANES, &planes, 1);
       dkCmdBufBindUniformBuffer(dko.cmd, DkStage_Compute, 0, blocks + (DkGpuAddr)i * DKO_BLOCK_ALIGN,
@@ -339,6 +341,8 @@ void deko3d_shadows_record(void)
       faces   += numFaces;
    }
 
+   deko3d_pieces(3);
+   dko.drawn = 1;
    dkCmdBufBindStorageBuffers(dko.cmd, DkStage_Compute, DKO_SHADOW_FACING, ring, 3);
    dko_shadow_dispatch(set, blockAddr, 0);
    /* the sil round reads the facings the caps round wrote */
@@ -346,6 +350,7 @@ void deko3d_shadows_record(void)
    dko_shadow_dispatch(set, blockAddr, 1);
    /* the draws' counts are read by the command processor, from memory and
     * ahead of the commands before them, unless it is held back */
+   deko3d_pieces(2);
    dkCmdBufBarrier(dko.cmd, DkBarrier_Full, DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache);
    dko_shadows.built = 1;
 }
@@ -367,6 +372,7 @@ void deko3d_shadows_draw(const vkb_draw_t *draw)
    if (!dko_shadows.built || draw->shadowVolume > set->count)
       return;
    parms = set->jobs[draw->shadowVolume - 1].parms;
+   deko3d_pieces(4);
    dkCmdBufDrawIndexedIndirect(dko.cmd, DkPrimitive_Triangles, parms + DKO_SHADOW_SIL_DRAW * 4);
    if (draw->shadowCaps)
       dkCmdBufDrawIndexedIndirect(dko.cmd, DkPrimitive_Triangles, parms + DKO_SHADOW_CAP_DRAW * 4);

@@ -509,6 +509,8 @@ void deko3d_uploads_flush(void)
    if (!dko_xfer_open)
       return;
    dko_xfer_open = 0;
+   /* the fence below is the 3D engine's, and so are the draws to come */
+   dkCmdBufBarrier(dko_xfer, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
    list = dkCmdBufFinishList(dko_xfer);
    if (!list)
       return;
@@ -561,6 +563,8 @@ static unsigned char *dko_staging_take(unsigned bytes, unsigned *offset, DkGpuAd
       /* the lists recorded before are on the queue: their bookkeeping goes */
       dkCmdBufClear(dko_xfer);
       dkCmdBufAddMemory(dko_xfer, st->block, st->used, DKO_XFER_CMD_BYTES);
+      /* the frames before may still sample what is written over */
+      dkCmdBufBarrier(dko_xfer, DkBarrier_Full, 0);
       st->used     += DKO_XFER_CMD_BYTES;
       st->copies    = 0;
       dko_xfer_open = 1;
@@ -654,13 +658,11 @@ int deko3d_image_upload(unsigned image, int level, int face, const void *data, s
    source.addr        = addr;
    source.rowLength   = 0;      /* the rows as they lie */
    source.imageHeight = 0;
-   dkCmdBufCopyBufferToImage(cmd, &source, &view, &rect, 0);
-
    /* a draw later in this frame samples what the copy wrote, and may be
-    * the first to name the image at all */
+    * the first to name the image at all: it waits (deko3d_copies_wait) */
    if (dko.frameOpen)
-      dkCmdBufBarrier(cmd, DkBarrier_Primitives,
-            DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+      deko3d_copy_begin();
+   dkCmdBufCopyBufferToImage(cmd, &source, &view, &rect, 0);
    return 1;
 }
 

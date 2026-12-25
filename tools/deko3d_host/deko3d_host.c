@@ -1243,6 +1243,13 @@ int main(int argc, char **argv)
       vkb_shutdown();
    }
    dkgl_stop(dk.device);
+   /* the frame's command buffer and the uploads', in every start */
+   i = 2 * ((frames + BATCH - 1) / BATCH);
+   if (dkgl_list_runs() > (unsigned)i)
+   {
+      printf("FAILED  deko3d took %u KB for lists where %d will do: what is past a list's first is lost\n", dkgl_list_runs(), i);
+      failures++;
+   }
 
    for (i = 0; i < frames; i++)
    {

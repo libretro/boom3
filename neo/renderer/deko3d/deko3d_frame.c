@@ -207,6 +207,9 @@ int deko3d_begin_frame(enum vkb_target target, unsigned width, unsigned height,
    /* the last frame's lists are on the queue: their bookkeeping goes, and
     * the first run of command memory is taken */
    dkCmdBufClear(dko.cmd);
+   dko.pieces = 1;
+   dko.drawn  = 1;
+   dko.copied = 0;
    {
       unsigned offset = 0;
       unsigned buffer = 0;
@@ -257,6 +260,8 @@ int deko3d_end_frame(void)
    /* a scene nothing has composited yet goes onto the frame image now */
    deko3d_target_end_frame();
 
+   /* the fence is the 3D engine's */
+   deko3d_copies_wait();
    list = dkCmdBufFinishList(dko.cmd);
    if (list)
       dkQueueSubmitCommands(dko.queue, list);
@@ -332,6 +337,59 @@ void deko3d_flush(void)
       return;
    dkQueueSubmitCommands(dko.queue, list);
    dkQueueFlush(dko.queue);
+   dko.pieces += 3;
+}
+
+/*
+================
+deko3d_pieces
+deko3d_copy_begin
+deko3d_copies_wait
+
+A list with no room left goes to the queue, which has read all of it when
+the call returns, and the command buffer starts again on memory of its
+own: what it had until now is the GPU's to read.  What was bound stays.
+================
+*/
+void deko3d_pieces(unsigned count)
+{
+   if (dko.pieces + count > DKO_LIST_PIECES)
+   {
+      unsigned offset = 0, buffer = 0;
+
+      if (deko3d_ring_alloc_frame(DKO_LIST_CHUNK, DK_CMDMEM_ALIGNMENT, &buffer, &offset))
+      {
+         DkCmdList list = dkCmdBufFinishList(dko.cmd);
+
+         if (list)
+            dkQueueSubmitCommands(dko.queue, list);
+         dkCmdBufClear(dko.cmd);
+         dkCmdBufAddMemory(dko.cmd, dko.frames[dko.frameIndex].ring, offset, DKO_LIST_CHUNK);
+         dko.pieces = 1;
+      }
+   }
+   dko.pieces += count;
+}
+
+static void dko_engines_wait(void)
+{
+   deko3d_pieces(2);
+   dkCmdBufBarrier(dko.cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+   dko.drawn  = 0;
+   dko.copied = 0;
+}
+
+void deko3d_copy_begin(void)
+{
+   if (dko.drawn)
+      dko_engines_wait();
+   dko.copied = 1;
+}
+
+void deko3d_copies_wait(void)
+{
+   if (dko.copied)
+      dko_engines_wait();
 }
 
 /* the images are per sync index and the frontend says when it is done

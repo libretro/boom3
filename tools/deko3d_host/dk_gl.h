@@ -8,6 +8,8 @@
  * shaders: the directory with the GLSL the DKSH were made from. */
 DkDevice dkgl_start(const char *shaders);
 void     dkgl_stop(DkDevice device);
+/* runs of list memory deko3d has asked for: a command buffer needs one */
+unsigned dkgl_list_runs(void);
 /* the GPU gets as far as it does when the last `behind` submissions are
  * still to come */
 void     dkgl_run(unsigned behind);

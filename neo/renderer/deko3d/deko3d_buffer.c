@@ -202,6 +202,7 @@ void deko3d_cmd_more(void *userData, DkCmdBuf cmdbuf, size_t minReqSize)
    if (!dko_ring_alloc_in(slot, bytes, DK_CMDMEM_ALIGNMENT, NULL, &offset))
       return;
    dkCmdBufAddMemory(cmdbuf, slot->ring, offset, bytes);
+   dko.pieces++;
 }
 
 /*
