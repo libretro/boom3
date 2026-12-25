@@ -99,6 +99,7 @@ static int side;                     /* 0 Vulkan, 1 Metal */
 static int failures;
 static int with_bc = 1;
 static unsigned lag;
+static int ahead;                    /* the work pool makes what is warmed */
 static unsigned most_draws = ~0u;
 
 /* the engine's state bits: tr_local.h */
@@ -113,12 +114,6 @@ uint32_t encoding_crc32(uint32_t crc, const uint8_t *p, size_t n) { (void)p; (vo
 bool filestream_exists(const char *path) { (void)path; return false; }
 int64_t filestream_read_file(const char *path, void **buf, int64_t *len) { (void)path; (void)buf; (void)len; return 0; }
 bool filestream_write_file(const char *path, const void *p, int64_t n) { (void)path; (void)p; (void)n; return false; }
-int  workpool_threads(void) { return 0; }
-int  workpool_submit(workjob_t *job) { (void)job; return 0; }
-int  workpool_take(workjob_t *job) { (void)job; return 0; }
-int  workjob_state(workjob_t *job) { (void)job; return WORKJOB_IDLE; }
-void workpool_stop(void) { }
-
 /* --- numbers ------------------------------------------------------------ */
 
 static uint32_t rng;
@@ -878,6 +873,8 @@ static void submit(const vkb_draw_t *d, int fullscreen)
    if (warming)
    {
       const unsigned before = vkb_pipeline_misses();
+      /* asked of the work pool, and drawn with at once: the draw comes
+       * before a thread has begun, while one is at it, or after */
       vkb_warm(d, pass_format, pass_kind);
       if (fullscreen)
          vkb_draw_fullscreen(d);
@@ -1147,6 +1144,8 @@ static void frame(int n)
    cur_color  = colors[kind == 1];
    side_color = sides[kind == 1];
    warming    = n & 1;
+   if (side && ahead)
+      vkb_warm_ahead(warming);
    /* the frontend's interface, asked for again as the core does it */
    if (side)
       metal_interface_moved(&mtl);
@@ -1393,6 +1392,7 @@ int main(int argc, char **argv)
       else if (!strncmp(argv[i], "against=", 8)) against = argv[i] + 8;
       else if (!strncmp(argv[i], "lag=", 4))     lag     = (unsigned)atoi(argv[i] + 4);
       else if (!strncmp(argv[i], "draws=", 6))   most_draws = (unsigned)atoi(argv[i] + 6);
+      else if (!strncmp(argv[i], "ahead=", 6))   ahead   = atoi(argv[i] + 6);
       else if (!strncmp(argv[i], "bc=", 3))      with_bc = atoi(argv[i] + 3);
       else
          return 2;
@@ -1506,6 +1506,14 @@ int main(int argc, char **argv)
       printf("FAILED  %u states were made at a draw that had been warmed\n", misses_when_warmed);
       failures++;
    }
+   workpool_stop();
+#ifndef HOST_MAC
+   if (ahead && !mtlsim_pipelines_elsewhere)
+   {
+      printf("FAILED  no thread of the work pool made a pipeline state\n");
+      failures++;
+   }
+#endif
    /* the device and its queue are the frontend's: all else is gone */
    mtlsim_advance(mtl_queue, 0);
    if (mtlsim_alive() != 2)

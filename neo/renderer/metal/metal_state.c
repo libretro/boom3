@@ -22,7 +22,9 @@
  * Two threads come here - the engine warms on the thread that runs the
  * core while the render thread draws - so the tables are filled without a
  * lock: a slot is claimed with an atomic and read once it says it is
- * whole.
+ * whole.  A level load has the work pool's threads make the pipeline
+ * states (metal_warm_ahead), which Metal's device lets any thread do: a
+ * slot has its key first, and its state from whoever takes it up.
  *
  * C89.
  */
@@ -30,6 +32,8 @@
 
 #include <string.h>
 
+#include "framework/workpool.h"
+#include "renderer/vk/vk_thread.h"
 #include "metal_internal.h"
 #include "air/air_index.h"
 
@@ -67,6 +71,11 @@ extern id dispatch_data_create(const void *buffer, size_t size, void *queue,
 #define MTL_SLOT_CLAIMED   1
 #define MTL_SLOT_WHOLE     2
 
+/* a pipeline state behind its key */
+#define MTL_MADE_WAITING   0       /* nobody is at it */
+#define MTL_MADE_TAKEN     1       /* somebody is */
+#define MTL_MADE_READY     2       /* there, or NULL where Metal refused it */
+
 typedef struct mtl_pipeline_key
 {
    unsigned char program;
@@ -81,9 +90,12 @@ typedef struct mtl_pipeline_key
 
 typedef struct mtl_pipeline
 {
+   workjob_t          job;      /* first: the pool hands this back */
    mtl_pipeline_key_t key;
    id                 state;
+   id                 drawn;    /* the drawing thread's, made while another was at it */
    retro_atomic_int_t slot;
+   retro_atomic_int_t made;
 } mtl_pipeline_t;
 
 typedef struct mtl_depth_key
@@ -128,6 +140,7 @@ static retro_atomic_int_t mtl_pipeline_count;
 static retro_atomic_int_t mtl_depth_count;
 static retro_atomic_int_t mtl_pipeline_missed;
 static mtl_bound_t        mtl_bound;
+static int                mtl_warm_pool;  /* the main thread's: warming asks the work pool */
 
 /*
 ================
@@ -467,7 +480,7 @@ static unsigned mtl_hash(const void *key, unsigned bytes)
    return h ^ (h >> 15);
 }
 
-static id mtl_pipeline_find(const mtl_pipeline_key_t *key)
+static mtl_pipeline_t *mtl_pipeline_find(const mtl_pipeline_key_t *key)
 {
    unsigned at = mtl_hash(key, sizeof(*key)), n;
 
@@ -479,20 +492,17 @@ static id mtl_pipeline_find(const mtl_pipeline_key_t *key)
       if (!slot)
          return NULL;
       if ((slot & MTL_SLOT_WHOLE) && !memcmp(&p->key, key, sizeof(*key)))
-         return p->state;
+         return p;
    }
    return NULL;
 }
 
-static id mtl_pipeline_add(const mtl_pipeline_key_t *key)
+/* a slot for a key, its state still to be made */
+static mtl_pipeline_t *mtl_pipeline_add(const mtl_pipeline_key_t *key)
 {
    unsigned at = mtl_hash(key, sizeof(*key)), n;
-   id state;
 
    if (retro_atomic_load_acquire_int(&mtl_pipeline_count) >= MTL_PIPELINE_MOST)
-      return NULL;
-   state = mtl_pipeline_make(key);
-   if (!state)
       return NULL;
    for (n = 0; n < MTL_PIPELINE_SLOTS; n++, at++)
    {
@@ -501,14 +511,50 @@ static id mtl_pipeline_add(const mtl_pipeline_key_t *key)
       if (     retro_atomic_load_relaxed_int(&p->slot)
             || (retro_atomic_fetch_or_int(&p->slot, MTL_SLOT_CLAIMED) & MTL_SLOT_CLAIMED))
          continue;
-      p->key   = *key;
-      p->state = state;
+      p->key = *key;
       retro_atomic_fetch_or_int(&p->slot, MTL_SLOT_WHOLE);
       retro_atomic_fetch_add_int(&mtl_pipeline_count, 1);
-      return state;
+      return p;
    }
-   metal_release(&state);
    return NULL;
+}
+
+/* makes a slot's state, unless somebody else is or has */
+static void mtl_pipeline_fill(mtl_pipeline_t *p)
+{
+   id pool;
+
+   if (!retro_atomic_cas_int(&p->made, MTL_MADE_WAITING, MTL_MADE_TAKEN))
+      return;
+   pool     = metal_pool_new();
+   p->state = mtl_pipeline_make(&p->key);
+   metal_pool_drain(pool);
+   retro_atomic_store_release_int(&p->made, MTL_MADE_READY);
+}
+
+static void mtl_pipeline_job(workjob_t *job, int worker)
+{
+   (void)worker;
+   if (!retro_atomic_load_acquire_int(&job->cancel))
+      mtl_pipeline_fill((mtl_pipeline_t *)job);
+}
+
+/* the state of a slot, for a draw */
+static id mtl_pipeline_state(mtl_pipeline_t *p)
+{
+   id pool;
+
+   mtl_pipeline_fill(p);
+   if (retro_atomic_load_acquire_int(&p->made) == MTL_MADE_READY)
+      return p->state;
+   /* a thread is at it: not waited for */
+   if (!p->drawn)
+   {
+      pool     = metal_pool_new();
+      p->drawn = mtl_pipeline_make(&p->key);
+      metal_pool_drain(pool);
+   }
+   return p->drawn;
 }
 
 static id mtl_depth_find(const mtl_depth_key_t *key)
@@ -634,7 +680,19 @@ warmed with.
 static void mtl_warm_keys(const mtl_pipeline_key_t *pk, const mtl_depth_key_t *dk)
 {
    if (!mtl_pipeline_find(pk))
-      mtl_pipeline_add(pk);
+   {
+      mtl_pipeline_t *p = mtl_pipeline_add(pk);
+      int asked = 0;
+
+      /* the work pool is the main thread's to give work to */
+      if (p && mtl_warm_pool && !vkt_on_render_thread())
+      {
+         p->job.run = mtl_pipeline_job;
+         asked      = workpool_submit(&p->job);
+      }
+      if (p && !asked)
+         mtl_pipeline_fill(p);
+   }
    if (!mtl_depth_find(dk))
       mtl_depth_add(dk);
 }
@@ -693,17 +751,16 @@ static int mtl_states_bind(const mtl_pipeline_key_t *pk, const mtl_depth_key_t *
       pipeline = mtl_bound.pipelineState;
    else
    {
-      pipeline = mtl_pipeline_find(pk);
-      if (!pipeline)
-      {
-         id pool = metal_pool_new();
+      mtl_pipeline_t *p = mtl_pipeline_find(pk);
 
+      if (!p)
+      {
          retro_atomic_fetch_add_int(&mtl_pipeline_missed, 1);
-         pipeline = mtl_pipeline_add(pk);
-         metal_pool_drain(pool);
-         if (!pipeline)
-            return 0;
+         p = mtl_pipeline_add(pk);
       }
+      pipeline = p ? mtl_pipeline_state(p) : NULL;
+      if (!pipeline)
+         return 0;
       mtl_bound.pipelineKey   = *pk;
       mtl_bound.pipelineState = pipeline;
    }
@@ -831,15 +888,49 @@ unsigned metal_pipeline_count(void)
    return (unsigned)retro_atomic_load_acquire_int(&mtl_pipeline_count);
 }
 
-/* Warming makes its state objects there and then, on the thread that
- * asks.  What Metal compiled for them it keeps itself, in the system's
- * own cache for the application, from one run to the next. */
+/* Between metal_warm_ahead(1) and metal_warm_ahead(0) the work pool's
+ * threads make the pipeline states, and the second call those none of them
+ * has begun.  A depth and stencil state is nothing to compile, and is made
+ * there and then. */
 int metal_warm_ahead(int on)
 {
-   (void)on;
-   return 0;
+   const int was = mtl_warm_pool;
+
+   mtl_warm_pool = on;
+   if (was && !on)
+   {
+      unsigned i;
+
+      for (i = 0; i < MTL_PIPELINE_SLOTS; i++)
+         if (retro_atomic_load_acquire_int(&mtl_pipelines[i].slot) & MTL_SLOT_WHOLE)
+            mtl_pipeline_fill(&mtl_pipelines[i]);
+   }
+   return was;
 }
 
+/* the work pool has nothing of the table's in hand after this */
+static void mtl_pipelines_quiet(void)
+{
+   int busy = 0;
+   unsigned i;
+
+   mtl_warm_pool = 0;
+   for (i = 0; i < MTL_PIPELINE_SLOTS; i++)
+   {
+      workjob_t *job = &mtl_pipelines[i].job;
+
+      if (workjob_state(job) == WORKJOB_OUT && !workpool_take(job))
+      {
+         retro_atomic_store_release_int(&job->cancel, 1);
+         busy = 1;
+      }
+   }
+   if (busy)
+      workpool_stop();
+}
+
+/* What Metal compiled it keeps itself, in the system's own cache for the
+ * application, from one run to the next. */
 void metal_cache_file(const char *path)
 {
    (void)path;
@@ -869,8 +960,12 @@ void metal_states_shutdown(void)
 {
    unsigned i;
 
+   mtl_pipelines_quiet();
    for (i = 0; i < MTL_PIPELINE_SLOTS; i++)
+   {
       metal_release(&mtl_pipelines[i].state);
+      metal_release(&mtl_pipelines[i].drawn);
+   }
    for (i = 0; i < MTL_DEPTH_SLOTS; i++)
       metal_release(&mtl_depths[i].state);
    for (i = 0; i < MTL_PROGRAMS; i++)

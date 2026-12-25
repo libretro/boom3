@@ -1,4 +1,5 @@
 /* mtlsim.c: see mtlsim.h.  GNU C, for x86-64. */
+#include <pthread.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -1222,6 +1223,11 @@ static int attr_comps(unsigned format)
    return 0;
 }
 
+/* the pipeline states made by another thread than the program's first */
+unsigned mtlsim_pipelines_elsewhere;
+static pthread_t main_thread;
+__attribute__((constructor)) static void main_thread_is(void) { main_thread = pthread_self(); }
+
 static id device_new_pso(id dev, SEL s, id desc, id *error)
 {
    sim_psodesc_t *d = (sim_psodesc_t *)desc;
@@ -1231,6 +1237,8 @@ static id device_new_pso(id dev, SEL s, id desc, id *error)
    unsigned i, j;
    int link[32];
    (void)dev; (void)s;
+   if (!pthread_equal(pthread_self(), main_thread))
+      __atomic_add_fetch(&mtlsim_pipelines_elsewhere, 1, __ATOMIC_SEQ_CST);
    why[0] = 0;
    if (!vs || vs->fragment || !fs || !fs->fragment)
       snprintf(why, sizeof(why), "a pipeline state needs a vertex and a fragment function");

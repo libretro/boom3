@@ -25,6 +25,11 @@ INC      = -isystem . -I$(NEO) -I$(NEO)/renderer -I$(NEO)/sys/libretro-common/in
 DEFS     = -DHAVE_VULKAN_RENDERER -DHAVE_METAL_RENDERER -DBOOM3_NATIVE_DISPATCH
 BACKENDS = $(wildcard $(NEO)/renderer/vk/*.c) $(wildcard $(NEO)/renderer/metal/*.c) \
            $(NEO)/renderer/native_dispatch.c $(NEO)/renderer/range_alloc.c
+# the work pool, as the core has it
+LRC      = $(NEO)/sys/libretro-common
+POOL     = $(NEO)/framework/workpool.c $(LRC)/rthreads/rthreads.c $(LRC)/rthreads/retro_eventcount.c \
+           $(LRC)/features/features_cpu.c
+POOLDEFS = -DHAVE_THREADS
 # the backend itself is C89, and is held to it here
 C89      = -std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement
 
@@ -42,8 +47,8 @@ c89:
 	   $(CC) $(C89) -Wall -Wextra -Wno-unused-parameter $(DEFS) $(INC) -fsyntax-only $$f || exit 1; \
 	done; echo "the Metal backend is C89"
 
-metal_host: metal_host.c mtlsim.c mtlsim.h native/air_native.c $(AIR_OBJ) $(BACKENDS) $(wildcard $(NEO)/renderer/metal/*.h)
-	$(CC) $(CFLAGS) $(DEFS) $(INC) -o $@ metal_host.c mtlsim.c native/air_native.c $(AIR_OBJ) $(BACKENDS) \
+metal_host: metal_host.c mtlsim.c mtlsim.h native/air_native.c $(AIR_OBJ) $(BACKENDS) $(POOL) $(wildcard $(NEO)/renderer/metal/*.h)
+	$(CC) $(CFLAGS) $(DEFS) $(POOLDEFS) $(INC) -o $@ metal_host.c mtlsim.c native/air_native.c $(AIR_OBJ) $(BACKENDS) $(POOL) \
 		-lvulkan -lpthread -lm
 
 # The stand-in as a library, for a core that is built with the Metal
@@ -66,17 +71,17 @@ PICTURES ?= pictures
 MAC_BACKENDS = $(wildcard $(NEO)/renderer/metal/*.c) $(NEO)/renderer/vk/vk_thread.c \
                $(NEO)/renderer/native_dispatch.c $(NEO)/renderer/range_alloc.c
 
-metal_host_mac: metal_host.c $(MAC_BACKENDS) $(wildcard $(NEO)/renderer/metal/*.h)
-	$(CC) $(CFLAGS) -DHOST_MAC -DHAVE_METAL_RENDERER -DBOOM3_NATIVE_DISPATCH \
+metal_host_mac: metal_host.c $(MAC_BACKENDS) $(POOL) $(wildcard $(NEO)/renderer/metal/*.h)
+	$(CC) $(CFLAGS) -DHOST_MAC $(POOLDEFS) -DHAVE_METAL_RENDERER -DBOOM3_NATIVE_DISPATCH \
 		-I$(NEO) -I$(NEO)/renderer -I$(NEO)/sys/libretro-common/include \
-		-o $@ metal_host.c $(MAC_BACKENDS) -framework Metal -framework Foundation -lobjc -lm
+		-o $@ metal_host.c $(MAC_BACKENDS) $(POOL) -framework Metal -framework Foundation -lobjc -lm
 
 pictures: metal_host
 	mkdir -p $(PICTURES)
 	VK_ICD_FILENAMES=$(LVP) ./metal_host frames=153 save=$(PICTURES)
 
 check-mac: metal_host_mac
-	MTL_DEBUG_LAYER=1 ./metal_host_mac frames=153 against=$(PICTURES) ppm=mac_
+	MTL_DEBUG_LAYER=1 ./metal_host_mac frames=153 ahead=1 against=$(PICTURES) ppm=mac_
 
 # Which context a core built with the Metal renderer asks for
 pick_check: pick_check.c
@@ -84,7 +89,7 @@ pick_check: pick_check.c
 
 check: c89 metal_host
 	VK_ICD_FILENAMES=$(LVP) ./metal_host frames=$(FRAMES)
-	VK_ICD_FILENAMES=$(LVP) ./metal_host frames=153 lag=2 seed=2
+	VK_ICD_FILENAMES=$(LVP) ./metal_host frames=153 lag=2 seed=2 ahead=1
 	VK_ICD_FILENAMES=$(LVP) MTLSIM_OLD=1 ./metal_host frames=153 lag=1 seed=3
 	VK_ICD_FILENAMES=$(LVP) ./metal_host frames=153 bc=0 seed=4
 

@@ -33,6 +33,7 @@ id MTLCreateSystemDefaultDevice(void);
 /* a rule was broken: said once, counted, and the run fails */
 void mtlsim_error(const char *fmt, ...);
 extern unsigned mtlsim_errors;
+extern unsigned mtlsim_pipelines_elsewhere;   /* made by another thread than the first */
 extern unsigned mtlsim_triangles, mtlsim_draws, mtlsim_passes, mtlsim_loads;
 /* the GPU gets to all but the newest `lag` command buffers */
 void mtlsim_advance(id queue, unsigned lag);

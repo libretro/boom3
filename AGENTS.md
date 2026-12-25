@@ -475,6 +475,9 @@ the same `vkb_` description every native renderer answers
   states at `metal_warm`, from the one function that makes a draw's keys
   (`mtl_keys_from_draw`), so a warm and a draw cannot disagree. A state
   made at a draw is a miss, counted as on every renderer.
+  During a level load the work pool's threads make the pipeline states
+  (`metal_warm_ahead`), and a draw that needs one still being made makes
+  its own: nothing waits for a thread.
 - **Passes are a tile GPU's.** A pass opens at its first draw. A clear of
   the whole target before it is the pass's load action; a draw that
   covers the target unblended makes the load `DontCare`; anything else
