@@ -591,11 +591,35 @@ public:
 	void						Save( idSaveGame *savefile ) const;
 	void						Restore( idRestoreGame *savefile );
 	const quake4_ai_tether_t &	Tether( void ) const;
+	// how far a place is out of it, or in it as a negative number
+	float						Out( const idVec3 &place ) const;
 
 private:
 	mutable quake4_ai_tether_t	tether;
 
 	void						Event_Activate( idEntity *activator );
+};
+
+// a place its characters do not go through
+class idQuake4Avoid : public idEntity {
+public:
+	CLASS_PROTOTYPE( idQuake4Avoid );
+
+								idQuake4Avoid();
+								~idQuake4Avoid();
+	void						Spawn( void );
+	void						Restore( idRestoreGame *savefile );
+
+	// the first that is in the way of one of a team, or NULL
+	static const idQuake4Avoid *	Find( int team, const idVec3 &from, const idVec3 &to );
+	float						Radius( void ) const { return radius; }
+
+private:
+	idLinkList<idQuake4Avoid>	avoidNode;
+	float						radius;
+	int							team;			// or -1 for all
+
+	void						ReadKeys( void );
 };
 
 // makes its targets leave enemies alone, or not

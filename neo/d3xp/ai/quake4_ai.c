@@ -287,3 +287,22 @@ int quake4_ai_shield_charge( quake4_ai_shield_t *shield, float amount, float sec
 	shield->shield_asked = 0;
 	return 0;
 }
+
+int quake4_ai_avoids( const float *center, float radius, const float *from, const float *to ) {
+	const float x = to[0] - from[0], y = to[1] - from[1];
+	const float a = center[0] - from[0], b = center[1] - from[1];
+	const float c = center[0] - to[0], d = center[1] - to[1];
+	const float whole = x * x + y * y;
+	float along, p, q;
+
+	if ( a * a + b * b <= radius * radius || c * c + d * d <= radius * radius || whole <= 0.0f ) {
+		return 0;
+	}
+	along = ( a * x + b * y ) / whole;
+	if ( along <= 0.0f || along >= 1.0f ) {
+		return 0;
+	}
+	p = a - x * along;
+	q = b - y * along;
+	return p * p + q * q < radius * radius;
+}

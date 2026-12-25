@@ -1826,6 +1826,8 @@ void idQuake4Tether::Spawn( void ) {
 	} else if ( !idStr::Icmp( kind, "rvAITetherBehind" ) ) {
 		tether.tether_kind = QUAKE4_AI_TETHER_BEHIND;
 		tether.tether_range = spawnArgs.GetFloat( "range" );
+	} else if ( spawnArgs.GetBool( "location" ) ) {
+		tether.tether_kind = QUAKE4_AI_TETHER_LOCATION;
 	}
 	Tether();
 }
@@ -1838,6 +1840,21 @@ const quake4_ai_tether_t &idQuake4Tether::Tether( void ) const {
 	memcpy( tether.tether_origin, origin.ToFloatPtr(), sizeof( tether.tether_origin ) );
 	memcpy( tether.tether_forward, axis[ 0 ].ToFloatPtr(), sizeof( tether.tether_forward ) );
 	return tether;
+}
+
+float idQuake4Tether::Out( const idVec3 &place ) const {
+	if ( tether.tether_kind == QUAKE4_AI_TETHER_LOCATION ) {
+		const idVec3 &origin = GetPhysics()->GetOrigin();
+		const float away = ( place - origin ).ToVec2().Length();
+		const idLocationEntity *here = gameLocal.LocationForPoint( origin );
+
+		if ( !here ) {
+			// most levels have no names for theirs, and mean the spot
+			return away - 96.0f;
+		}
+		return gameLocal.LocationForPoint( place ) != here ? Max( away, 1.0f ) : Min( away, 64.0f ) - 65.0f;
+	}
+	return quake4_ai_tether_out( &Tether(), place.ToFloatPtr() );
 }
 
 void idQuake4Tether::Save( idSaveGame *savefile ) const {
@@ -1867,6 +1884,55 @@ void idQuake4Tether::Event_Activate( idEntity *activator ) {
 	if ( activator && activator->IsType( idAI::Type ) ) {
 		static_cast<idAI *>( activator )->Quake4SetTether( this );
 	}
+}
+
+/*
+===============================================================================
+
+idQuake4Avoid
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idEntity, idQuake4Avoid )
+END_CLASS
+
+static idLinkList<idQuake4Avoid> quake4Avoids;
+
+idQuake4Avoid::idQuake4Avoid() {
+	avoidNode.SetOwner( this );
+	radius = 0.0f;
+	team = -1;
+}
+
+idQuake4Avoid::~idQuake4Avoid() {
+	avoidNode.Remove();
+}
+
+void idQuake4Avoid::ReadKeys( void ) {
+	radius = spawnArgs.GetFloat( "radius", "128" );
+	team = spawnArgs.GetInt( "teamFilter", "-1" );
+	avoidNode.AddToEnd( quake4Avoids );
+}
+
+void idQuake4Avoid::Spawn( void ) {
+	ReadKeys();
+}
+
+void idQuake4Avoid::Restore( idRestoreGame *savefile ) {
+	ReadKeys();
+}
+
+const idQuake4Avoid *idQuake4Avoid::Find( int team, const idVec3 &from, const idVec3 &to ) {
+	for ( const idQuake4Avoid *avoid = quake4Avoids.Next(); avoid; avoid = avoid->avoidNode.Next() ) {
+		const idVec3 &origin = avoid->GetPhysics()->GetOrigin();
+
+		if ( ( avoid->team < 0 || avoid->team == team ) && idMath::Fabs( origin.z - from.z ) < 96.0f
+				&& quake4_ai_avoids( origin.ToFloatPtr(), avoid->radius, from.ToFloatPtr(), to.ToFloatPtr() ) ) {
+			return avoid;
+		}
+	}
+	return NULL;
 }
 
 /*

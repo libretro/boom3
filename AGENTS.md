@@ -356,6 +356,10 @@ reference frames stay the same.
   shield (`shieldHealth`, or a boss that asks its level for a recharge)
   is in `quake4_ai.c`. A character that a script animates while it is
   hidden comes out for that, if it is a `cinematic` one.
+- **Where characters stay and do not go** is said by things in the level:
+  tethers (`idQuake4Tether`: a radius, a line, or a named location, and
+  the spot itself where the level names none) and `ai_avoid`
+  (`idQuake4Avoid`), which is in the way of one side as an obstacle is.
 - **Vehicles** are one class, `idQuake4Vehicle` (`neo/d3xp/AFEntity.cpp`):
   what one has and can do is in its defs, part by part. The numbers (how
   it hovers, walks, turns and fires, its shield) are in

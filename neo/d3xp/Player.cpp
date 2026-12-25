@@ -121,6 +121,8 @@ const idEventDef EV_Player_SetArmor( "setArmor", "f" );
 const idEventDef EV_Player_SetViewAngles( "setViewAngles", "v" );
 const idEventDef EV_Player_GetViewPos( "getViewPos", NULL, 'v' );
 const idEventDef EV_Player_RefillAmmo( "refillAmmo" );
+const idEventDef EV_Quake4EnableObjectives( "enableObjectives" );
+const idEventDef EV_Quake4DisableObjectives( "disableObjectives" );
 
 CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Player_GetButtons,			idPlayer::Event_GetButtons )
@@ -163,6 +165,8 @@ CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Player_StopHelltime,			idPlayer::Event_StopHelltime )
 	EVENT( EV_Player_ToggleBloom,			idPlayer::Event_ToggleBloom )
 	EVENT( EV_Player_SetBloomParms,			idPlayer::Event_SetBloomParms )
+	EVENT( EV_Quake4EnableObjectives,	idPlayer::Event_Quake4EnableObjectives )
+	EVENT( EV_Quake4DisableObjectives,	idPlayer::Event_Quake4DisableObjectives )
 END_CLASS
 
 const int MAX_RESPAWN_TIME = 10000;
@@ -1233,6 +1237,7 @@ idPlayer::idPlayer() {
 	objectiveSystem			= NULL;
 	objectiveSystemOpen		= false;
 	quake4Wrist				= false;
+	quake4NoObjectives		= false;
 
 	mountedObject			= NULL;
 	enviroSuitLight			= NULL;
@@ -1787,6 +1792,7 @@ void idPlayer::Spawn( void ) {
 			objectiveSystem->Activate( true, gameLocal.time );
 		}
 		quake4Wrist = false;
+	quake4NoObjectives = spawnArgs.GetBool( "quake4_noObjectives" );
 		objectiveSystemOpen = false;
 	}
 
@@ -2279,6 +2285,7 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadUserInterface( objectiveSystem );
 	savefile->ReadBool( objectiveSystemOpen );
 	quake4Wrist = false;
+	quake4NoObjectives = spawnArgs.GetBool( "quake4_noObjectives" );
 
 	savefile->ReadInt( weapon_soulcube );
 	savefile->ReadInt( weapon_pda );
@@ -3305,7 +3312,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 	}
 
 	_hud->Redraw( gameLocal.realClientTime );
-	if ( com_quake4 && objectiveSystem ) {
+	if ( com_quake4 && objectiveSystem && !quake4NoObjectives ) {
 		objectiveSystem->Redraw( gameLocal.realClientTime );
 	}
 
@@ -10693,6 +10700,16 @@ void idPlayer::Quake4Objective( const char *event, const char *title, const char
 	objectiveUp = true;
 }
 
+void idPlayer::Event_Quake4EnableObjectives( void ) {
+	quake4NoObjectives = false;
+	spawnArgs.Delete( "quake4_noObjectives" );
+}
+
+void idPlayer::Event_Quake4DisableObjectives( void ) {
+	quake4NoObjectives = true;
+	spawnArgs.SetBool( "quake4_noObjectives", true );
+}
+
 /*
 ==============
 idPlayer::FailObjective
@@ -10705,6 +10722,7 @@ void idPlayer::FailObjective( const char *title, const char *text ) {
 	if ( both.partner ) {
 		both.partner->FailObjective( title, text );
 	}
+	Event_Quake4EnableObjectives();
 	Quake4Objective( "objectiveFailed", title, text, "" );
 	if ( hud ) {
 		hud->HandleNamedEvent( "fadeout" );

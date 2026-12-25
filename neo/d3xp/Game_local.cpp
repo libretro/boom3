@@ -3789,6 +3789,8 @@ idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
 		{ "rvEffect",				"idQuake4FxEntity" },
 		{ "rvAITetherRadius",		"idQuake4Tether" },
 		{ "rvAITetherBehind",		"idQuake4Tether" },
+		{ "rvAITether",				"idQuake4Tether" },
+		{ "rvAIAvoid",				"idQuake4Avoid" },
 		{ "rvAITetherClear",		"idQuake4Tether" },
 		{ "rvAIBecomeAggressive",	"idQuake4Mood" },
 		{ "rvAIBecomePassive",		"idQuake4Mood" },

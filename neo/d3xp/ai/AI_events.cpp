@@ -3596,7 +3596,7 @@ void idAI::Quake4SetPassive( bool passive ) {
 bool idAI::Quake4InTether( void ) const {
 	const idEntity *tether = quake4Tether.GetEntity();
 
-	return !tether || quake4_ai_tether_out( &static_cast<const idQuake4Tether *>( tether )->Tether(), physicsObj.GetOrigin().ToFloatPtr() ) <= 0.0f;
+	return !tether || static_cast<const idQuake4Tether *>( tether )->Out( physicsObj.GetOrigin() ) <= 0.0f;
 }
 
 /*
@@ -3616,7 +3616,7 @@ void idAI::Event_Quake4Tether( void ) {
 	}
 
 	const quake4_ai_tether_t &tether = static_cast<const idQuake4Tether *>( ent )->Tether();
-	const float out = quake4_ai_tether_out( &tether, physicsObj.GetOrigin().ToFloatPtr() );
+	const float out = static_cast<const idQuake4Tether *>( ent )->Out( physicsObj.GetOrigin() );
 	const float well = tether.tether_kind == QUAKE4_AI_TETHER_RADIUS ? -0.5f * tether.tether_range : -24.0f;
 
 	if ( quake4Mind.tether_going ) {
@@ -3642,7 +3642,7 @@ void idAI::Event_Quake4Tether( void ) {
 		return;
 	}
 	const idActor *foe = enemy.GetEntity();
-	idThread::ReturnInt( foe && quake4_ai_tether_out( &tether, foe->GetPhysics()->GetOrigin().ToFloatPtr() ) > 0.0f ? 3 : 0 );
+	idThread::ReturnInt( foe && static_cast<const idQuake4Tether *>( ent )->Out( foe->GetPhysics()->GetOrigin() ) > 0.0f ? 3 : 0 );
 }
 
 void idAI::Event_Quake4Follow( void ) {

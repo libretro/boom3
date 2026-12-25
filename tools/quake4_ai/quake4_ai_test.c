@@ -164,6 +164,19 @@ int main( void ) {
 		quake4_ai_shield_hit( &shield, &hit );
 		CHECK( quake4_ai_shield_asks( &shield ) == 1 );
 	}
+	{
+		static const float center[2] = { 100.0f, 0.0f };
+		static const float here[2] = { 0.0f, 0.0f };
+		static const float past[2] = { 200.0f, 0.0f };
+		static const float before[2] = { 40.0f, 0.0f };
+		static const float inside[2] = { 110.0f, 10.0f };
+		static const float aside[2] = { 200.0f, 300.0f };
+
+		CHECK( quake4_ai_avoids( center, 50.0f, here, past ) );
+		CHECK( !quake4_ai_avoids( center, 50.0f, here, before ) );
+		CHECK( !quake4_ai_avoids( center, 50.0f, here, inside ) && !quake4_ai_avoids( center, 50.0f, inside, past ) );
+		CHECK( !quake4_ai_avoids( center, 50.0f, here, aside ) && !quake4_ai_avoids( center, 50.0f, here, here ) );
+	}
 	quake4_ai_init( &a, 9 );
 	CHECK( quake4_ai_burst( &a ) == 1 );
 	a.burst_least = 6;

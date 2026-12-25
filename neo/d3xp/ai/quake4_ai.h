@@ -119,7 +119,8 @@ typedef struct {
 typedef enum {
 	QUAKE4_AI_TETHER_NONE,
 	QUAKE4_AI_TETHER_RADIUS,
-	QUAKE4_AI_TETHER_BEHIND
+	QUAKE4_AI_TETHER_BEHIND,
+	QUAKE4_AI_TETHER_LOCATION	/* where the level has the same name for it; its renderer knows */
 } quake4_ai_tether_kind_t;
 
 typedef struct {
@@ -164,6 +165,9 @@ void quake4_ai_enable( quake4_ai_mind_t *mind, int action, float min_range, floa
 /* The action for now, or -1. enemy_seen and hurt are what the character
  * knows; an action that is chosen is not ready again for its delay. */
 int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_seen, int hurt );
+/* A round place it is not to go through: a line there from a place to another
+ * goes through it, and it neither is in it nor goes to it */
+int quake4_ai_avoids( const float *center, float radius, const float *from, const float *to );
 /* How many shots it has for this time, 1 at the least */
 int quake4_ai_burst( quake4_ai_mind_t *mind );
 /* From how near it can shoot, and 0 for one that has to come close */

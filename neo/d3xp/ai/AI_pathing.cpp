@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "gamesys/SysCvar.h"
 #include "Moveable.h"
+#include "Target.h"
 #include "WorldSpawn.h"
 
 #include "ai/AI.h"
@@ -408,6 +409,23 @@ int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ig
 		obstacle.winding.ExpandForAxialBox( expBounds );
 		obstacle.winding.GetBounds( obstacle.bounds );
 		obstacle.entity = obEnt;
+	}
+
+	if ( com_quake4 && numObstacles < MAX_OBSTACLES && physics->GetClipModel()->GetEntity()->IsType( idActor::Type ) ) {
+		// where the level does not want it to go is in its way as a thing would be
+		const idQuake4Avoid *avoid = idQuake4Avoid::Find( static_cast<const idActor *>( physics->GetClipModel()->GetEntity() )->team, startPos, seekPos );
+
+		if ( avoid ) {
+			const idVec2 center = avoid->GetPhysics()->GetOrigin().ToVec2();
+			obstacle_t &obstacle = obstacles[numObstacles++];
+			obstacle.winding.Clear();
+			for ( j = 0; j < 8; j++ ) {
+				const float angle = ( 7 - j ) * ( idMath::TWO_PI / 8.0f );
+				obstacle.winding.AddPoint( center + idVec2( idMath::Cos( angle ), idMath::Sin( angle ) ) * ( avoid->Radius() * 0.95f ) );
+			}
+			obstacle.winding.GetBounds( obstacle.bounds );
+			obstacle.entity = NULL;
+		}
 	}
 
 	// if there are no dynamic obstacles the path should be through valid AAS space
