@@ -202,7 +202,7 @@ void idTarget_EndLevel::Event_Activate( idEntity *activator ) {
 
 	if ( spawnArgs.GetBool( "endOfGame" ) ) {
 		cvarSystem->SetCVarBool( "g_nightmare", true );
-		gameLocal.sessionCommand = "disconnect";
+		gameLocal.sessionCommand = com_quake4 ? "credits" : "disconnect";
 		return;
 	}
 
@@ -1787,6 +1787,10 @@ void idTarget_FadeSoundClass::Event_Activate( idEntity *activator ) {
 	int fadeClass = spawnArgs.GetInt( "fadeClass" );
 	// start any sound fading now
 	if ( fadeTime ) {
+		if ( com_quake4 && spawnArgs.GetBool( "fadeIn" ) ) {
+			// one of its levels says by how much it comes back, not to what
+			fadeDB = Min( fadeDB, 0.0f );
+		}
 		gameSoundWorld->FadeSoundClasses( fadeClass, spawnArgs.GetBool( "fadeIn" ) ? fadeDB : 0.0f - fadeDB, fadeTime );
 		if ( fadeDuration ) {
 			PostEventSec( &EV_RestoreVolume, fadeDuration );

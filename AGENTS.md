@@ -433,6 +433,11 @@ reference frames stay the same.
 - **A blast** counts a character once: his head is an entity of its own and is
   left out when his body is in reach. What it pushes the player with is
   bounded in `idPlayer::Damage`; the game's own numbers go up to 150000.
+- **A door told to open twice at once opens.** Levels target both halves of
+  a pair, and the halves are one team (`idMover_Binary::Use_BinaryMover`).
+- **The end of the game** is `guis/gameover.gui` over the last level, whose
+  speaker plays the music (session command `credits`). A level's sound fades
+  end with it.
 - **Lifts** say to their screens which floor is the first, the last and this
   one (`idElevator::Quake4ShowFloor`), hear `up` and `down` as well as a
   number, and trigger `floorTarget_<floor>` when they come there.

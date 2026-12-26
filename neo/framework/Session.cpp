@@ -1817,6 +1817,11 @@ void idSessionLocal::MapLoad_Begin() {
 	// clear all menu sounds
 	menuSoundWorld->ClearAllSoundEmitters();
 
+	// what a Quake 4 level faded out stays with it, and is heard again in the next
+	for ( int i = 0; com_quake4 && i < SOUND_MAX_CLASSES; i++ ) {
+		sw->FadeSoundClasses( i, 0.0f, 0.0f );
+	}
+
 	// unpause the game sound world
 	// NOTE: we UnPause again later down. not sure this is needed
 	if ( sw->IsPaused() ) {
@@ -3491,6 +3496,30 @@ void idSessionLocal::Frame() {
 }
 
 /*
+===============
+Session_CreditsCommand
+
+What Quake 4's credits ask for: "exec fadeSound <dB> <seconds>" and
+"exec disconnect" at their end or when they are left
+===============
+*/
+static const char *Session_CreditsCommand( const char *menuCommand ) {
+	idCmdArgs args;
+
+	args.TokenizeString( menuCommand, false );
+	for ( int i = 0; i < args.Argc(); i++ ) {
+		if ( !idStr::Icmp( args.Argv( i ), "fadeSound" ) && sessLocal.sw ) {
+			for ( int c = 0; c < SOUND_MAX_CLASSES; c++ ) {
+				sessLocal.sw->FadeSoundClasses( c, -idMath::Fabs( atof( args.Argv( i + 1 ) ) ), atof( args.Argv( i + 2 ) ) );
+			}
+		} else if ( !idStr::Icmp( args.Argv( i ), "disconnect" ) ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_INSERT, "stoprecording ; disconnect" );
+		}
+	}
+	return "";
+}
+
+/*
 ================
 idSessionLocal::RunGameTic
 ================
@@ -3599,7 +3628,11 @@ void idSessionLocal::RunGameTic() {
 			// restart on the same map
 			UnloadMap();
 			SetGUI(guiRestartMenu, NULL);
-		} else if ( !idStr::Icmp( args.Argv(0), "disconnect" ) ) {
+		} else if ( !idStr::Icmp( args.Argv(0), "credits" ) && guiGameOver ) {
+			// over the level, whose music plays on. They leave it themselves
+			SetGUI( guiGameOver, Session_CreditsCommand );
+			guiGameOver->Activate( true, com_frameTime );
+		} else if ( !idStr::Icmp( args.Argv(0), "disconnect" ) || !idStr::Icmp( args.Argv(0), "credits" ) ) {
 			cmdSystem->BufferCommandText( CMD_EXEC_INSERT, "stoprecording ; disconnect" );
 		}
 	}
