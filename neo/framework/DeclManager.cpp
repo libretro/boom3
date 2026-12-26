@@ -893,6 +893,7 @@ void idDeclManagerLocal::Init( void ) {
 	common->Printf( "----- Initializing Decls -----\n" );
 
 	checksum = 0;
+	insideLevelLoad = false;	// a game can go in the middle of a load
 
 #ifdef USE_COMPRESSED_DECLS
 	SetupHuffman();

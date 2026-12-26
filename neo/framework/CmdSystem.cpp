@@ -338,6 +338,8 @@ void idCmdSystemLocal::Init( void ) {
 	completionString = "*";
 
 	textLength = 0;
+	wait = 0;
+	postReload.Clear();
 }
 
 /*
