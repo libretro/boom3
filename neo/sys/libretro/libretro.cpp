@@ -4633,7 +4633,13 @@ static bool initialize_opengl(void)
 #ifdef BOOM3_VULKAN_RENDERER
    if (LR_VULKAN())
    {
-      const struct retro_hw_render_context_negotiation_interface_vulkan *neg = vkb_negotiation();
+      const struct retro_hw_render_context_negotiation_interface_vulkan *neg;
+#ifdef BOOM3_NATIVE_DISPATCH
+      /* the game before this one can have been on another backend, which
+       * has no negotiation interface to give */
+      native_dispatch_select(NATIVE_DISPATCH_VULKAN);
+#endif
+      neg = vkb_negotiation();
       hw_render.context_type    = RETRO_HW_CONTEXT_VULKAN;
       hw_render.version_major   = 1;
       hw_render.version_minor   = 1;
