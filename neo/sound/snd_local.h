@@ -894,7 +894,7 @@ public:
 	static idSampleDecoder *Alloc( void );
 	static void			Free( idSampleDecoder *decoder );
 	static void			PrepareRate( int rate );
-	static void			PrepareStreams( const idSoundSample *sample );
+	static void			PrepareStreams( const idList<idSoundSample *> &samples );
 	static int			GetNumUsedBlocks( void );
 	static int			GetUsedBlockMemory( void );
 

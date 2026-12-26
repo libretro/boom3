@@ -64,18 +64,50 @@ const int MIN_OGGVORBIS_MEMORY				= 768 * 1024;
 
 /*
    Ogg decoders that are done with their sample. Setting one up is most of
-   what opening a sample costs, 0.3 ms and more, and nearly all of the
-   game's were encoded with the same settings: audio_transfer_start() on a
-   decoder that was used before keeps what it can. The buffer one had may be
-   gone by now, so it gets the next before anything else is done with it.
+   what opening a sample costs, 0.3 ms and more, and audio_transfer_start()
+   on a decoder that was used before keeps that where the next sample was
+   encoded with the same settings. A game has a few kinds of those (Quake 4
+   about twenty), so one of the right kind is looked for: what kind a file
+   is, its identification header says. The buffer one had may be gone by
+   now, so it gets the next before anything else is done with it.
 */
-#define OGG_POOL_SIZE 16
-static void *oggPool[OGG_POOL_SIZE];
+#define OGG_POOL_SIZE 96	// as many as start at once where a Quake 4 fight is worst
+#define OGG_POOL_READY ( com_quake4 ? 64 : 16 )	// set up while a level loads
+#define OGG_POOL_KINDS 12
+#define OGG_KIND_OFFSET 28	// behind the page header, which has one lace
+#define OGG_KIND_SIZE 30
+
+typedef struct oggPoolEntry_s {
+	void *			handle;
+	byte			kind[OGG_KIND_SIZE];
+} oggPoolEntry_t;
+
+static oggPoolEntry_t oggPool[OGG_POOL_SIZE];
 static int oggPoolCount;
 
-static void *OggPool_Open( const void *data, int size ) {
-	void *handle = oggPoolCount > 0 ? oggPool[--oggPoolCount] : audio_transfer_new( AUDIO_TYPE_VORBIS );
+static void OggPool_Kind( byte *kind, const void *data, int size ) {
+	if ( data != NULL && size >= OGG_KIND_OFFSET + OGG_KIND_SIZE ) {
+		memcpy( kind, (const byte *)data + OGG_KIND_OFFSET, OGG_KIND_SIZE );
+	} else {
+		memset( kind, 0, OGG_KIND_SIZE );
+	}
+}
 
+static int OggPool_Num( const byte *kind ) {
+	int num = 0;
+	for ( int i = 0; i < oggPoolCount; i++ ) {
+		num += memcmp( oggPool[i].kind, kind, OGG_KIND_SIZE ) == 0;
+	}
+	return num;
+}
+
+static void *OggPool_Take( int index ) {
+	void *handle = oggPool[index].handle;
+	oggPool[index] = oggPool[--oggPoolCount];
+	return handle;
+}
+
+static void *OggPool_Setup( void *handle, const void *data, int size ) {
 	if ( handle == NULL ) {
 		return NULL;
 	}
@@ -87,9 +119,33 @@ static void *OggPool_Open( const void *data, int size ) {
 	return handle;
 }
 
-static void OggPool_Retire( void *handle ) {
+// kind is for OggPool_Retire
+static void *OggPool_Open( const void *data, int size, byte *kind ) {
+	OggPool_Kind( kind, data, size );
+	for ( int i = oggPoolCount - 1; i >= 0; i-- ) {
+		if ( memcmp( oggPool[i].kind, kind, OGG_KIND_SIZE ) == 0 ) {
+			return OggPool_Setup( OggPool_Take( i ), data, size );
+		}
+	}
+	// none: while there is room it gets one of its own, for the next like it
 	if ( oggPoolCount < OGG_POOL_SIZE ) {
-		oggPool[oggPoolCount++] = handle;
+		return OggPool_Setup( audio_transfer_new( AUDIO_TYPE_VORBIS ), data, size );
+	}
+	int best = 0, bestNum = 0;
+	for ( int i = 0; i < oggPoolCount; i++ ) {
+		const int num = OggPool_Num( oggPool[i].kind );
+		if ( num > bestNum ) {
+			best = i;
+			bestNum = num;
+		}
+	}
+	return OggPool_Setup( OggPool_Take( best ), data, size );
+}
+
+static void OggPool_Retire( void *handle, const byte *kind ) {
+	if ( oggPoolCount < OGG_POOL_SIZE ) {
+		oggPool[oggPoolCount].handle = handle;
+		memcpy( oggPool[oggPoolCount++].kind, kind, OGG_KIND_SIZE );
 	} else {
 		audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
 	}
@@ -114,7 +170,8 @@ int idWaveFile::OpenOGG( const char* strFileName, waveformatex_t *pwfx ) {
 	mhmmio->Read( oggFileData, fileSize );
 
 	// Probe format and length via libretro-common audio_transfer (rvorbis).
-	void *at = OggPool_Open( oggFileData, fileSize );
+	byte kind[OGG_KIND_SIZE];
+	void *at = OggPool_Open( oggFileData, fileSize, kind );
 	if ( at == NULL ) {
 		Mem_Free( oggFileData );
 		common->Warning( "Opening OGG file '%s' with audio_transfer failed\n", strFileName );
@@ -141,7 +198,7 @@ int idWaveFile::OpenOGG( const char* strFileName, waveformatex_t *pwfx ) {
 	mbIsReadingFromMemory = false;
 
 	{
-		OggPool_Retire( at );
+		OggPool_Retire( at, kind );
 		fileSystem->CloseFile( mhmmio );
 		mhmmio = NULL;
 
@@ -204,6 +261,7 @@ private:
 	int						lastDecodeTime;		// last time decoding sound
 
 	void *					atHandle;			// libretro-common audio_transfer OGG handle
+	byte					atKind[OGG_KIND_SIZE];	// what it is set up for
 
 	/*
 	   Ogg rate-conversion state.
@@ -330,21 +388,70 @@ static void RsPool_Shutdown( void ) {
 ====================
 idSampleDecoder::PrepareStreams
 
-Decoders for the sounds that will start at once, set up on a sample like most
+Decoders for the sounds that will start at once, of each kind the level has:
+more of a kind the level has more sounds of, and two of each at least
 ====================
 */
-void idSampleDecoder::PrepareStreams( const idSoundSample *sample ) {
-	while ( oggPoolCount < OGG_POOL_SIZE ) {
-		void *handle = audio_transfer_new( AUDIO_TYPE_VORBIS );
-		if ( handle == NULL ) {
-			return;
+void idSampleDecoder::PrepareStreams( const idList<idSoundSample *> &samples ) {
+	struct {
+		const idSoundSample *	sample;
+		byte					kind[OGG_KIND_SIZE];
+		int						num, want;
+	} kinds[OGG_POOL_KINDS];
+	int numKinds = 0, total = 0, room = OGG_POOL_READY;
+	byte kind[OGG_KIND_SIZE];
+
+	for ( int i = 0; i < samples.Num(); i++ ) {
+		const idSoundSample *sample = samples[ i ];
+		int k;
+		if ( !sample || sample->purged || sample->defaultSound || !sample->nonCacheData || sample->objectInfo.wFormatTag != WAVE_FORMAT_TAG_OGG ) {
+			continue;
 		}
-		audio_transfer_set_buffer_ptr( handle, AUDIO_TYPE_VORBIS, sample->nonCacheData, sample->objectMemSize );
-		if ( !audio_transfer_start( handle, AUDIO_TYPE_VORBIS ) ) {
-			audio_transfer_free( handle, AUDIO_TYPE_VORBIS );
-			return;
+		OggPool_Kind( kind, sample->nonCacheData, sample->objectMemSize );
+		for ( k = 0; k < numKinds && memcmp( kinds[k].kind, kind, OGG_KIND_SIZE ) != 0; k++ ) {
 		}
-		oggPool[oggPoolCount++] = handle;
+		if ( k == numKinds ) {
+			if ( numKinds == OGG_POOL_KINDS ) {
+				continue;
+			}
+			kinds[k].sample = sample;
+			memcpy( kinds[k].kind, kind, OGG_KIND_SIZE );
+			kinds[k].num = 0;
+			numKinds++;
+		}
+		kinds[k].num++;
+		total++;
+	}
+	if ( numKinds == 0 ) {
+		return;
+	}
+	for ( int k = 0; k < numKinds; k++ ) {
+		kinds[k].want = Min( kinds[k].num, 2 );
+		room -= kinds[k].want;
+	}
+	for ( int k = 0, left = room; k < numKinds; k++ ) {
+		const int more = Min( kinds[k].num - kinds[k].want, left * kinds[k].num / total );
+		kinds[k].want += more;
+		room -= more;
+	}
+
+	// what is there of other kinds goes, and what there is too much of where room is short
+	for ( int i = oggPoolCount - 1; i >= 0; i-- ) {
+		int k;
+		for ( k = 0; k < numKinds && memcmp( kinds[k].kind, oggPool[i].kind, OGG_KIND_SIZE ) != 0; k++ ) {
+		}
+		if ( k == numKinds || ( oggPoolCount > OGG_POOL_SIZE - 2 * OGG_POOL_KINDS && OggPool_Num( oggPool[i].kind ) > kinds[k].want ) ) {
+			audio_transfer_free( OggPool_Take( i ), AUDIO_TYPE_VORBIS );
+		}
+	}
+	for ( int k = 0; k < numKinds; k++ ) {
+		for ( int n = OggPool_Num( kinds[k].kind ); n < kinds[k].want && oggPoolCount < OGG_POOL_SIZE; n++ ) {
+			void *handle = OggPool_Setup( audio_transfer_new( AUDIO_TYPE_VORBIS ), kinds[k].sample->nonCacheData, kinds[k].sample->objectMemSize );
+			if ( handle == NULL ) {
+				break;
+			}
+			OggPool_Retire( handle, kinds[k].kind );
+		}
 	}
 }
 
@@ -377,7 +484,7 @@ void idSampleDecoder::Shutdown( void ) {
 	decoderMemoryAllocator.Shutdown();
 	RsPool_Shutdown();
 	while ( oggPoolCount > 0 ) {
-		audio_transfer_free( oggPool[--oggPoolCount], AUDIO_TYPE_VORBIS );
+		audio_transfer_free( oggPool[--oggPoolCount].handle, AUDIO_TYPE_VORBIS );
 	}
 	sampleDecoderAllocator.Shutdown();
 }
@@ -466,7 +573,7 @@ void idSampleDecoderLocal::ClearDecoder( void ) {
 		}
 		case WAVE_FORMAT_TAG_OGG: {
 			if ( atHandle != NULL ) {
-				OggPool_Retire( atHandle );
+				OggPool_Retire( atHandle, atKind );
 				atHandle = NULL;
 			}
 			if ( rsHandle != NULL ) {
@@ -710,7 +817,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 			return 0;
 		}
 		assert( atHandle == NULL );
-		atHandle = OggPool_Open( sample->nonCacheData, sample->objectMemSize );
+		atHandle = OggPool_Open( sample->nonCacheData, sample->objectMemSize, atKind );
 		if ( atHandle == NULL ) {
 			common->Warning( "idSampleDecoderLocal::DecodeOGG() audio_transfer_start() for %s failed\n", sample->name.c_str() );
 			failed = true;
