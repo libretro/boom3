@@ -57,6 +57,10 @@ jobs:
     - name: Directory listing cache tests
       run: |
         make -C tools/dir_cache check
+    - name: Discs and archives (ASan, UBSan; TSan)
+      run: |
+        CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined" MINGW=none sh tools/disc/check.sh
+        CFLAGS="-fsanitize=thread" MINGW=none DAMAGED=1 sh tools/disc/check.sh
     - name: Renderers offered per target
       run: |
         sh tools/renderer_gate/check.sh

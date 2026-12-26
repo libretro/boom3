@@ -25,6 +25,29 @@ engine locates the rest of the data relative to it.
   queries; the console hints once and shows raw `#str_` ids in a few menu
   spots. 1.3.1-patched data provides the strings.
 
+### Discs and archives
+
+A game can also be played from the images of its discs, or out of an
+archive, with nothing unpacked to the disk: `.iso`, `.img`, `.bin`, `.cue`,
+`.ccd`, `.m3u`, `.zip`, `.rar` (split ones too) and `.7z`.
+
+- **Load one image; the others are found beside it.** Doom 3 is on three CDs
+  and Quake 4 on four: give the images names that differ in the number alone,
+  as in `Doom 3 (Disc 1).iso`, `Doom 3 (Disc 2).iso`, or list them in an
+  `.m3u`. Where the pack a game starts with is on none of them, the core says
+  so and does not start.
+- **Resurrection of Evil** adds to Doom 3: have Doom 3's discs in the same
+  `.m3u`, or its `base` directory beside the image.
+- **A directory of the game's name beside the image** (`base`, `q4base`,
+  `d3xp`) goes before what is on the discs: patches and mods go there.
+- **What the game writes** goes to the save directory, or to that directory
+  where the frontend has none.
+- `image.iso#d3xp` asks for one of several games that are in the image.
+- The packs of a plain image, and those stored in a `.zip` as they are, are
+  read in place, as installed ones are. A compressed archive takes longer to
+  load, and what is compressed in a `.rar` or `.7z` is held in memory.
+- Not read: `.chd` images and solid `.rar` archives.
+
 ## Requirements
 
 OpenGL 1.4 compatibility profile with ARB vertex/fragment programs, VBOs,

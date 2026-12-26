@@ -279,11 +279,13 @@ int scr_width = 1920, scr_height = 1080;
 char g_rom_dir[1024], g_pak_path[1024], g_save_dir[1024];
 
 char *BUILD_DATADIR;
+static char g_write_dir[1024];	// where the game directories that are written to are, if not there
 extern char g_game_dir_name[256];
 
 extern struct retro_hw_render_callback hw_render;
 
 #include <vfs/vfs_hybrid.h>
+#include "disc.h"
 
 /* retail default.cfg sets these Win32-era cvars; register them as inert
    so every boot doesn't print "Unknown command" twice */
@@ -3381,7 +3383,8 @@ static void context_reset(void)
       RB_VK_ShadowsUp();
       {
          char cache_path[4096];
-         snprintf(cache_path, sizeof(cache_path), "%s/%s/vkpipelines.bin", BUILD_DATADIR,
+         snprintf(cache_path, sizeof(cache_path), "%s/%s/vkpipelines.bin",
+               g_write_dir[0] ? g_write_dir : BUILD_DATADIR,
                g_game_dir_name[0] ? g_game_dir_name : "base");
          vkb_cache_file(cache_path);
       }
@@ -3581,9 +3584,11 @@ bool Sys_GetPath(sysPath_t type, idStr &path) {
 
 	switch(type) {
 	case PATH_BASE:
+		path = BUILD_DATADIR;
+		return true;
 	case PATH_CONFIG:
 	case PATH_SAVE:
-		path = BUILD_DATADIR;
+		path = g_write_dir[0] ? g_write_dir : BUILD_DATADIR;
 		return true;
 	case PATH_EXE:
 		path = ".";
@@ -4732,7 +4737,68 @@ void destroy_opengl(void)
    libretro_shared_context = false;
 }
 
+/* The frontend's files, with those of a disc for what has a "disc://" */
+static bool disc_environment(unsigned cmd, void *data)
+{
+	if (cmd == RETRO_ENVIRONMENT_GET_VFS_INTERFACE) {
+		((struct retro_vfs_interface_info *)data)->iface = Disc_Files();
+		return true;
+	}
+	return environ_cb(cmd, data);
+}
+
+static bool on_disc;
+
+static void disc_unload(void)
+{
+	if (!on_disc)
+		return;
+	on_disc = false;
+	Disc_Unmount();
+	g_write_dir[0] = '\0';
+	vfs_hybrid_init(environ_cb, NULL);
+}
+
+static bool load_game(const char *content);
+
 bool retro_load_game(const struct retro_game_info *info)
+{
+	struct retro_vfs_interface_info vfs = { 3, NULL };
+	bool frontend;
+
+	if (!info || !info->path)
+		return false;
+	if (!Disc_IsImage(info->path))
+		return load_game(info->path);
+	/* the image is opened as vfs_hybrid.c opens the paks */
+	frontend = strstr(info->path, "://") != NULL;
+#if defined(ANDROID) || defined(__ANDROID__)
+	frontend = true;
+#endif
+	if (frontend) {
+		for (vfs.required_interface_version = 7; vfs.required_interface_version >= 3; vfs.required_interface_version--) {
+			const unsigned asked = vfs.required_interface_version;
+			vfs.iface = NULL;
+			if (environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs) && vfs.iface)
+				break;
+			vfs.required_interface_version = asked;
+		}
+		frontend = vfs.iface != NULL;
+	}
+	if (!Disc_Mount(info->path, frontend ? &vfs : NULL, log_cb)) {
+		struct retro_message msg = { Disc_Problem(), 600 };
+		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+		return false;
+	}
+	on_disc = true;
+	vfs_hybrid_init(disc_environment, NULL);
+	if (load_game(Disc_Pack()))
+		return true;
+	disc_unload();
+	return false;
+}
+
+static bool load_game(const char *content)
 {
 	enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
 	{
@@ -4865,9 +4931,6 @@ bool retro_load_game(const struct retro_game_info *info)
 	bool use_external_savedir = false;
 	const char *base_save_dir = NULL;
 
-	if (!info)
-		return false;
-
 	update_variables(true);
 
 #ifdef BOOM3_VR
@@ -4900,9 +4963,9 @@ bool retro_load_game(const struct retro_game_info *info)
 	audio_rem_acc = 0;
 	audio_frame_carry = 0;
 	
-	extract_directory(g_rom_dir, info->path, sizeof(g_rom_dir));
+	extract_directory(g_rom_dir, content, sizeof(g_rom_dir));
 	
-	snprintf(g_pak_path, sizeof(g_pak_path), "%s", info->path);
+	snprintf(g_pak_path, sizeof(g_pak_path), "%s", content);
 
 	/* game selection: auto-detect RoE from the content's directory name
 	 * (retail installs keep RoE data in <install>/d3xp/ beside base/),
@@ -4968,7 +5031,19 @@ bool retro_load_game(const struct retro_game_info *info)
 	}
 	
 
-	extract_directory(g_rom_dir, g_rom_dir, sizeof(g_rom_dir));
+	if (idStr::Cmpn(content, DISC_ROOT, sizeof(DISC_ROOT) - 1) == 0) {
+		/* the game writes to the directory of its name in the save directory,
+		 * or beside the image where there is none */
+		if (!use_external_savedir) {
+			fill_pathname_join(g_save_dir, Disc_Beside(), g_rom_dir + sizeof(DISC_ROOT), sizeof(g_save_dir));
+			if (!path_is_directory(g_save_dir))
+				path_mkdir(g_save_dir);
+		}
+		Disc_SetHome(g_save_dir);
+		extract_directory(g_write_dir, g_save_dir, sizeof(g_write_dir));
+		snprintf(g_rom_dir, sizeof(g_rom_dir), "%s", DISC_ROOT "//.");
+	} else
+		extract_directory(g_rom_dir, g_rom_dir, sizeof(g_rom_dir));
 	BUILD_DATADIR = g_rom_dir;
 
 #if defined(BOOM3_VR)
@@ -11045,6 +11120,7 @@ void retro_unload_game(void)
 	vr_active = false;
 	vr_recenter_req = true;
 #endif
+	disc_unload();
 }
 
 unsigned retro_get_region(void)
@@ -11373,7 +11449,14 @@ void retro_get_system_info(struct retro_system_info *info)
    info->library_name     = "boom3";
    info->library_version  = "v1.5.0" ;
    info->need_fullpath    = true;
-   info->valid_extensions = "pk4";
+   info->valid_extensions = "pk4|iso|img|bin|cue|ccd|m3u|zip"
+#ifdef HAVE_RAR
+      "|rar"
+#endif
+#ifdef HAVE_7ZIP
+      "|7z"
+#endif
+      ;
 }
 
 void retro_get_system_av_info(struct retro_system_av_info *info)

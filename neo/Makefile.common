@@ -343,6 +343,10 @@ SRC_LIBRETRO := \
 	$(LIBRETRO_COMM_DIR)/memmap/memalign.c \
 	$(CORE_DIR)/sys/libretro/glsm/glsm.c
 
+# A game out of a RAR or 7z (sys/libretro/disc.c)
+CFLAGS    += -DHAVE_RAR -DHAVE_7ZIP
+CXXFLAGS  += -DHAVE_RAR -DHAVE_7ZIP
+
 # The background file reader. Without it every read happens in place.
 HAVE_THREADS ?= 1
 ifeq ($(HAVE_THREADS), 1)
@@ -528,6 +532,8 @@ SOURCES_C	:=\
 	$(CORE_DIR)/sound/wav_job.c \
 	$(CORE_DIR)/sys/libretro/link_port.c \
 	$(CORE_DIR)/sys/libretro/link_menu.c \
+	$(CORE_DIR)/sys/libretro/disc.c \
+	$(wildcard $(LIBRETRO_COMM_DIR)/formats/rar/*.c $(LIBRETRO_COMM_DIR)/formats/7z/*.c) \
 	$(CORE_DIR)/renderer/gl_caps.c \
 	$(CORE_DIR)/renderer/glsl_blocks.c \
 	$(CORE_DIR)/renderer/glsl_translate.c \

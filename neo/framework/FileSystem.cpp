@@ -1047,6 +1047,10 @@ Fix things up differently for win/unix/mac
 ====================
 */
 void idFileSystemLocal::ReplaceSeparators( idStr &path, char sep ) {
+	// (a "scheme://" is not the system's own: its separator is the one)
+	if ( strstr( path.c_str(), "://" ) != NULL ) {
+		sep = '/';
+	}
 	char *s;
 
 	for( s = &path[ 0 ]; *s ; s++ ) {
