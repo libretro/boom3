@@ -11,6 +11,10 @@
  *
  *   d3d9_host <core.dll> <content> <frames> [key=value ...]
  *
+ * then=<content>, up to eight of them, is loaded after the game before it
+ * was unloaded, in the same copy of the core, and run for as many frames on
+ * a device of its own: "game <n>" is printed ahead of its frames.
+ *
  * key=value pairs answer the core's options; ppm=<file> writes the last
  * frame; from=<n> starts printing hashes at frame n; shots=<n>,<n>,...
  * with ppm=<prefix> writes those frames as <prefix>_<n>.ppm; pad=from,to,id
@@ -61,6 +65,9 @@ static int num_opts;
 
 static struct retro_hw_render_callback hw;
 static int have_hw;
+#define MAX_THEN 8
+static const char *then_content[MAX_THEN];
+static int num_then;
 static struct retro_hw_render_interface_d3d9 iface;
 
 static IDirect3D9 *d3d;
@@ -584,6 +591,31 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
    return false;
 }
 
+/* ...and all of the host's own away with it.  What still holds the device
+ * then is the core's, and was not let go of with the game. */
+static void free_device(void)
+{
+   unsigned long left;
+   if (staging)
+      IDirect3DSurface9_Release(staging);
+   if (backbuffer)
+      IDirect3DSurface9_Release(backbuffer);
+   left = IDirect3DDevice9_Release(device);
+   IDirect3D9_Release(d3d);
+   DeleteCriticalSection(&context_lock);
+   memset(&iface, 0, sizeof(iface));
+   staging             = NULL;
+   backbuffer          = NULL;
+   device              = NULL;
+   d3d                 = NULL;
+   context_core_thread = 0;
+   have_hw       = 0;
+   frame_texture = NULL;
+   sync_index    = 0;
+   if (left)
+      fprintf(stderr, "d3d9_host: %lu references to the device are left\n", left);
+}
+
 /* A fault in the core or under it: where, as a module and an offset, and
  * the return addresses on the stack that lie in the core, which with the
  * core's symbols is most of a backtrace.  Then out, with a code of its
@@ -633,7 +665,7 @@ static LONG WINAPI on_fault(EXCEPTION_POINTERS *info)
 int main(int argc, char **argv)
 {
    HMODULE dll;
-   int frames, i;
+   int frames, i, game;
    struct retro_game_info gi;
    struct retro_system_av_info av;
    void (RETRO_CALLCONV *set_env)(retro_environment_t);
@@ -661,7 +693,12 @@ int main(int argc, char **argv)
       if (!eq)
          continue;
       *eq = '\0';
-      if (!strcmp(argv[i], "pad"))
+      if (!strcmp(argv[i], "then"))
+      {
+         if (num_then < MAX_THEN)
+            then_content[num_then++] = eq + 1;
+      }
+      else if (!strcmp(argv[i], "pad"))
       {
          if (pad_hold_count < PAD_HOLDS && sscanf(eq + 1, "%d,%d,%d", &pad_holds[pad_hold_count].from,
                &pad_holds[pad_hold_count].to, &pad_holds[pad_hold_count].id) == 3)
@@ -719,117 +756,129 @@ int main(int argc, char **argv)
    set_ab(audio_batch);
    set_ip(input_poll);
    set_is(input_state);
-   r_init();
+   for (game = 0; game <= num_then; game++)
+   {
+      r_init();
 
-   memset(&gi, 0, sizeof(gi));
-   gi.path = argv[2];
-   if (!r_load(&gi))
-   {
-      fprintf(stderr, "d3d9_host: load failed\n");
-      return 2;
-   }
-   if (!have_hw)
-   {
-      fprintf(stderr, "d3d9_host: the core asked for no hardware context\n");
-      return 2;
-   }
-   memset(&av, 0, sizeof(av));
-   r_av(&av);
-   if (av.geometry.max_width && av.geometry.max_height)
-   {
-      fb_w = av.geometry.max_width;
-      fb_h = av.geometry.max_height;
-   }
-   pixels = (unsigned char *)malloc((size_t)fb_w * fb_h * 4);
-   if (!make_device())
-      return 2;
-   if (hw.context_reset)
-      hw.context_reset();
-
-   for (frame_index = 0; frame_index < frames; frame_index++)
-   {
-      if (frame_index == reset_frame && reset_frame > 0)
+      memset(&gi, 0, sizeof(gi));
+      gi.path = game ? then_content[game - 1] : argv[2];
+      if (num_then)
+         printf("game %d\n", game);
+      if (!r_load(&gi))
       {
-         /* What a frontend does when it has to reset a plain Direct3D 9
-          * device - V-Sync switched, the device lost: context_destroy,
-          * where the core lets go of everything in the default pool, the
-          * reset, which fails if it did not, and context_reset. */
-         D3DPRESENT_PARAMETERS pp;
-         HRESULT hr;
-
-         if (hw.context_destroy)
-            hw.context_destroy();
-         frame_texture = NULL;
-         if (staging)
-            IDirect3DSurface9_Release(staging);
-         staging = NULL;
-         if (backbuffer)
-            IDirect3DSurface9_Release(backbuffer);
-         backbuffer = NULL;
-         memset(&pp, 0, sizeof(pp));
-         pp.Windowed         = TRUE;
-         pp.SwapEffect       = D3DSWAPEFFECT_DISCARD;
-         pp.BackBufferFormat = D3DFMT_UNKNOWN;
-         pp.BackBufferWidth  = 64;
-         pp.BackBufferHeight = 64;
-         hr = IDirect3DDevice9_Reset(device, &pp);
-         fprintf(stderr, "d3d9_host: device reset at frame %d: %s (0x%08lx)\n", frame_index,
-               SUCCEEDED(hr) ? "ok" : "FAILED - the core left something in the default pool",
-               (unsigned long)hr);
-         if (FAILED(hr))
-            contract("a default pool resource alive after context_destroy");
-         IDirect3DDevice9_GetRenderTarget(device, 0, &backbuffer);
-         context_used_by_host = 1;
-         if (hw.context_reset)
-            hw.context_reset();
+         fprintf(stderr, "d3d9_host: load failed\n");
+         return 2;
       }
-      r_run();
-      /* by either of the core's threads: the frame is over */
-      if (context_depth > 0)
-         contract("the lock held across a return from retro_run");
-   }
+      if (!have_hw)
+      {
+         fprintf(stderr, "d3d9_host: the core asked for no hardware context\n");
+         return 2;
+      }
+      memset(&av, 0, sizeof(av));
+      r_av(&av);
+      if (av.geometry.max_width && av.geometry.max_height)
+      {
+         fb_w = av.geometry.max_width;
+         fb_h = av.geometry.max_height;
+      }
+      free(pixels);
+      pixels = (unsigned char *)malloc((size_t)fb_w * fb_h * 4);
+      if (!make_device())
+         return 2;
+      if (hw.context_reset)
+         hw.context_reset();
 
-   if (ppm_path && presented && !shots)
-      write_ppm(ppm_path, frame_w, frame_h);
-   fprintf(stderr, "d3d9_host: %d frames run, %d presented\n", frames, presented);
-   if (hw.context_destroy)
-      hw.context_destroy();
-   r_unload();
-   r_deinit();
-   if (contract_violations)
-   {
-      fprintf(stderr, "d3d9_host: the render interface's locking rules broken %ld times, first: %s\n",
-            contract_violations, contract_first);
-      return 3;
-   }
-   if (draw_path_pipelines < 0)
-   {
-      fprintf(stderr, "d3d9_host: the core did not report its draw path state objects\n");
-      return 3;
-   }
-   if (owner_violations != 0)
-   {
-      fprintf(stderr, "d3d9_host: %ld ownership violations or staging spills (the core reports %s)\n",
-            owner_violations, owner_violations < 0 ? "nothing" : "them");
-      return 3;
-   }
-   if (draw_path_pipelines > 0)
-   {
-      fprintf(stderr, "d3d9_host: %ld state objects made on the draw path (the core must warm every one)\n",
-            draw_path_pipelines);
-      return 3;
-   }
-   if (reads_budget >= 0 && (game_reads < 0 || game_reads > reads_budget))
-   {
-      fprintf(stderr, "d3d9_host: %ld bytes read from files on the main thread over the in-game frames, %ld allowed\n",
-            game_reads, reads_budget);
-      return 3;
-   }
-   if (allocs_budget >= 0 && (game_allocs < 0 || game_allocs > allocs_budget))
-   {
-      fprintf(stderr, "d3d9_host: %ld renderer allocations over the in-game frames, %ld allowed\n",
-            game_allocs, allocs_budget);
-      return 3;
+      presented           = 0;
+      draw_path_pipelines = -1;
+      owner_violations    = -1;
+      game_reads          = -1;
+      game_allocs         = -1;
+      for (frame_index = 0; frame_index < frames; frame_index++)
+      {
+         if (frame_index == reset_frame && reset_frame > 0)
+         {
+            /* What a frontend does when it has to reset a plain Direct3D 9
+             * device - V-Sync switched, the device lost: context_destroy,
+             * where the core lets go of everything in the default pool, the
+             * reset, which fails if it did not, and context_reset. */
+            D3DPRESENT_PARAMETERS pp;
+            HRESULT hr;
+
+            if (hw.context_destroy)
+               hw.context_destroy();
+            frame_texture = NULL;
+            if (staging)
+               IDirect3DSurface9_Release(staging);
+            staging = NULL;
+            if (backbuffer)
+               IDirect3DSurface9_Release(backbuffer);
+            backbuffer = NULL;
+            memset(&pp, 0, sizeof(pp));
+            pp.Windowed         = TRUE;
+            pp.SwapEffect       = D3DSWAPEFFECT_DISCARD;
+            pp.BackBufferFormat = D3DFMT_UNKNOWN;
+            pp.BackBufferWidth  = 64;
+            pp.BackBufferHeight = 64;
+            hr = IDirect3DDevice9_Reset(device, &pp);
+            fprintf(stderr, "d3d9_host: device reset at frame %d: %s (0x%08lx)\n", frame_index,
+                  SUCCEEDED(hr) ? "ok" : "FAILED - the core left something in the default pool",
+                  (unsigned long)hr);
+            if (FAILED(hr))
+               contract("a default pool resource alive after context_destroy");
+            IDirect3DDevice9_GetRenderTarget(device, 0, &backbuffer);
+            context_used_by_host = 1;
+            if (hw.context_reset)
+               hw.context_reset();
+         }
+         r_run();
+         /* by either of the core's threads: the frame is over */
+         if (context_depth > 0)
+            contract("the lock held across a return from retro_run");
+      }
+
+      if (ppm_path && presented && !shots)
+         write_ppm(ppm_path, frame_w, frame_h);
+      fprintf(stderr, "d3d9_host: %d frames run, %d presented\n", frames, presented);
+      if (hw.context_destroy)
+         hw.context_destroy();
+      r_unload();
+      r_deinit();
+      free_device();
+      if (contract_violations)
+      {
+         fprintf(stderr, "d3d9_host: the render interface's locking rules broken %ld times, first: %s\n",
+               contract_violations, contract_first);
+         return 3;
+      }
+      if (draw_path_pipelines < 0)
+      {
+         fprintf(stderr, "d3d9_host: the core did not report its draw path state objects\n");
+         return 3;
+      }
+      if (owner_violations != 0)
+      {
+         fprintf(stderr, "d3d9_host: %ld ownership violations or staging spills (the core reports %s)\n",
+               owner_violations, owner_violations < 0 ? "nothing" : "them");
+         return 3;
+      }
+      if (draw_path_pipelines > 0)
+      {
+         fprintf(stderr, "d3d9_host: %ld state objects made on the draw path (the core must warm every one)\n",
+               draw_path_pipelines);
+         return 3;
+      }
+      if (reads_budget >= 0 && (game_reads < 0 || game_reads > reads_budget))
+      {
+         fprintf(stderr, "d3d9_host: %ld bytes read from files on the main thread over the in-game frames, %ld allowed\n",
+               game_reads, reads_budget);
+         return 3;
+      }
+      if (allocs_budget >= 0 && (game_allocs < 0 || game_allocs > allocs_budget))
+      {
+         fprintf(stderr, "d3d9_host: %ld renderer allocations over the in-game frames, %ld allowed\n",
+               game_allocs, allocs_budget);
+         return 3;
+      }
    }
    return 0;
 }

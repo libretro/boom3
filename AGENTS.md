@@ -158,7 +158,8 @@ install, which may be read-only. What is read is looked for there first
 and in the install after it.
 
 A game that is loaded after another in the same copy of the core draws the
-same frames as in a copy of its own: `vk_host` with `then=<content>` loads
+same frames as in a copy of its own: `then=<content>` to `vk_host` or one of
+the Direct3D hosts loads
 and runs it after the first was unloaded. The engine's memory goes with a
 game (`Mem_Shutdown`), so nothing static may keep a pointer into it, a
 `idStr` or list with something in it included, and a static that says "done
