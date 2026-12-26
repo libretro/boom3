@@ -9,10 +9,11 @@ on:
       - edited
       - opened
       - synchronize
+# Mac runners are few, and a run can wait hours for one. The one that is
+# under way or waiting is left alone; of those behind it only the newest runs.
 concurrency:
-  # Cancel concurrent workflows for the same PR or commit hash.
-  group: ${{github.workflow}}-${{github.event_name == 'pull_request' && github.head_ref || github.sha}}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: false
 jobs:
   build_macos_aarch64:
     runs-on: macos-latest
