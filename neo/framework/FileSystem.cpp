@@ -569,6 +569,8 @@ private:
 	pack_t *				LoadZipFile( const char *zipfile );
 	void					AddGameDirectory( const char *path, const char *dir );
 	void					SetupGameDirectories( const char *gameName );
+	void					DropOtherGame( searchpath_t *below );
+	void					ClosePack( pack_t *pack );
 	void					Startup( void );
 							// some files can be obtained from directories without compromising si_pure
 	bool					FileAllowedFromDir( const char *path );
@@ -2583,6 +2585,50 @@ void idFileSystemLocal::SetupGameDirectories( const char *gameName ) {
 
 /*
 ===============
+idFileSystemLocal::DropOtherGame
+
+A directory of the game's own (fs_gamedirname) goes over "base", which has
+what is missing in it. Quake 4 misses nothing, and where Doom 3's "base" is
+installed beside it that is another game, whose scripts, materials and
+settings have no place in this one. What is below in the save directory
+stays: Quake 4's savegames were once written there.
+===============
+*/
+void idFileSystemLocal::DropOtherGame( searchpath_t *below ) {
+	searchpath_t	**end = &searchPaths;
+
+	while ( *end && *end != below ) {
+		end = &( *end )->next;
+	}
+	if ( !below || end == &searchPaths || !*end ) {
+		return;
+	}
+
+	*end = NULL;	// of the game's own alone
+	const bool whole = ReadFile( "script/doom_main.script", NULL, NULL ) <= 0 && ReadFile( "scripts/main.script", NULL, NULL ) > 0;
+	*end = below;
+	if ( !whole ) {
+		return;
+	}
+	while ( *end ) {
+		searchpath_t *sp = *end;
+
+		if ( sp->dir && sp->dir->path.Icmp( fs_basepath.GetString() ) ) {
+			end = &sp->next;
+			continue;
+		}
+		*end = sp->next;
+		if ( sp->pack ) {
+			ClosePack( sp->pack );
+		}
+		delete sp->dir;
+		delete sp;
+	}
+	ClearDirCache();
+}
+
+/*
+===============
 idFileSystemLocal::FollowDependencies
 ===============
 */
@@ -2648,7 +2694,9 @@ void idFileSystemLocal::Startup( void ) {
 	SetupGameDirectories( BASE_GAMEDIR );
 	if ( fs_gamedirname.GetString()[0] &&
 		 idStr::Icmp( fs_gamedirname.GetString(), BASE_GAMEDIR ) ) {
+		searchpath_t *const belowGame = searchPaths;
 		SetupGameDirectories( fs_gamedirname.GetString() );
+		DropOtherGame( belowGame );
 	}
 #if defined(BOOM3_VR)
 	// The VR pack replaces weapons, their scripts and the player's: over
@@ -3215,6 +3263,21 @@ void idFileSystemLocal::Restart( void ) {
 
 /*
 ================
+idFileSystemLocal::ClosePack
+================
+*/
+void idFileSystemLocal::ClosePack( pack_t *pack ) {
+	rzip_close( pack->handle );
+	delete [] pack->buildBuffer;
+	if ( pack->addon_info ) {
+		pack->addon_info->mapDecls.DeleteContents( true );
+		delete pack->addon_info;
+	}
+	delete pack;
+}
+
+/*
+================
 idFileSystemLocal::Shutdown
 
 Frees all resources and closes all files
@@ -3268,13 +3331,7 @@ void idFileSystemLocal::Shutdown( bool reloading ) {
 			next = sp->next;
 
 			if ( sp->pack ) {
-				rzip_close( sp->pack->handle );
-				delete [] sp->pack->buildBuffer;
-				if ( sp->pack->addon_info ) {
-					sp->pack->addon_info->mapDecls.DeleteContents( true );
-					delete sp->pack->addon_info;
-				}
-				delete sp->pack;
+				ClosePack( sp->pack );
 			}
 			if ( sp->dir ) {
 				delete sp->dir;
