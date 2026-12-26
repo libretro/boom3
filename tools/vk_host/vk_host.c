@@ -30,7 +30,9 @@
  * a device of its own: "game <n>" is printed ahead of its frames, and what
  * the core reports is held against the same budgets for each.
  *
- * pcm=<path> writes the sound as raw 16 bit stereo.
+ * pcm=<path> writes the sound as raw 16 bit stereo; sound=1 prints how much
+ * of it each frame brings, and a hash of that.  HOST_SYS_DIR in the
+ * environment is dir= too.
  *
  * slow=<ms> tells of every frame that took the main thread more processor
  * time than that, and where it was, sampled every quarter of a
@@ -664,12 +666,24 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
    sync_index = (sync_index + 1) % sync_count;
 }
 
+/* sound=1: how much of the sound each frame brings, and a hash of it */
+static int print_sound;
+static void sound_line(const int16_t *d, size_t frames)
+{
+   unsigned long hash = 2166136261ul;
+   size_t i;
+   for (i = 0; i < frames * 2; i++)
+      hash = ((hash ^ (unsigned long)(uint16_t)d[i]) * 16777619ul) & 0xfffffffful;
+   printf("sound %d %lu %08lx\n", frame_index, (unsigned long)frames, hash);
+}
 /* pcm=<path>: what the core plays, as raw 16 bit stereo */
 static FILE *pcm_file;
 static size_t audio_batch(const int16_t *d, size_t frames)
 {
    if (pcm_file)
       fwrite(d, 4, frames, pcm_file);
+   if (print_sound)
+      sound_line(d, frames);
    return frames;
 }
 static void audio_sample(int16_t l, int16_t r) { (void)l; (void)r; }
@@ -1012,6 +1026,8 @@ int main(int argc, char **argv)
 #ifdef VK_HOST_CONSOLE
    link_env = env;
 #endif
+   if (getenv("HOST_SYS_DIR"))
+      sys_dir = getenv("HOST_SYS_DIR");
    frames = atoi(argv[3]);
    for (i = 4; i < argc && num_opts < MAX_OPTIONS; i++)
    {
@@ -1032,6 +1048,8 @@ int main(int argc, char **argv)
          allocs_budget = atol(eq + 1);
       else if (!strcmp(argv[i], "reads"))
          reads_budget = atol(eq + 1);
+      else if (!strcmp(argv[i], "sound"))
+         print_sound = atoi(eq + 1);
       else if (!strcmp(argv[i], "from"))
          print_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "look"))

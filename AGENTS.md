@@ -165,6 +165,15 @@ game (`Mem_Shutdown`), so nothing static may keep a pointer into it, a
 `idStr` or list with something in it included, and a static that says "done
 once" is reset where its subsystem shuts down.
 
+The renderer can be another for each of them.  `tools/renderer_switch` has
+the hosts take turns on one loaded copy of the core, and holds every frame
+and its share of the sound against the same game in a process of its own.
+Mix Doom 3 with Quake 4 in it, and have Quake 4 come twice:
+
+    sh tools/renderer_switch/check.sh neo/boom3_libretro.so 420 \
+        arb2:<path>/demo00.pk4 vulkan:<path>/q4base/pak001.pk4 \
+        arb2:<path>/q4base/pak001.pk4 vulkan:<path>/demo00.pk4
+
 `tools/egl_host/hdr_check.sh` runs the same host over every HDR
 configuration and inherits the gate.
 

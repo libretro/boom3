@@ -447,7 +447,22 @@ static void RETRO_CALLCONV video_refresh(const void *data, unsigned w, unsigned 
    sync_index = (sync_index + 1) % sync_count;
 }
 
-static size_t RETRO_CALLCONV audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
+/* sound=1: how much of the sound each frame brings, and a hash of it */
+static int print_sound;
+static void sound_line(const int16_t *d, size_t frames)
+{
+   unsigned long hash = 2166136261ul;
+   size_t i;
+   for (i = 0; i < frames * 2; i++)
+      hash = ((hash ^ (unsigned long)(uint16_t)d[i]) * 16777619ul) & 0xfffffffful;
+   printf("sound %d %lu %08lx\n", frame_index, (unsigned long)frames, hash);
+}
+static size_t RETRO_CALLCONV audio_batch(const int16_t *d, size_t frames)
+{
+   if (print_sound)
+      sound_line(d, frames);
+   return frames;
+}
 static void RETRO_CALLCONV audio_sample(int16_t l, int16_t r) { (void)l; (void)r; }
 static void RETRO_CALLCONV input_poll(void) { }
 /* pad=from,to,id: a joypad button (its RETRO_DEVICE_ID_JOYPAD number) held
@@ -678,6 +693,8 @@ int main(int argc, char **argv)
          allocs_budget = atol(eq + 1);
       else if (!strcmp(argv[i], "reads"))
          reads_budget = atol(eq + 1);
+      else if (!strcmp(argv[i], "sound"))
+         print_sound = atoi(eq + 1);
       else if (!strcmp(argv[i], "from"))
          print_from = atoi(eq + 1);
       else

@@ -17,7 +17,9 @@
  * frame n; shots=<n>,<n>,... with ppm=<prefix> writes those frames as
  * <prefix>_<n>.ppm; allocs=<n> fails the run when the core reports more
  * than n renderer allocations over its in-game frames, reads=<n> when the
- * main thread read more than n bytes from files over them.
+ * main thread read more than n bytes from files over them; sound=1 prints
+ * how much of the sound each frame brings, and a hash of it.  HOST_SYS_DIR in
+ * the environment is the system and save directory.
  *
  * A core that asks to shut down (RETRO_ENVIRONMENT_SHUTDOWN) runs no more
  * frames: the host unloads it as a frontend would, and says so.
@@ -246,7 +248,22 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
    }
 }
 
-static size_t audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
+/* sound=1: how much of the sound each frame brings, and a hash of it */
+static int print_sound;
+static void sound_line(const int16_t *d, size_t frames)
+{
+   unsigned long hash = 2166136261ul;
+   size_t i;
+   for (i = 0; i < frames * 2; i++)
+      hash = ((hash ^ (unsigned long)(uint16_t)d[i]) * 16777619ul) & 0xfffffffful;
+   printf("sound %d %lu %08lx\n", frame_index, (unsigned long)frames, hash);
+}
+static size_t audio_batch(const int16_t *d, size_t frames)
+{
+   if (print_sound)
+      sound_line(d, frames);
+   return frames;
+}
 static void audio_sample(int16_t l, int16_t r) { (void)l; (void)r; }
 static void input_poll(void) { }
 static int16_t input_state(unsigned a, unsigned b, unsigned c, unsigned d)
@@ -336,8 +353,11 @@ static bool env_cb(unsigned cmd, void *data)
       return true;
    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
-      *(const char **)data = "/tmp/egl_host_sys";
+   {
+      const char *dir = getenv("HOST_SYS_DIR");
+      *(const char **)data = dir ? dir : "/tmp/egl_host_sys";
       return true;
+   }
    case RETRO_ENVIRONMENT_GET_VARIABLE:
    {
       struct retro_variable *v = (struct retro_variable *)data;
@@ -390,6 +410,18 @@ static bool env_cb(unsigned cmd, void *data)
    return false;
 }
 
+static EGLContext ctx;
+static EGLSurface surf;
+
+/* the context goes with the game, as a frontend's does */
+static void free_context(void)
+{
+   eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+   eglDestroyContext(dpy, ctx);
+   eglDestroySurface(dpy, surf);
+   eglReleaseThread();
+}
+
 static int make_context(void)
 {
    const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
@@ -398,8 +430,6 @@ static int make_context(void)
    EGLint cfg_attrs[] = { EGL_RENDERABLE_TYPE, 0, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE };
    EGLint ctx_attrs[16];
    int a = 0;
-   EGLContext ctx;
-   EGLSurface surf;
    static const EGLint pb[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
    int es = 0;
    unsigned major = hw.version_major, minor = hw.version_minor;
@@ -549,6 +579,8 @@ int main(int argc, char **argv)
          allocs_budget = atol(eq + 1);
       else if (!strcmp(argv[i], "reads"))
          reads_budget = atol(eq + 1);
+      else if (!strcmp(argv[i], "sound"))
+         print_sound = atoi(eq + 1);
       else if (!strcmp(argv[i], "from"))
          print_from = atoi(eq + 1);
       else
@@ -627,8 +659,11 @@ int main(int argc, char **argv)
       write_ppm(frame_w, frame_h);
    }
    fprintf(stderr, "egl_host: %d frames run, %d presented\n", frames, presented);
+   if (hw.context_destroy)
+      hw.context_destroy();
    r_unload();
    r_deinit();
+   free_context();
    if (draw_path_programs < 0)
    {
       fprintf(stderr, "egl_host: the core did not report its draw path programs\n");
