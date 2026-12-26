@@ -2487,7 +2487,7 @@ static void RB_VK_Prepare( const emptyCommand_t *cmds ) {
 	}
 }
 
-static void RB_VK_RunCommands( void *job ) {
+static void RB_VK_CommandList( void *job ) {
 	const emptyCommand_t *cmds = (const emptyCommand_t *)job;
 	int c_draw3d = 0, c_draw2d = 0;
 	backEndStartTime = Core_Milliseconds();
@@ -2540,6 +2540,18 @@ static void RB_VK_RunCommands( void *job ) {
 	backEnd.pc.msec = backEndFinishTime - backEndStartTime;
 }
 
+/* What an error leaves half done is closed all the same, on the thread it
+ * was begun on: an open frame of Direct3D 9 or 11 has the frontend's device
+ * taken, and nobody else would get it. */
+static void RB_VK_RunCommands( void *job ) {
+	try {
+		RB_VK_CommandList( job );
+	} catch ( ... ) {
+		vkb_end_frame();
+		throw;
+	}
+}
+
 /*
 ====================
 The render thread
@@ -2571,7 +2583,25 @@ bool RB_VK_Deferred( void ) {
 	return rbVkPending;
 }
 
-void RB_VK_Sync( void ) {
+bool RB_OnRenderThread( void ) {
+	return vkt_busy() && vkt_on_render_thread();
+}
+
+/* An error on the render thread has nobody above it there: it is kept
+ * for the join, and is the main thread's from then on. */
+static bool rbVkFailed;
+static char rbVkFailure[MAX_STRING_CHARS];
+
+static void RB_VK_ThreadCommands( void *job ) {
+	try {
+		RB_VK_RunCommands( job );
+	} catch ( idFatalException &e ) {
+		idStr::Copynz( rbVkFailure, e.error, sizeof( rbVkFailure ) );
+		rbVkFailed = true;
+	}
+}
+
+static void RB_VK_Join( void ) {
 	if ( !rbVkPending ) {
 		return;
 	}
@@ -2580,6 +2610,14 @@ void RB_VK_Sync( void ) {
 	/* what EndFrame left to the join: the frame's memory and its vertexes */
 	R_ToggleSmpFrame();
 	vertexCache.EndFrame();
+}
+
+void RB_VK_Sync( void ) {
+	RB_VK_Join();
+	if ( rbVkFailed ) {
+		rbVkFailed = false;
+		common->FatalError( "%s", rbVkFailure );
+	}
 }
 
 void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
@@ -2591,7 +2629,7 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	RB_VK_Prepare( cmds );
 	vkb_frame_handoff();
 	if ( rbVkThreadWanted && !vkt_running() ) {
-		vkt_start( RB_VK_RunCommands );
+		vkt_start( RB_VK_ThreadCommands );
 	}
 	if ( vkt_running() ) {
 		vkt_submit( (void *)cmds );
@@ -2969,8 +3007,9 @@ bool RB_VK_OffsetsChanged( void ) {
 }
 
 void RB_VK_Shutdown( void ) {
-	RB_VK_Sync();
+	RB_VK_Join();
 	vkt_stop();
+	rbVkFailed = false;	/* the game goes whether or not */
 	// the next device has no pipelines yet, whatever they were made for here
 	memset( rbVkWarmedOffsets, 0, sizeof( rbVkWarmedOffsets ) );
 	// the images go with the device

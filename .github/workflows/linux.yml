@@ -76,6 +76,10 @@ jobs:
       run: |
         sudo apt-get install -y libegl-dev libvulkan-dev
         make -C tools/renderer_switch all windows clean
+    - name: A fatal error ends the game alone
+      run: |
+        sudo apt-get install -y libegl-mesa0 libgl1-mesa-dri
+        sh tools/renderer_switch/fatal.sh neo/boom3_libretro.so
     - name: deko3d backend names (and compile, where deko3d.h is)
       run: |
         sh tools/deko3d_build/check.sh

@@ -64,31 +64,7 @@ idCVar in_tty( "in_tty", "1", CVAR_BOOL | CVAR_INIT | CVAR_SYSTEM, "terminal tab
 
 // exit - quit - error --------------------------------------------------------
 
-static int set_exit = 0;
 static char exit_spawn[ 1024 ] = { 0 };
-
-/*
-================
-NX_Exit
-================
-*/
-void LibRetro_Exit(int ret) {
-	// in case of signal, handler tries a common->Quit
-	// we use set_exit to maintain a correct exit code
-	if ( set_exit ) {
-		exit( set_exit );
-	}
-	exit( ret );
-}
-
-/*
-================
-NX_SetExit
-================
-*/
-void LibRetro_SetExit(int ret) {
-	set_exit = 0;
-}
 
 /*
 ===============
@@ -412,12 +388,14 @@ Sys_Error
 */
 void Sys_Error(const char *error, ...) {
 	va_list argptr;
+	char text[MAX_STRING_CHARS];
 
-	Sys_Printf( "Sys_Error: " );
 	va_start( argptr, error );
-	Sys_DebugVPrintf( error, argptr );
+	idStr::vsnPrintf( text, sizeof( text ), error, argptr );
 	va_end( argptr );
-	Sys_Printf( "\n" );
 
-	LibRetro_Exit( EXIT_FAILURE );
+	Sys_Printf( "Sys_Error: %s\n", text );
+
+	/* the process is the frontend's: never exit() */
+	throw idFatalException( text );
 }

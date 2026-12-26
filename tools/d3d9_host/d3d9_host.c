@@ -106,6 +106,8 @@ static unsigned fb_w = 640, fb_h = 480;
 static unsigned frame_w, frame_h;
 static int presented;
 static int frame_index;
+/* the core asked to be unloaded: no more frames of this game are run */
+static int shutdown_asked;
 static int print_from;
 static int reset_frame;
 static const char *ppm_path;
@@ -596,6 +598,9 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
          return false;
       *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&iface;
       return true;
+   case RETRO_ENVIRONMENT_SHUTDOWN:
+      shutdown_asked = 1;
+      return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
       return true;
@@ -810,7 +815,8 @@ int main(int argc, char **argv)
       owner_violations    = -1;
       game_reads          = -1;
       game_allocs         = -1;
-      for (frame_index = 0; frame_index < frames; frame_index++)
+      shutdown_asked      = 0;
+      for (frame_index = 0; frame_index < frames && !shutdown_asked; frame_index++)
       {
          if (frame_index == reset_frame && reset_frame > 0)
          {
@@ -855,7 +861,9 @@ int main(int argc, char **argv)
 
       if (ppm_path && presented && !shots)
          write_ppm(ppm_path, frame_w, frame_h);
-      fprintf(stderr, "d3d9_host: %d frames run, %d presented\n", frames, presented);
+      if (shutdown_asked)
+         fprintf(stderr, "d3d9_host: the core asked to shut down after frame %d\n", frame_index - 1);
+      fprintf(stderr, "d3d9_host: %d frames run, %d presented\n", frame_index, presented);
       if (hw.context_destroy)
          hw.context_destroy();
       r_unload();

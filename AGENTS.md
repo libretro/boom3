@@ -174,6 +174,18 @@ Mix Doom 3 with Quake 4 in it, and have Quake 4 come twice:
         arb2:<path>/demo00.pk4 vulkan:<path>/q4base/pak001.pk4 \
         arb2:<path>/q4base/pak001.pk4 vulkan:<path>/demo00.pk4
 
+## The process is the frontend's
+
+Nothing here calls `exit()` or `abort()`. `common->FatalError` and
+`Sys_Error` throw an `idFatalException`, which no engine code catches; the
+libretro calls do (`game_fail`), tell why, and ask to be unloaded. The
+engine is shut down in `retro_unload_game` and not before, as what is on the
+stack still uses it. On the render thread it is kept for `RB_VK_Sync`. A new
+libretro call that runs engine code has to catch it too. A game can go at any
+frame, in the middle of a level load as well, and leaves nothing for the next:
+
+    sh tools/renderer_switch/fatal.sh neo/boom3_libretro.so <path>/demo00.pk4 vulkan
+
 `tools/egl_host/hdr_check.sh` runs the same host over every HDR
 configuration and inherits the gate.
 

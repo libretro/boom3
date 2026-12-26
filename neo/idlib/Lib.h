@@ -160,6 +160,16 @@ public:
 	idException( const char *text = "" ) { strcpy( error, text ); }
 };
 
+// The game cannot go on. Nothing in the engine catches this one: it goes up to
+// the libretro calls, which ask the frontend to unload the game, and only that
+// shuts the engine down - what is on the stack still uses it.
+class idFatalException {
+public:
+	char error[MAX_STRING_CHARS];
+
+	idFatalException( const char *text ) { snprintf( error, sizeof( error ), "%s", text ); }
+};
+
 // move from Math.h to keep gcc happy
 template<class T> ID_INLINE T	Max( T x, T y ) { return ( x > y ) ? x : y; }
 template<class T> ID_INLINE T	Min( T x, T y ) { return ( x < y ) ? x : y; }

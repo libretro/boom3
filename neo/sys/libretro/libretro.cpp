@@ -945,6 +945,34 @@ void LibRetro_RequestShutdown( void )
 	if ( !quit_requested && log_cb )
 		log_cb( RETRO_LOG_WARN, "[boom3] quit: the frontend does not close content on request\n" );
 }
+
+/* A fatal error: the engine is left as it stands until the frontend
+ * unloads the game, which it is asked to do and told why.  Until then no
+ * frame of the game runs. */
+static bool game_failed;
+/* and one while it was shut down: what is left of it cannot start again */
+static bool engine_broken;
+
+static void game_fail( const char *error )
+{
+	char text[512];
+	size_t len;
+
+	if ( game_failed )
+		return;
+	game_failed = true;
+	snprintf( text, sizeof( text ), "The game had to stop: %s", error );
+	idStr::RemoveColors( text );
+	for ( len = strlen( text ); len && ( text[len - 1] == '\n' || text[len - 1] == ' ' ); )
+		text[--len] = '\0';
+	if ( log_cb )
+		log_cb( RETRO_LOG_ERROR, "[boom3] %s\n", text );
+	if ( environ_cb ) {
+		struct retro_message msg = { text, 600 };
+		environ_cb( RETRO_ENVIRONMENT_SET_MESSAGE, &msg );
+	}
+	LibRetro_RequestShutdown();
+}
 static retro_input_poll_t poll_cb;
 static retro_input_state_t input_cb;
 retro_perf_get_time_usec_t perf_get_time_usec = NULL;
@@ -3362,6 +3390,9 @@ static bool lr_native_context_kept( void )
 
 static void context_reset(void)
 {
+   /* nothing is drawn any more */
+   if (game_failed)
+      return;
 #ifdef BOOM3_NATIVE_RENDERERS
    if (LR_NATIVE())
    {
@@ -3534,6 +3565,11 @@ static void context_reset(void)
 
 static void context_destroy(void)
 {
+#ifdef BOOM3_NATIVE_RENDERERS
+    /* the frame it failed in can still be drawing */
+    if (game_failed && LR_NATIVE())
+        RB_VK_Shutdown();
+#endif
     if (!first_boot && glConfig.isInitialized) {
         renderModelManager->FreeModelVertexCaches();
         R_FreeDerivedData();
@@ -4756,7 +4792,7 @@ bool retro_load_game(const struct retro_game_info *info)
 	struct retro_vfs_interface_info vfs = { 3, NULL };
 	bool frontend;
 
-	if (!info || !info->path)
+	if (!info || !info->path || engine_broken)
 		return false;
 	if (!Disc_IsImage(info->path))
 		return load_game(info->path);
@@ -5453,7 +5489,21 @@ static void retro_run_frame(void)
 void retro_run(void)
 {
 	b3link_frame_begin();
-	retro_run_frame();
+	if (!game_failed) {
+		try {
+			retro_run_frame();
+		} catch ( idFatalException &e ) {
+			game_fail(e.error);
+		} catch ( idException &e ) {
+			game_fail(e.error);
+		}
+		if (game_failed && !libretro_shared_context && !LR_NATIVE())
+			glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
+	}
+	if (game_failed) {
+		poll_cb();
+		video_cb(NULL, scr_width, scr_height, 0);
+	}
 	b3link_frame_end();
 }
 
@@ -11095,7 +11145,7 @@ void retro_unload_game(void)
 
 	/* programs made on the draw path, for the host's gate: every one is
 	 * meant to have been built at init or at an option change, so 0 */
-	if (log_cb && !first_boot && !LR_NATIVE())
+	if (log_cb && !LR_NATIVE())
 		log_cb(RETRO_LOG_INFO, "boom3: gl programs %u, made on the draw path %u\n",
 		      (unsigned)r_programCount, (unsigned)r_programMisses);
 	if (log_cb && !first_boot)
@@ -11105,8 +11155,20 @@ void retro_unload_game(void)
 	r_programCount = r_programMisses = 0;
 
 	// (a game can go while it is still starting)
-	if (common && Com_InitStarted())
-		common->Shutdown();
+	if (common && Com_InitStarted()) {
+		try {
+			common->Shutdown();
+		} catch ( idFatalException &e ) {
+			engine_broken = true;
+			if (log_cb)
+				log_cb(RETRO_LOG_ERROR, "[boom3] the engine did not shut down: %s\n", e.error);
+		} catch ( idException &e ) {
+			engine_broken = true;
+			if (log_cb)
+				log_cb(RETRO_LOG_ERROR, "[boom3] the engine did not shut down: %s\n", e.error);
+		}
+	}
+	game_failed = false;
 
 	// reset for a potential re-load within the same core instance
 	extern void LibRetro_ResetInputQueues(void);
@@ -11216,7 +11278,7 @@ static bool RetroBuildState(void)
 {
 	extern volatile int com_ticNumber;
 
-	if (first_boot)
+	if (first_boot || game_failed)
 		return false;	// the engine is not up: nothing to describe yet
 
 	/* mapSpawned gates the cache, not the other way round. A cache entry
@@ -11251,6 +11313,9 @@ static bool RetroBuildState(void)
 		ok = sessLocal.SaveGame(RETRO_STATE_NAME, true, NULL, &mem);
 	} catch ( idException &e ) {
 		if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] state: SaveGame threw: %s\n", e.error);
+		return false;
+	} catch ( idFatalException &e ) {
+		game_fail(e.error);
 		return false;
 	} catch ( ... ) {
 		if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] state: SaveGame threw\n");
@@ -11323,7 +11388,7 @@ bool retro_serialize(void *data_, size_t size)
 
 bool retro_unserialize(const void *data_, size_t size)
 {
-	if (!data_ || size == 0 || first_boot || !fileSystem || !fileSystem->IsInitialized())
+	if (!data_ || size == 0 || first_boot || game_failed || !fileSystem || !fileSystem->IsInitialized())
 		return false;
 
 	if (size == sizeof(retro_menu_state) && !memcmp(data_, retro_menu_state, size)) {
@@ -11335,6 +11400,9 @@ bool retro_unserialize(const void *data_, size_t size)
 			try {
 				RetroSaveStateScope guard;
 				cmdSystem->BufferCommandText(CMD_EXEC_NOW, "disconnect\n");
+			} catch ( idFatalException &e ) {
+				game_fail(e.error);
+				return false;
 			} catch ( ... ) {
 				if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] state restore: leaving the game threw\n");
 				return false;
@@ -11369,6 +11437,9 @@ bool retro_unserialize(const void *data_, size_t size)
 		   on every exit path it takes, including the error one, so it is
 		   not ours to free here. */
 		if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] state restore: LoadGame threw: %s\n", e.error);
+		return false;
+	} catch ( idFatalException &e ) {
+		game_fail(e.error);
 		return false;
 	} catch ( ... ) {
 		if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] state restore: LoadGame threw\n");

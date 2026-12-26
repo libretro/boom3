@@ -596,6 +596,15 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 
 	int code = ERP_DROP;
 
+	if ( RB_OnRenderThread() ) {
+		// the session and the rest of this are the main thread's
+		char text[MAX_STRING_CHARS];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
+		va_end( argptr );
+		throw idFatalException( text );
+	}
+
 	// always turn this off after an error
 	com_refreshOnPrint = false;
 
@@ -611,13 +620,10 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 
 	// if we got a recursive error, make it fatal
 	if ( com_errorEntered ) {
-		// if we are recursively erroring while exiting
-		// from a fatal error, just kill the entire
-		// process immediately, which will prevent a
-		// full screen rendering window covering the
-		// error dialog
+		// an error on the way out from a fatal one: the first
+		// one is what is told
 		if ( com_errorEntered == ERP_FATAL )
-			Sys_Quit();
+			throw idFatalException( errorMessage );
 		code = ERP_FATAL;
 	}
 
@@ -665,8 +671,6 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 		Printf( "********************\nERROR: %s\n********************\n", errorMessage );
 	}
 
-	Shutdown();
-
 	Sys_Error( "%s", errorMessage );
 }
 
@@ -674,19 +678,23 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 ==================
 idCommonLocal::FatalError
 
-Dump out of the game to a system dialog
+Ends the game. The engine is shut down when the frontend unloads it.
 ==================
 */
 void idCommonLocal::FatalError( const char *fmt, ... ) {
 	va_list		argptr;
 
-	// if we got a recursive error, make it fatal
+	if ( RB_OnRenderThread() ) {
+		char text[MAX_STRING_CHARS];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
+		va_end( argptr );
+		throw idFatalException( text );
+	}
+
+	// one on the way out from another
 	if ( com_errorEntered ) {
-		// if we are recursively erroring while exiting
-		// from a fatal error, just kill the entire
-		// process immediately, which will prevent a
-		// full screen rendering window covering the
-		// error dialog
+		const idFatalException first( errorMessage );
 
 		Sys_Printf( "FATAL: recursed fatal error:\n%s\n", errorMessage );
 
@@ -697,8 +705,8 @@ void idCommonLocal::FatalError( const char *fmt, ... ) {
 
 		Sys_Printf( "%s\n", errorMessage );
 
-		// write the console to a log file?
-		Sys_Quit();
+		com_errorEntered = ERP_FATAL;
+		throw first;
 	}
 	com_errorEntered = ERP_FATAL;
 
@@ -708,8 +716,6 @@ void idCommonLocal::FatalError( const char *fmt, ... ) {
 	errorMessage[sizeof(errorMessage)-1] = '\0';
 
 	Sys_Printf( "shutting down: %s\n", errorMessage );
-
-	Shutdown();
 
 	Sys_Error( "%s", errorMessage );
 }
@@ -2317,12 +2323,18 @@ bool Com_InitStarted( void ) {
 bool Com_InitIncremental( int argc, char **argv ) {
 	if ( comInitStep < 0 ) {
 		comInitIncremental = true;
+		comInitStep = 0;	// from here on there is something to shut down
 		common->Init( argc, argv );
-		comInitStep = 0;
 		return true;
 	}
-	if ( commonLocal.InitGameStep( comInitStep++ ) ) {
-		return true;
+	// what drops a game to the menu has no menu to go to yet
+	try {
+		if ( commonLocal.InitGameStep( comInitStep++ ) ) {
+			return true;
+		}
+	}
+	catch( idException &e ) {
+		Sys_Error( "%s", e.error );
 	}
 	comInitIncremental = false;
 	commonLocal.InitAfterGame();
@@ -2417,8 +2429,8 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		}
 		InitGame();
 	}
-	catch( idException & ) {
-		Sys_Error( "Error during initialization" );
+	catch( idException &e ) {
+		Sys_Error( "%s", e.error );
 	}
 
 	InitAfterGame();
@@ -2462,8 +2474,8 @@ void idCommonLocal::InitAfterGame( void ) {
 		}
 	}
 
-	catch( idException & ) {
-		Sys_Error( "Error during initialization" );
+	catch( idException &e ) {
+		Sys_Error( "%s", e.error );
 	}
 
 }
@@ -2518,6 +2530,7 @@ void idCommonLocal::Shutdown( void ) {
 	com_ticAccum = 0;
 	com_ticNumber = 0;
 	com_frameTime = 0;
+	com_errorEntered = 0;
 
 	// free language dictionary
 	languageDict.Clear();

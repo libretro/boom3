@@ -1948,6 +1948,9 @@ void RB_VK_WarmMaterial( const idMaterial *shader );
 void RB_VK_SceneSize( int *width, int *height );   // the frame's scene size, as handed over
 void RB_VK_ShadowsUp( void );     // after vkb_init: whether shadow volumes are built on the GPU
 void RB_VK_ShadowsDown( void );   // before vkb_shutdown
+bool RB_OnRenderThread( void );
+#else
+ID_INLINE bool RB_OnRenderThread( void ) { return false; }
 #endif
 void *R_FrameAlloc( int bytes );
 void *R_ClearedFrameAlloc( int bytes );
