@@ -1523,6 +1523,10 @@ void idImage::ImageProgramStringToCompressedFileName( const char *imageProg, cha
 	const char	*s;
 	char	*f;
 
+	if ( globalImages->quake4Demo && R_Quake4DemoImage( imageProg, fileName ) ) {
+		return;
+	}
+
 	strcpy( fileName, "dds/" );
 	f = fileName + strlen( fileName );
 

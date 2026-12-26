@@ -28,6 +28,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "d3xp/quake4_debris.h"
 #include "renderer/quake4_types.h"
+#include "renderer/quake4_dds.h"
 
 static int failed;
 
@@ -174,9 +175,60 @@ static void test_types( void ) {
 	CHECK( key.key_num == 1 );
 }
 
+static void test_dds( void ) {
+	static unsigned char file[128 + 16 * 4];
+	static unsigned char rgba[8 * 8 * 4];
+	char name[128];
+	int w, h;
+
+	CHECK( quake4_dds_name( "textures/a/b_d.tga", 0, name, sizeof( name ) ) && !strcmp( name, "textures/a/b_d.dds" ) );
+	CHECK( quake4_dds_name( "Gfx\\env/c_back", 0, name, sizeof( name ) ) && !strcmp( name, "gfx/env/c_back.dds" ) );
+	CHECK( quake4_dds_name( "gfx/env/c_back.tga", 1, name, sizeof( name ) ) && !strcmp( name, "progimg/gfx/env/c_back.dds" ) );
+	CHECK( quake4_dds_name( "addnormals( a/b_local.tga, heightmap( c/b_h.tga, 4))", 0, name, sizeof( name ) )
+		&& !strcmp( name, "progimg/addnormals/a/b_local_heightmap__c_b_h_4.dds" ) );
+	CHECK( quake4_dds_name( "downsize( addnormals( a/b.tga, heightmap( c/d.tga, 2)), 1)", 0, name, sizeof( name ) )
+		&& !strcmp( name, "progimg/downsize/addnormals/a/b_heightmap__c_d_2_1.dds" ) );
+	CHECK( quake4_dds_name( "heightmap( a/r_h.tga, 2)", 0, name, sizeof( name ) ) && !strcmp( name, "progimg/heightmap/a/r_h_2.dds" ) );
+	CHECK( !quake4_dds_name( "makealpha( a/b.tga)", 1, name, sizeof( name ) ) );
+	CHECK( !quake4_dds_name( "textures/a/b_d.tga", 0, name, 18 ) && quake4_dds_name( "textures/a/b_d.tga", 0, name, 19 ) );
+	CHECK( !quake4_dds_name( "makealpha( a/b.tga)", 0, name, 8 ) );
+
+	/* six by six of one colour, the red of it as alpha */
+	memcpy( file, "DDS ", 4 );
+	file[12] = file[16] = 6;
+	memcpy( file + 84, "RXGB", 4 );
+	for ( w = 0; w < 4; w++ ) {
+		file[128 + w * 16] = 77;
+		file[128 + w * 16 + 1] = 77;
+		file[128 + w * 16 + 8] = 0x1f;		/* all blue */
+		file[128 + w * 16 + 10] = 0x1f;
+	}
+	CHECK( quake4_dds_size( file, sizeof( file ), &w, &h ) && w == 6 && h == 6 );
+	memset( rgba, 1, sizeof( rgba ) );
+	quake4_dds_rgba( file, 6, 6, rgba );
+	CHECK( rgba[0] == 77 && rgba[1] == 0 && rgba[2] == 255 && rgba[3] == 255 );
+	CHECK( rgba[35 * 4] == 77 && rgba[35 * 4 + 2] == 255 && rgba[36 * 4] == 1 );
+	CHECK( !quake4_dds_size( file, sizeof( file ) - 1, &w, &h ) && w == 0 );
+	CHECK( !quake4_dds_size( file, 100, &w, &h ) );
+	file[19] = 255;
+	CHECK( !quake4_dds_size( file, sizeof( file ), &w, &h ) );
+	file[19] = 0;
+
+	/* a byte a pixel */
+	memset( file + 84, 0, 4 );
+	file[88] = 8;
+	file[128 + 35] = 9;
+	CHECK( quake4_dds_size( file, 128 + 36, &w, &h ) && !quake4_dds_size( file, 128 + 35, &w, &h ) );
+	quake4_dds_rgba( file, 6, 6, rgba );
+	CHECK( rgba[35 * 4] == 255 && rgba[35 * 4 + 3] == 9 );
+	file[84] = 'x';
+	CHECK( !quake4_dds_size( file, sizeof( file ), &w, &h ) );
+}
+
 int main( void ) {
 	test_debris();
 	test_types();
+	test_dds();
 	if ( !failed ) {
 		printf( "quake4_debris: OK\n" );
 	}

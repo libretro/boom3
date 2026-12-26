@@ -17,6 +17,9 @@ engine locates the rest of the data relative to it.
   1.3.1-patched data and the Steam/GOG/Humble releases work as well.
 - **The free demo** (`demo00.pk4` from `doom3-linux-1.1.1286-demo`) is fully
   playable and is what the in-tree test harness uses.
+- **Quake 4**: load a pk4 from its `q4base` directory. Its free demo
+  (`pak001.pk4` from `quake4-linux-1.0-demo`) works too, and either can be
+  installed beside a `base` of Doom 3's.
 - **Resurrection of Evil**: load a pk4 from the `d3xp` directory (base data
   must be installed beside it, as on a retail install).
 - Environmental reverb uses the game's `efxs/<map>.efx` files where present

@@ -2038,6 +2038,13 @@ Init
 */
 void idImageManager::Init() {
 
+	quake4Demo = false;
+	if ( com_quake4 ) {
+		idFileList *made = fileSystem->ListFilesTree( "progimg", ".dds" );
+		quake4Demo = made->GetNumFiles() > 0;
+		fileSystem->FreeFileList( made );
+	}
+
 	memset(imageHashTable, 0, sizeof(imageHashTable));
 
 	images.Resize( 1024, 1024 );

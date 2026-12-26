@@ -566,6 +566,8 @@ public:
 	int					totalCachedImageSize;		// for determining when something should be purged
 
 	int	numActiveBackgroundImageLoads;
+
+	bool				quake4Demo;					// the images are where the demo of Quake 4 has them (quake4_dds.h)
 	const static int MAX_BACKGROUND_IMAGE_LOADS = 8;
 };
 
@@ -621,6 +623,7 @@ IMAGEPROGRAM
 ====================================================================
 */
 
+bool R_Quake4DemoImage( const char *name, char *fileName );
 void R_LoadImageProgram( const char *name, byte **pic, int *width, int *height, ID_TIME_T *timestamp, textureDepth_t *depth = NULL );
 void R_PrefetchImageProgram( const char *name );
 bool R_MakeImageJob( const char *name, imagejob_t *job, int *bytes, bool *bump );

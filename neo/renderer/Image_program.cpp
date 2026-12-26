@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Image.h"
 #include "renderer/image_job.h"
+#include "renderer/quake4_dds.h"
 
 /*
 
@@ -849,12 +850,82 @@ bool R_MakeImageJob( const char *name, imagejob_t *job, int *bytes, bool *bump )
 
 /*
 ===================
+R_Quake4DemoImage
+
+The file the demo of Quake 4 has an image or an image program in. False if
+there is none; fileName, of MAX_IMAGE_NAME, is as it was then.
+===================
+*/
+bool R_Quake4DemoImage( const char *name, char *fileName ) {
+	char	found[MAX_IMAGE_NAME];
+
+	for ( int place = 0; place < 2; place++ ) {
+		if ( quake4_dds_name( name, place, found, sizeof( found ) ) && fileSystem->ReadFile( found, NULL, NULL ) > 0 ) {
+			strcpy( fileName, found );
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
+R_LoadQuake4DemoImage
+
+R_LoadImageProgram, from that file
+===================
+*/
+static bool R_LoadQuake4DemoImage( const char *name, byte **pic, int *width, int *height, ID_TIME_T *timestamps, textureDepth_t *depth ) {
+	char		fileName[MAX_IMAGE_NAME];
+	ID_TIME_T	timestamp = FILE_NOT_FOUND_TIMESTAMP;
+	byte		*data = NULL;
+	int			w, h;
+
+	if ( !R_Quake4DemoImage( name, fileName ) ) {
+		return false;
+	}
+	const int length = fileSystem->ReadFile( fileName, pic ? (void **)&data : NULL, &timestamp );
+	if ( length <= 0 || timestamp == FILE_NOT_FOUND_TIMESTAMP ) {
+		return false;
+	}
+	if ( pic ) {
+		const bool good = quake4_dds_size( data, length, &w, &h ) != 0;
+		if ( good ) {
+			*pic = (byte *)R_StaticAlloc( w * h * 4 );
+			quake4_dds_rgba( data, w, h, *pic );
+			if ( width ) {
+				*width = w;
+			}
+			if ( height ) {
+				*height = h;
+			}
+		}
+		fileSystem->FreeFile( data );
+		if ( !good ) {
+			return false;
+		}
+	}
+	if ( timestamps ) {
+		*timestamps = timestamp;
+	}
+	if ( depth && ( !idStr::Icmpn( name, "addnormals", 10 ) || !idStr::Icmpn( name, "heightmap", 9 ) || !idStr::Icmpn( name, "smoothnormals", 13 ) ) ) {
+		*depth = TD_BUMP;
+	}
+	return true;
+}
+
+/*
+===================
 R_LoadImageProgram
 ===================
 */
 void R_LoadImageProgram( const char *name, byte **pic, int *width, int *height, ID_TIME_T *timestamps, textureDepth_t *depth ) {
 	idLexer src;
 	char	parseBuffer[MAX_IMAGE_NAME];
+
+	if ( globalImages->quake4Demo && R_LoadQuake4DemoImage( name, pic, width, height, timestamps, depth ) ) {
+		return;
+	}
 
 	src.LoadMemory( name, strlen(name), name );
 	src.SetFlags( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES );

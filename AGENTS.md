@@ -345,6 +345,12 @@ reference frames stay the same.
   taken apart.
 - **No file of the game, or part of one, is in the tree.** A test makes
   its own.
+- **The free demo** (`quake4-linux-1.0-demo`: `game/airdefense1`,
+  `game/airdefense2`) is for trying a change without the game. Its images
+  are `.dds` files by their own names and in `progimg/`, with no `.tga`
+  beside them: `neo/renderer/quake4_dds.c`, `idImageManager::quake4Demo`.
+- **It mounts nothing of Doom 3's.** A `base` in its install is dropped
+  from the search path (`idFileSystemLocal::DropOtherGame`).
 - **What is missing is left out, not an error.** A class there is no
   code for leaves something of its name for scripts to find
   (`idGameLocal::SpawnEntityDef`), a script event nothing responds to
