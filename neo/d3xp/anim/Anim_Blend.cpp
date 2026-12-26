@@ -785,7 +785,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_ANY, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -796,7 +796,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_VOICE: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_voice' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_voice' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -807,7 +807,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_VOICE2: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE2, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_voice2' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_voice2' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -818,7 +818,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_BODY: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_BODY, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_body' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_body' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -829,7 +829,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_BODY2: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_BODY2, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_body2' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_body2' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -840,7 +840,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_BODY3: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_BODY3, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_body3' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_body3' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -851,7 +851,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_WEAPON: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_WEAPON, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_weapon' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_weapon' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -862,7 +862,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_GLOBAL: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_ANY, SSF_GLOBAL, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_global' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_global' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -873,7 +873,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 				case FC_SOUND_ITEM: {
 					if ( !command.soundShader ) {
 						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_ITEM, 0, false, NULL ) ) {
-							gameLocal.Warning( "Framecommand 'sound_item' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+							gameLocal.DWarning( "Framecommand 'sound_item' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
@@ -885,7 +885,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					if ( ent->CanPlayChatterSounds() ) {
 						if ( !command.soundShader ) {
 							if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE, 0, false, NULL ) ) {
-								gameLocal.Warning( "Framecommand 'sound_chatter' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
+								gameLocal.DWarning( "Framecommand 'sound_chatter' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 									ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 							}
 						} else {
@@ -912,7 +912,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 						target->ProcessEvent( &EV_Activate, ent );
 						target->TriggerGuis();
 					} else {
-						gameLocal.Warning( "Framecommand 'trigger' on entity '%s', anim '%s', frame %d: Could not find entity '%s'",
+						gameLocal.DWarning( "Framecommand 'trigger' on entity '%s', anim '%s', frame %d: Could not find entity '%s'",
 							ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 					}
 					break;

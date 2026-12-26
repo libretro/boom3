@@ -1110,6 +1110,13 @@ void idTrigger_Hurt::Event_Touch( idEntity *other, trace_t *trace ) {
 			return;
 		}
 		damage = spawnArgs.GetString( "def_damage", "damage_painTrigger" );
+		if ( com_quake4 && Quake4Rides( other ) ) {
+			// some do not come through to who sits in one
+			const idDict *def = gameLocal.FindEntityDefDict( damage, false );
+			if ( def && def->GetBool( "ignore_vehicles" ) ) {
+				return;
+			}
+		}
 
 		idVec3 dir = vec3_origin;
 		if(spawnArgs.GetBool("kick_from_center", "0")) {

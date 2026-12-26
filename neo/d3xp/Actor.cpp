@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 
 #include "Actor.h"
+#include "Player.h"
 
 
 /***********************************************************************
@@ -1630,6 +1631,11 @@ void idActor::LinkCombat( void ) {
 	idAFAttachment *headEnt;
 
 	if ( fl.hidden || use_combat_bbox ) {
+		return;
+	}
+	if ( IsType( idPlayer::Type ) && quake4Riding.GetEntity() && quake4Riding.GetEntity()->Shields() ) {
+		// is behind the hull, for his own shots as well
+		UnlinkCombat();
 		return;
 	}
 

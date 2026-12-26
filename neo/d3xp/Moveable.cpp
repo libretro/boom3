@@ -203,7 +203,7 @@ void idMoveable::Save( idSaveGame *savefile ) const {
 	savefile->WriteString( brokenModel );
 	savefile->WriteString( damage );
 	savefile->WriteString( monsterDamage );
-	savefile->WriteObject( attacker );
+	attacker.Save( savefile );
 	savefile->WriteString( fxCollide );
 	savefile->WriteInt( nextCollideFxTime );
 	savefile->WriteFloat( minDamageVelocity );
@@ -236,7 +236,7 @@ void idMoveable::Restore( idRestoreGame *savefile ) {
 	savefile->ReadString( brokenModel );
 	savefile->ReadString( damage );
 	savefile->ReadString( monsterDamage );
-	savefile->ReadObject( reinterpret_cast<idClass *&>( attacker ) );
+	attacker.Restore( savefile );
 	savefile->ReadString( fxCollide );
 	savefile->ReadInt( nextCollideFxTime );
 	savefile->ReadFloat( minDamageVelocity );
@@ -326,8 +326,8 @@ bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
 				dir = velocity;
 				dir.NormalizeFast();
 				if ( ent->IsType( idAI::Type ) && hasMonsterDamage ) {
-					if ( attacker ) {
-						ent->Damage( this, attacker, dir, monsterDamage, f, INVALID_JOINT );
+					if ( attacker.GetEntity() ) {
+						ent->Damage( this, attacker.GetEntity(), dir, monsterDamage, f, INVALID_JOINT );
 					}
 					else {
 						ent->Damage( this, GetPhysics()->GetClipModel()->GetOwner(), dir, monsterDamage, f, INVALID_JOINT );
@@ -338,8 +338,8 @@ bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
 					if ( gameLocal.isMultiplayer )
 						f *= GetPhysics()->GetMass() * g_moveableDamageScale.GetFloat();
 
-					if ( attacker )
-						ent->Damage( this, attacker, dir, damage, f, INVALID_JOINT );
+					if ( attacker.GetEntity() )
+						ent->Damage( this, attacker.GetEntity(), dir, damage, f, INVALID_JOINT );
 					else
 						ent->Damage( this, GetPhysics()->GetClipModel()->GetOwner(), dir, damage, f, INVALID_JOINT );
 				}
@@ -495,10 +495,10 @@ void idMoveable::Quake4EnterStage( int stage ) {
 		PostEventMS( &EV_Remove, 0 );
 	}
 	if ( splash[ 0 ] ) {
-		gameLocal.RadiusDamage( center, this, attacker, this, this, splash );
+		gameLocal.RadiusDamage( center, this, attacker.GetEntity(), this, this, splash );
 	}
 	if ( def->GetBool( "triggertargets" ) ) {
-		ActivateTargets( attacker ? attacker : this );
+		ActivateTargets( attacker.GetEntity() ? attacker.GetEntity() : this );
 	}
 	if ( def->GetBool( "remove" ) ) {
 		return;

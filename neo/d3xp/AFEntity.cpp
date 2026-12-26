@@ -4932,7 +4932,7 @@ Running into things
 void idQuake4Vehicle::Crush( idEntity *ent, const char *damageDefName ) {
 	idActor *who = ent && ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent ) : NULL;
 
-	if ( !who || who->health <= 0 || SeatOf( who ) || who->team == spawnArgs.GetInt( "team" ) || gameLocal.time < crushTime || !damageDefName[ 0 ] ) {
+	if ( !who || who->health <= 0 || SeatOf( who ) || who->team == spawnArgs.GetInt( "team" ) || gameLocal.time < crushTime || !damageDefName[ 0 ] || who->spawnArgs.GetBool( "ignore_vehicle_damage" ) ) {
 		return;
 	}
 	crushTime = gameLocal.time + 200;

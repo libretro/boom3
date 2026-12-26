@@ -411,6 +411,11 @@ reference frames stay the same.
   player it runs in the player's own frame, so nothing of the controls is
   a frame late; what is bound to a mover runs after it. A tank with a
   driver is not moved by the rigid body physics, which stop at each contact.
+  Who sits behind a hull (`idQuake4Vehicle::Shields`) is hit by nothing, his
+  own shots included, and a hurt trigger whose damage has `ignore_vehicles`
+  leaves both alone.
+- **Who hurt something may be gone** when that matters (a barrel that blows
+  up seconds later): keep an `idEntityPtr`, never a bare pointer.
 - **What runs on tracks** (trams, the medlabs' tables, cranes) is
   `idQuake4Rider` and what is made of it (`neo/d3xp/Mover.cpp`): it goes
   along an `idSplinePath` at a speed and from its end into one of the
