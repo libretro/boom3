@@ -536,11 +536,13 @@ ifeq ($(DEBUG),1)
   CFLAGS += -O0 -g -DDEBUG
   CXXFLAGS += -O0 -g -DDEBUG
 else ifeq ($(RELWITHDEBINFO),1)
-  CFLAGS  += -O2 -g -fno-omit-frame-pointer
-  CXXFLAGS += -O2 -g -fno-omit-frame-pointer
+  CFLAGS  += -O2 -g -fno-omit-frame-pointer -DNDEBUG
+  CXXFLAGS += -O2 -g -fno-omit-frame-pointer -DNDEBUG
 else
-  CFLAGS += -O3
-  CXXFLAGS += -O3
+  # the game's asserts are for who works on it: where one fails the game goes
+  # on, and with it the frontend
+  CFLAGS += -O3 -DNDEBUG
+  CXXFLAGS += -O3 -DNDEBUG
 endif
 
 include Makefile.common
