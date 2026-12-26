@@ -3,7 +3,7 @@
 # (idObjective::Event_CamShot -> CaptureRenderToFile) come out of every
 # renderer as a picture, and the same picture.  Runs the demo's first map
 # on each renderer to just past the objectives, then compares the TGAs
-# the engine wrote beside the content: each must have light in it, and
+# the engine wrote in the save directory: each must have light in it, and
 # each must be within a few code values of the first renderer's.  Then
 # each renderer in 30-bit HDR with a float scene supersampled 2x2, whose
 # shots on the second map are 512 square and whose target the capture
@@ -28,9 +28,8 @@ default="arb2"
 renderers=${*:-$default}
 frames=600
 shots="objective1 objective2"
-# the engine's base/ is beside the game directory the content is in
-basedir=$(dirname "$(dirname "$content")")/base
-shotdir=$basedir/maps/game/demo_mars_city1/textures
+# in the save directory, under the name of the directory the content is in
+shotdir=$(basename "$(cd "$(dirname "$content")" && pwd)")/maps/game/demo_mars_city1/textures
 out=$(mktemp -d)
 fail=0
 reference=
@@ -40,7 +39,8 @@ for r in $renderers; do
 	opt="doom_renderer=$r"
 	[ "$r" = vulkan ] && h=$vkhost
 	[ "$r" = vulkan ] && opt=
-	rm -rf "/tmp/$(basename "$h")_sys" "$basedir"
+	state=/tmp/$(basename "$h")_sys
+	rm -rf "$state"
 	"$h" "$core" "$content" $frames doom_resolution=640x480 $opt > "$out/$r.log" 2>&1
 	rc=$?
 	# 3 is the host's own gate (pipelines, allocations), checked elsewhere
@@ -51,12 +51,12 @@ for r in $renderers; do
 		continue
 	fi
 	for s in $shots; do
-		if [ ! -f "$shotdir/$s.tga" ]; then
+		if [ ! -f "$state/$shotdir/$s.tga" ]; then
 			echo "FAIL $r $s: not written"
 			fail=1
 			continue
 		fi
-		cp "$shotdir/$s.tga" "$out/${r}_$s.tga"
+		cp "$state/$shotdir/$s.tga" "$out/${r}_$s.tga"
 		# light in it: the mean level ppmdiff reports for the first image
 		level=$("$diff" "$out/${r}_$s.tga" "$out/${r}_$s.tga" | sed 's/.*first //')
 		if [ "$(printf '%s\n' "$level" | awk '{ print ($1 > 1.0) ? 1 : 0 }')" != 1 ]; then
@@ -85,13 +85,14 @@ mkdir -p "$big"
 ln -s "$(cd "$(dirname "$content")" && pwd)/$(basename "$content")" "$big/demo00.pk4"
 printf 'wait 400\nmap game/demo_mc_underground\n' > "$big/autoexec.cfg"
 bigshots="reacholdcomm seccheckpoint"
-bigdir="$out/big/base/maps/game/demo_mc_underground/textures"
+bigdir="demo/maps/game/demo_mc_underground/textures"
 for r in $renderers; do
 	h=$host
 	opt="doom_renderer=$r"
 	[ "$r" = vulkan ] && h=$vkhost
 	[ "$r" = vulkan ] && opt=
-	rm -rf "/tmp/$(basename "$h")_sys" "$out/big/base"
+	state=/tmp/$(basename "$h")_sys
+	rm -rf "$state"
 	HOST_SURFACES=hdr10 "$h" "$core" "$big/demo00.pk4" 650 doom_resolution=960x540 \
 		doom_color_format=30bit-hdr doom_hdr_precision=fp16 doom_hdr_ssaa=2x2 $opt \
 		> "$out/big_$r.log" 2>&1
@@ -103,19 +104,19 @@ for r in $renderers; do
 		continue
 	fi
 	for s in $bigshots; do
-		if [ ! -f "$bigdir/$s.tga" ]; then
+		if [ ! -f "$state/$bigdir/$s.tga" ]; then
 			echo "FAIL 30-bit $r $s: not written"
 			fail=1
 			continue
 		fi
 		# 18 header bytes and 512 x 512 BGRA
-		size=$(wc -c < "$bigdir/$s.tga")
+		size=$(wc -c < "$state/$bigdir/$s.tga")
 		if [ "$size" -ne 1048594 ]; then
 			echo "FAIL 30-bit $r $s: $size bytes, not a whole 512 square"
 			fail=1
 			continue
 		fi
-		level=$("$diff" "$bigdir/$s.tga" "$bigdir/$s.tga" | sed 's/.*first //')
+		level=$("$diff" "$state/$bigdir/$s.tga" "$state/$bigdir/$s.tga" | sed 's/.*first //')
 		if [ "$(printf '%s\n' "$level" | awk '{ print ($1 > 1.0) ? 1 : 0 }')" != 1 ]; then
 			echo "FAIL 30-bit $r $s: black (mean level $level)"
 			fail=1

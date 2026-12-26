@@ -1,9 +1,8 @@
 #!/bin/sh
 # determinism.sh: two runs of one build from the same state must draw the
 # same frames.  Runs a host twice, wiping the state the engine leaves
-# behind before each run (the host's save directory and the base/ the
-# engine writes beside the content), and compares the frame hashes the
-# host prints.  A frame that differs is drawn from something other than
+# behind before each run (the host's save directory), and compares the
+# frame hashes the host prints.  A frame that differs is drawn from something other than
 # the frame count: the wall clock, a thread's timing, uninitialised
 # memory.
 #
@@ -21,13 +20,11 @@ content=$3
 frames=$4
 shift 4
 statedir=/tmp/$(basename "$host")_sys
-# the engine's base/ is beside the game directory the content is in
-basedir=$(dirname "$(dirname "$content")")/base
 out=$(mktemp -d)
 status=0
 
 for run in 1 2; do
-	rm -rf "$statedir" "$basedir"
+	rm -rf "$statedir"
 	"$host" "$core" "$content" "$frames" from=0 "$@" > "$out/$run.log" 2>&1
 	rc=$?
 	if [ $rc -ne 0 ]; then

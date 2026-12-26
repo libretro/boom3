@@ -146,10 +146,16 @@ see README) on lavapipe and llvmpipe:
   the state between runs and exits 3 on a frame that differs.
 
 A run that compares two builds starts both from the same state: the
-engine writes its config, keys and the objective screenshots into a
-`base/` directory beside the content as well as into the save
-directory, and a leftover from the previous run shifts the frame a map
-load lands on. Delete both before each run; `determinism.sh` does.
+engine writes its config, keys and the objective screenshots into the
+save directory, and a leftover from the previous run shifts the frame a
+map load lands on. Delete it before each run; `determinism.sh` does. (A
+core from before the save directory was used writes a `base/` beside the
+content's directory, which every core reads: that one goes too.)
+
+What the game writes goes to the directory of the loaded game's name in
+the save directory (`Sys_GetPath(PATH_SAVE)`, `gameFolder`), never to the
+install, which may be read-only. What is read is looked for there first
+and in the install after it.
 
 `tools/egl_host/hdr_check.sh` runs the same host over every HDR
 configuration and inherits the gate.

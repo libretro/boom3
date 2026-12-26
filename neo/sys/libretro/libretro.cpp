@@ -279,8 +279,7 @@ int scr_width = 1920, scr_height = 1080;
 char g_rom_dir[1024], g_pak_path[1024], g_save_dir[1024];
 
 char *BUILD_DATADIR;
-static char g_write_dir[1024];	// where the game directories that are written to are, if not there
-static char g_cache_dir[1024];	// the loaded game's own directory, for what is made from it
+static char g_write_dir[1024];	// where the game directories that are written to are
 
 extern struct retro_hw_render_callback hw_render;
 
@@ -3150,9 +3149,7 @@ static void extract_directory(char *buf, const char *path, size_t size)
       buf[size - 1] = '\0';
    }
 
-   base = strrchr(buf, '/');
-   if (!base)
-      base = strrchr(buf, '\\');
+   base = (char *)find_last_slash(buf);	// (of either kind: Windows has both in a path)
 
    if (base)
       *base = '\0';
@@ -3383,7 +3380,7 @@ static void context_reset(void)
       RB_VK_ShadowsUp();
       {
          char cache_path[4096];
-         snprintf(cache_path, sizeof(cache_path), "%s/vkpipelines.bin", g_cache_dir);
+         snprintf(cache_path, sizeof(cache_path), "%s/vkpipelines.bin", g_save_dir);
          vkb_cache_file(cache_path);
       }
       /* The engine is still to start, which takes longer than this does:
@@ -3584,7 +3581,7 @@ bool Sys_GetPath(sysPath_t type, idStr &path) {
 		return true;
 	case PATH_CONFIG:
 	case PATH_SAVE:
-		path = g_write_dir[0] ? g_write_dir : BUILD_DATADIR;
+		path = g_write_dir;
 		return true;
 	case PATH_EXE:
 		path = ".";
@@ -3725,9 +3722,7 @@ static void set_game_args(bool roe, const char *content_dir_name)
 static void extract_basename(char *buf, const char *path, size_t size)
 {
    char *ext        = NULL;
-   const char *base = strrchr(path, '/');
-   if (!base)
-      base = strrchr(path, '\\');
+   const char *base = find_last_slash(path);
    if (!base)
       base = path;
 
@@ -4743,7 +4738,6 @@ static void disc_unload(void)
 		return;
 	on_disc = false;
 	Disc_Unmount();
-	g_write_dir[0] = '\0';
 	vfs_hybrid_init(environ_cb, NULL);
 }
 
@@ -4984,7 +4978,13 @@ static bool load_game(const char *content)
 	
 	if (environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &base_save_dir) && base_save_dir)
 	{
-		if (strlen(base_save_dir) > 0)
+		// (where saves are to go beside the content that is the game's directory
+		// itself, which needs none of its name in it)
+		const size_t rom_len = strlen(g_rom_dir);
+		const bool beside = idStr::Cmpn(base_save_dir, g_rom_dir, rom_len) == 0
+			&& (!base_save_dir[rom_len] || ((base_save_dir[rom_len] == '/' || base_save_dir[rom_len] == '\\') && !base_save_dir[rom_len + 1]));
+
+		if (strlen(base_save_dir) > 0 && !beside)
 		{
 			// Get game 'name' (i.e. subdirectory)
 			// half of g_save_dir each, so "<base><slash><name>" always fits
@@ -5019,21 +5019,20 @@ static bool load_game(const char *content)
 	}
 	
 
-	snprintf(g_cache_dir, sizeof(g_cache_dir), "%s", g_rom_dir);
+	/* The game writes to the directory of its name in the save directory, and
+	 * reads what is there before what is in its install. Where there is none it
+	 * writes to its install, or beside a disc's image. */
 	if (idStr::Cmpn(content, DISC_ROOT, sizeof(DISC_ROOT) - 1) == 0) {
-		/* the game writes to the directory of its name in the save directory,
-		 * or beside the image where there is none */
 		if (!use_external_savedir) {
 			fill_pathname_join(g_save_dir, Disc_Beside(), g_rom_dir + sizeof(DISC_ROOT), sizeof(g_save_dir));
 			if (!path_is_directory(g_save_dir))
 				path_mkdir(g_save_dir);
 		}
 		Disc_SetHome(g_save_dir);
-		snprintf(g_cache_dir, sizeof(g_cache_dir), "%s", g_save_dir);
-		extract_directory(g_write_dir, g_save_dir, sizeof(g_write_dir));
 		snprintf(g_rom_dir, sizeof(g_rom_dir), "%s", DISC_ROOT "//.");
 	} else
 		extract_directory(g_rom_dir, g_rom_dir, sizeof(g_rom_dir));
+	extract_directory(g_write_dir, g_save_dir, sizeof(g_write_dir));
 	BUILD_DATADIR = g_rom_dir;
 
 #if defined(BOOM3_VR)

@@ -25,6 +25,16 @@ engine locates the rest of the data relative to it.
   queries; the console hints once and shows raw `#str_` ids in a few menu
   spots. 1.3.1-patched data provides the strings.
 
+### Saves and settings
+
+The game writes its savegames, settings and screenshots to the frontend's
+save directory, in a directory of the game's own (`base`, `q4base`, `d3xp`,
+or what the loaded `.pk4` is in). The install is only read. Savegames and
+settings that an earlier version of the core left in the install are still
+found and loaded; the settings that are saved from then on go before them.
+Where the frontend has no save directory, or it is the game's directory
+itself, the game writes there as it did.
+
 ### Discs and archives
 
 A game can also be played from the images of its discs, or out of an
@@ -40,8 +50,8 @@ archive, with nothing unpacked to the disk: `.iso`, `.img`, `.bin`, `.cue`,
   `.m3u`, or its `base` directory beside the image.
 - **A directory of the game's name beside the image** (`base`, `q4base`,
   `d3xp`) goes before what is on the discs: patches and mods go there.
-- **What the game writes** goes to the save directory, or to that directory
-  where the frontend has none.
+- **What the game writes** goes to the save directory as well, or to that
+  directory where the frontend has none.
 - `image.iso#d3xp` asks for one of several games that are in the image.
 - The packs of a plain image, and those stored in a `.zip` as they are, are
   read in place, as installed ones are. A compressed archive takes longer to

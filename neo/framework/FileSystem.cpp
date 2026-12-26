@@ -2639,15 +2639,17 @@ void idFileSystemLocal::Startup( void ) {
 	// install whose game data directory is named anything else (e.g.
 	// "base-retail") mounts nothing and startup dies with "Couldn't load
 	// default.cfg". fs_gamedirname lets the host name the directory that
-	// actually holds the data; mount it in addition to (and before) "base" so
-	// both stock and non-stock layouts work without relying on fs_game, which
-	// is also used for mods and is overwritten by the demo fallback.
+	// actually holds the data; mount it in addition to "base" so both stock
+	// and non-stock layouts work without relying on fs_game, which is also
+	// used for mods and is overwritten by the demo fallback. It goes over
+	// "base" and is what is written to: in a save directory that all games
+	// share, Quake 4 (q4base) and Doom 3 (base) each have their own. What was
+	// written to a "base" beside it before that is still read.
+	SetupGameDirectories( BASE_GAMEDIR );
 	if ( fs_gamedirname.GetString()[0] &&
 		 idStr::Icmp( fs_gamedirname.GetString(), BASE_GAMEDIR ) ) {
 		SetupGameDirectories( fs_gamedirname.GetString() );
 	}
-
-	SetupGameDirectories( BASE_GAMEDIR );
 #if defined(BOOM3_VR)
 	// The VR pack replaces weapons, their scripts and the player's: over
 	// the base game, under a mod or the expansion, as it ships for Doom3Quest.

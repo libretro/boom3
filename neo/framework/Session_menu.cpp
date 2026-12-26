@@ -181,6 +181,33 @@ ID_INLINE int idListSaveGameCompare( const fileTIME_T *a, const fileTIME_T *b ) 
 
 /*
 ===============
+RemoveSaveGameFile
+
+One from before the save directory was used lies in the install, and one of
+the same name in the save directory hides it: neither is to come back.
+===============
+*/
+static void RemoveSaveGameFile( const char *relativePath ) {
+	const idStr name = relativePath;	// (va's, which is used again)
+	int i;
+
+	fileSystem->RemoveFile( name );
+	for ( i = 0; i < 4; i++ ) {
+		idFile *f = fileSystem->OpenFileRead( name );
+		if ( !f ) {
+			return;
+		}
+		const idStr path = f->GetFullPath();
+		fileSystem->CloseFile( f );
+		if ( remove( path ) != 0 ) {
+			return;
+		}
+		fileSystem->ClearDirCache();
+	}
+}
+
+/*
+===============
 idSessionLocal::GetSaveGameList
 ===============
 */
@@ -488,9 +515,9 @@ bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
 	if ( !idStr::Icmp( cmd, "deleteGame" ) ) {
 		int choice = guiActive->State().GetInt( "loadgame_sel_0" );
 		if ( choice >= 0 && choice < loadGameList.Num() ) {
-			fileSystem->RemoveFile( va("savegames/%s.save", loadGameList[choice].c_str()) );
-			fileSystem->RemoveFile( va("savegames/%s.tga", loadGameList[choice].c_str()) );
-			fileSystem->RemoveFile( va("savegames/%s.txt", loadGameList[choice].c_str()) );
+			RemoveSaveGameFile( va("savegames/%s.save", loadGameList[choice].c_str()) );
+			RemoveSaveGameFile( va("savegames/%s.tga", loadGameList[choice].c_str()) );
+			RemoveSaveGameFile( va("savegames/%s.txt", loadGameList[choice].c_str()) );
 			SetSaveGameGuiVars( );
 			guiActive->StateChanged( com_frameTime );
 		}

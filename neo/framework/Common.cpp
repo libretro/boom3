@@ -2556,7 +2556,8 @@ bool idCommonLocal::InitGameStep( int step ) {
 	case 3:
 	{
 		LoadStepBegin();
-	idFile *file = fileSystem->OpenExplicitFileRead( fileSystem->RelativePathToOSPath( CONFIG_SPEC, "fs_configpath" ) );
+	// (one in the install counts too: a game set up before is not set up anew)
+	idFile *file = fileSystem->OpenFileRead( CONFIG_SPEC );
 	initSysDetect = ( file == NULL );
 	if ( file ) {
 		fileSystem->CloseFile( file );
