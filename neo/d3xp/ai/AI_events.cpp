@@ -3777,6 +3777,35 @@ bool idAI::Quake4MetTether( void ) const {
 
 /*
 =====================
+idAASQuake4Sight
+
+A place in the tether its enemy can be seen from
+=====================
+*/
+class idAASQuake4Sight : public idAASCallback {
+public:
+	idAASQuake4Sight( const idAI *_self, const idActor *_foe, const idQuake4Tether *_tether ) : self( _self ), foe( _foe ), tether( _tether ), traces( 24 ) {}
+
+	virtual bool TestArea( const idAAS *aas, int areaNum ) {
+		const idVec3 place = aas->AreaCenter( areaNum );
+		trace_t trace;
+		if ( traces <= 0 || tether->Out( place ) > -8.0f || ( place - self->GetPhysics()->GetOrigin() ).LengthSqr() < Square( 48.0f ) ) {
+			return false;
+		}
+		traces--;
+		gameLocal.clip.TracePoint( trace, place + self->EyeOffset(), foe->GetEyePosition(), MASK_SOLID | CONTENTS_OPAQUE, self );
+		return trace.fraction >= 1.0f || trace.c.entityNum == foe->entityNumber;
+	}
+
+private:
+	const idAI *			self;
+	const idActor *			foe;
+	const idQuake4Tether *	tether;
+	int						traces;		// so many and no more at a time
+};
+
+/*
+=====================
 idAI::Event_Quake4Tether
 
 0 where it can do as it likes, 1 and 2 while it walks or runs to where it is
@@ -3796,7 +3825,7 @@ void idAI::Event_Quake4Tether( void ) {
 	const float well = tether.tether_kind == QUAKE4_AI_TETHER_RADIUS ? -0.5f * tether.tether_range : -24.0f;
 
 	if ( quake4Mind.tether_going ) {
-		if ( out <= well || AI_MOVE_DONE || AI_DEST_UNREACHABLE ) {
+		if ( ( quake4Mind.tether_going == 3 ? AI_ENEMY_VISIBLE || !enemy.GetEntity() : out <= well ) || AI_MOVE_DONE || AI_DEST_UNREACHABLE ) {
 			if ( AI_DEST_UNREACHABLE ) {
 				quake4Mind.tether_retry = gameLocal.time + 1000;
 			}
@@ -3815,11 +3844,29 @@ void idAI::Event_Quake4Tether( void ) {
 		}
 	}
 	if ( quake4Mind.tether_going ) {
-		idThread::ReturnInt( quake4Mind.tether_going );
+		idThread::ReturnInt( quake4Mind.tether_going == 1 ? 1 : 2 );
 		return;
 	}
 	const idActor *foe = enemy.GetEntity();
-	idThread::ReturnInt( foe && static_cast<const idQuake4Tether *>( ent )->Out( foe->GetPhysics()->GetOrigin() ) > 0.0f ? 3 : 0 );
+	if ( !foe || static_cast<const idQuake4Tether *>( ent )->Out( foe->GetPhysics()->GetOrigin() ) <= 0.0f ) {
+		idThread::ReturnInt( 0 );
+		return;
+	}
+	// it does not wait behind a wall for who does not come: now and then it
+	// goes where it sees him. When is told by the clock, for each another time
+	const int mine = entityNumber * 397;
+	if ( !AI_ENEMY_VISIBLE && aas && move.moveType != MOVETYPE_FLY && out <= 0.0f && ( gameLocal.time + mine ) / 3000 != ( gameLocal.previousTime + mine ) / 3000
+			&& ( foe->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() < Square( 2048.0f ) ) {
+		idAASQuake4Sight sight( this, foe, static_cast<const idQuake4Tether *>( ent ) );
+		aasGoal_t goal;
+		const idVec3 &org = physicsObj.GetOrigin();
+		if ( aas->FindNearestGoal( goal, PointReachableAreaNum( org ), org, foe->GetPhysics()->GetOrigin(), travelFlags, NULL, 0, sight ) && MoveToPosition( goal.origin ) ) {
+			quake4Mind.tether_going = 3;
+			idThread::ReturnInt( 2 );
+			return;
+		}
+	}
+	idThread::ReturnInt( 3 );
 }
 
 void idAI::Event_Quake4Follow( void ) {
@@ -3832,6 +3879,15 @@ void idAI::Event_Quake4Follow( void ) {
 	}
 	idEntity *leader = quake4Leader.GetEntity();
 	int pace = 0;
+
+	const idEntity *tether = quake4Tether.GetEntity();
+	if ( leader && tether && static_cast<const idQuake4Tether *>( tether )->Out( leader->GetPhysics()->GetOrigin() ) > 0.0f ) {
+		// its place comes first, or it goes to and fro between the two
+		if ( AI_FORWARD ) {
+			StopMove( MOVE_STATUS_DONE );
+		}
+		leader = NULL;
+	}
 
 	if ( leader && !quake4Mind.order_active && !quake4Mind.move_none ) {
 		const float distance = ( leader->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast();

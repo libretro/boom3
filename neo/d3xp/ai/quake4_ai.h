@@ -160,7 +160,8 @@ typedef struct {
 	float				order_distance;
 	int					order_until;		/* does it over until then */
 	int					order_through;		/* what stops it again after: it began in something */
-	int					tether_going;		/* 1 walks back into it, 2 runs */
+	int					tether_going;		/* 1 walks back into it, 2 runs, 3 runs
+												 * about in it to see its enemy */
 	int					tether_retry;
 	int					tether_act;			/* when it last did something on its way there */
 	int					tether_met;			/* until when it counts as in one that let it go */

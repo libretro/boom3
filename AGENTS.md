@@ -418,6 +418,11 @@ reference frames stay the same.
   tethers (`idQuake4Tether`: a radius, a line, or a named location, and
   the spot itself where the level names none) and `ai_avoid`
   (`idQuake4Avoid`), which is in the way of one side as an obstacle is.
+  A tether comes before a leader: who has both does not follow out of it.
+  Who is held by one and does not see its enemy goes about in it until it does.
+- **An order that is called off takes its animation with it.** A looping one
+  plays in `Torso_Order` and nothing walks while it does, so `state_Idle`
+  leaves that; levels wait for whoever should be walking.
 - **Vehicles** are one class, `idQuake4Vehicle` (`neo/d3xp/AFEntity.cpp`):
   what one has and can do is in its defs, part by part. The numbers (how
   it hovers, walks, turns and fires, its shield) are in
