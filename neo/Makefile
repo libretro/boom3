@@ -554,8 +554,12 @@ TOPDIR ?= $(CURDIR)
 
 
 
-CFLAGS   += -Wall $(fpic) $(CORE) -DBASE=ON -ffast-math \
-			-fno-unsafe-math-optimizations -ffp-contract=off \
+# These two are what is left of -ffast-math with -fno-unsafe-math-optimizations,
+# and gcc makes the same code of them. Newer clangs read that pair as if the
+# code watched for floating point traps: hardly anything is optimized then, and
+# Apple's crashed on it.
+CFLAGS   += -Wall $(fpic) $(CORE) -DBASE=ON -fno-math-errno \
+			-ffinite-math-only -ffp-contract=off \
 			-fno-strict-aliasing -fomit-frame-pointer \
 			-Wno-sign-compare -Wno-switch -Wno-format-security -I$(TOPDIR) -I$(TOPDIR)/sys/libretro/config
 # libretro-common image_transfer: enable only the decoders Doom 3 uses
@@ -569,7 +573,7 @@ CFLAGS   += -DHAVE_RVORBIS -DHAVE_RWAV
 CXXFLAGS += -DHAVE_RVORBIS -DHAVE_RWAV
 CXXFLAGS += -Wall $(fpic) -fpermissive -std=gnu++11
 # Float determinism + aliasing, C++ side. The CFLAGS block above carries
-# -ffast-math -fno-unsafe-math-optimizations -ffp-contract=off
+# -fno-math-errno -ffinite-math-only -ffp-contract=off
 # -fno-strict-aliasing, but nothing ever copied it into CXXFLAGS, so the
 # entire engine - including every snd_*.cpp of the deterministic mixer -
 # compiled with GCC's default -ffp-contract=fast (FMA contraction on
@@ -577,8 +581,8 @@ CXXFLAGS += -Wall $(fpic) -fpermissive -std=gnu++11
 # comment above reasons about -ffp-contract=off as if it were in effect
 # engine-wide; it was only in effect for C.
 #
-# Deliberately NOT copying -ffast-math to C++: it implies
-# -ffinite-math-only, which licenses the compiler to delete the engine's
+# Deliberately NOT copying -ffinite-math-only to C++: it
+# licenses the compiler to delete the engine's
 # idMath NaN checks. The vendored C code doesn't lean on NaN semantics;
 # the engine does.
 CXXFLAGS += -ffp-contract=off -fno-strict-aliasing
