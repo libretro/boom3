@@ -4091,6 +4091,11 @@ void idMover_Binary::Use_BinaryMover( idEntity *activator ) {
 
 	// only partway up before reversing
 	if ( moverState == MOVER_1TO2 ) {
+		if ( com_quake4 && ( wait == -1 || stateStartTime > gameLocal.slow.time ) ) {
+			// one that opens for good does not turn back, nor does a pair of
+			// doors whose halves are both told to open
+			return;
+		}
 		GotoPosition1();
 		return;
 	}
