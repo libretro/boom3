@@ -1025,6 +1025,7 @@ const idEventDef EV_AnimDone( "<AnimDone>", "d" );
 const idEventDef EV_StartRagdoll( "startRagdoll" );
 const idEventDef EV_SetAnimation( "setAnimation", "s" );
 const idEventDef EV_GetAnimationLength( "getAnimationLength", NULL, 'f' );
+const idEventDef EV_Quake4JointCrawls( "<quake4JointCrawls>", "sdd" );
 
 CLASS_DECLARATION( idAFEntity_Gibbable, idAnimated )
 	EVENT( EV_Activate,				idAnimated::Event_Activate )
@@ -1038,7 +1039,42 @@ CLASS_DECLARATION( idAFEntity_Gibbable, idAnimated )
 	EVENT( EV_LaunchMissilesUpdate,	idAnimated::Event_LaunchMissilesUpdate )
 	EVENT( EV_SetAnimation,			idAnimated::Event_SetAnimation )
 	EVENT( EV_GetAnimationLength,	idAnimated::Event_GetAnimationLength )
+	EVENT( AI_Quake4JointCrawl,		idAnimated::Event_Quake4JointCrawl )
+	EVENT( EV_Quake4JointCrawls,	idAnimated::Event_Quake4JointCrawls )
 END_CLASS
+
+/*
+=====================
+idAnimated::Event_Quake4JointCrawl
+
+As idAI has it: an effect that goes down its limbs, again and again. All there
+is to know of it goes with the event.
+=====================
+*/
+void idAnimated::Event_Quake4JointCrawl( const char *effectKey, float seconds ) {
+	const char *effect = spawnArgs.GetString( effectKey );
+
+	CancelEvents( &EV_Quake4JointCrawls );
+	if ( effect[ 0 ] ) {
+		Event_Quake4JointCrawls( effect, 0, gameLocal.time + SEC2MS( seconds ) );
+	}
+}
+
+void idAnimated::Event_Quake4JointCrawls( const char *effect, int joint, int until ) {
+	if ( gameLocal.time >= until || animator.NumJoints() <= 1 || !renderEntity.hModel || !gameLocal.quake4Effects ) {
+		return;
+	}
+	if ( joint > 0 ) {
+		const idMD5Joint *joints = renderEntity.hModel->GetJoints();
+		const idMD5Joint *parent = joints[ joint ].parent;
+		joint = parent ? (int)( parent - joints ) : 0;
+	}
+	if ( joint <= 0 ) {
+		joint = 1 + gameLocal.random.RandomInt( animator.NumJoints() - 1 );
+	}
+	gameLocal.quake4Effects->PlayBound( effect, this, (jointHandle_t)joint, vec3_origin, mat3_identity );
+	PostEventMS( &EV_Quake4JointCrawls, 100, effect, joint, until );
+}
 
 /*
 ===============

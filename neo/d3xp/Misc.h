@@ -310,6 +310,8 @@ private:
 	void			Event_LaunchMissilesUpdate( int launchjoint, int targetjoint, int numshots, int framedelay );
 	void			Event_SetAnimation( const char *animName );
 	void			Event_GetAnimationLength();
+	void			Event_Quake4JointCrawl( const char *effectKey, float seconds );
+	void			Event_Quake4JointCrawls( const char *effect, int joint, int until );
 };
 
 

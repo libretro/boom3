@@ -195,6 +195,11 @@ idUserInterface *idUserInterfaceManagerLocal::FindGui( const char *qpath, bool a
 
 	for ( int i = 0; i < c; i++ ) {
 		if ( !idStr::Icmp( guis[i]->GetSourceFile(), qpath ) ) {
+			if ( com_quake4 && ( guis[i]->IsUniqued() || ( guis[i]->GetDesktop() && guis[i]->GetDesktop()->Interactive() ) ) ) {
+				// one with a button is somebody's own, and stays that while it is
+				// switched off: two lifts would share their floors
+				continue;
+			}
 			if ( !forceNOTUnique && ( needUnique || guis[i]->IsInteractive() ) ) {
 				break;
 			}

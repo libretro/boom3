@@ -1725,8 +1725,8 @@ idWeapon::UpdateSkin
 bool idWeapon::UpdateSkin( void ) {
 	const function_t *func;
 
-	if ( !isLinked ) {
-		return false;
+	if ( !isLinked || com_quake4 ) {
+		return false;		// Quake 4's have none of their own
 	}
 
 	func = scriptObject.GetFunction( "UpdateSkin" );

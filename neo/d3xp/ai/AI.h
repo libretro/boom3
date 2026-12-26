@@ -173,6 +173,7 @@ extern const idEventDef AI_TriggerParticles;
 extern const idEventDef AI_RandomPath;
 extern const idEventDef AI_SetHealth;
 extern const idEventDef AI_Quake4RunKey;
+extern const idEventDef AI_Quake4JointCrawl;
 
 class idPathCorner;
 

@@ -405,6 +405,9 @@ reference frames stay the same.
   number, and trigger `floorTarget_<floor>` when they come there.
 - **A thing's script ends with the thing** (`_quake4state` threads): one that
   waits for what is gone goes round without end, and that ends the game.
+- **A screen with a button is not shared** between things with the same
+  `.gui` file, not even while it is switched off (`FindGui`): what floor a
+  lift is on is in it.
 - **Nothing a level's screen says may end the game.** Most have a place for
   a script and no name in it.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
