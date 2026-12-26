@@ -4067,6 +4067,10 @@ void Sys_SetKeys(){
 	}
 }
 
+/* What was too small a part of a turn to be made yet: x, y */
+static float look_rem_mouse[2];
+static float look_rem_stick[2];
+
 #ifdef BOOM3_VR
 /* The right stick in VR, as Doom3Quest has it: sideways turns, by
  * vr_turnangle at a flick or held at eight times it a second, and up or down
@@ -4179,13 +4183,12 @@ void Sys_SetMouse() {
     // precise aiming lost movement entirely at sensitivity < 1 and gained
     // quantization notchiness at any non-integer sensitivity.
     {
-        static float mrem_x = 0.0f, mrem_y = 0.0f;
-        float fdx = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouse_sensitivity + mrem_x;
-        float fdy = effective_invert * input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouse_sensitivity + mrem_y;
+        float fdx = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouse_sensitivity + look_rem_mouse[0];
+        float fdy = effective_invert * input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouse_sensitivity + look_rem_mouse[1];
         int dx = (int)fdx;
         int dy = (int)fdy;
-        mrem_x = fdx - dx;
-        mrem_y = fdy - dy;
+        look_rem_mouse[0] = fdx - dx;
+        look_rem_mouse[1] = fdy - dy;
         if (dx || dy)
             Mouse_Event(dx, dy);
     }
@@ -4232,13 +4235,12 @@ void Sys_SetMouse() {
     // full step to zero, adding a huge artificial dead band on top of the
     // configured deadzone and making slow analog aiming skip
     {
-        static float arem_x = 0.0f, arem_y = 0.0f;
-        float fx = rsx / (float)slowdown + arem_x;
-        float fy = rsy / (float)slowdown + arem_y;
+        float fx = rsx / (float)slowdown + look_rem_stick[0];
+        float fy = rsy / (float)slowdown + look_rem_stick[1];
         int ix = (int)fx;
         int iy = (int)fy;
-        arem_x = fx - ix;
-        arem_y = fy - iy;
+        look_rem_stick[0] = fx - ix;
+        look_rem_stick[1] = fy - iy;
         if (ix || iy)
             Mouse_Event(ix, iy);
     }
@@ -4944,6 +4946,11 @@ static bool load_game(const char *content)
 	// reset the per-frame sample budget for the new session
 	audio_rem_acc = 0;
 	audio_frame_carry = 0;
+	load_rem_acc = 0;
+	load_frame_carry = 0;
+	/* nor is a part of a turn of the last game's made in this one */
+	memset( look_rem_mouse, 0, sizeof( look_rem_mouse ) );
+	memset( look_rem_stick, 0, sizeof( look_rem_stick ) );
 	
 	extract_directory(g_rom_dir, content, sizeof(g_rom_dir));
 	
