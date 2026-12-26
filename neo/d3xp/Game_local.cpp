@@ -4524,6 +4524,16 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 			continue;
 		}
 
+		if ( com_quake4 && ent->IsType( idAFAttachment::Type ) ) {
+			// a head is hit with its body, not once more
+			const idEntity *body = static_cast<idAFAttachment*>(ent)->GetBody();
+			for ( i = 0; i < numListedEntities && entityList[ i ] != body; i++ ) {
+			}
+			if ( i < numListedEntities ) {
+				continue;
+			}
+		}
+
 		if ( ent == inflictor || ( ent->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment*>(ent)->GetBody() == inflictor ) ) {
 			continue;
 		}

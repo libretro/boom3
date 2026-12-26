@@ -78,6 +78,10 @@ public :
 	void					Quake4Penetrate( const trace_t &collision, const idVec3 &dir, float damageScale );
 	int						quake4Fly;			// the effect it flies with
 	idVec3					quake4From;			// where what is seen of its way begins
+	float					quake4Gain;			// of speed, each second. Not saved, its keys tell
+	void					Quake4Gains( void );
+	void					Quake4Hurts( const char *damageKey );
+	void					Quake4Launches( const char *defKey, const idVec3 &from, const idVec3 &dir );
 
 	static idVec3			GetVelocity( const idDict *projectile );
 	static idVec3			GetGravity( const idDict *projectile );
@@ -145,6 +149,10 @@ private:
 	void					Event_RadiusDamage( idEntity *ignore );
 	void					Event_Touch( idEntity *other, trace_t *trace );
 	void					Event_GetProjectileState( void );
+	void					Event_Quake4Along( void );
+	void					Event_Quake4Lingers( int until );
+	void					Event_Quake4Rests( void );
+	void					Event_Quake4Splits( void );
 };
 
 class idGuidedProjectile : public idProjectile {
@@ -162,6 +170,7 @@ public :
 	virtual void			Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire = 0.0f, const float launchPower = 1.0f, const float dmgPower = 1.0f );
 	void					SetEnemy( idEntity *ent );
 	void					Event_SetEnemy(idEntity *ent);
+	void					Event_Quake4Guides( void );
 
 protected:
 	float					speed;

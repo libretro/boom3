@@ -400,6 +400,12 @@ reference frames stay the same.
   it.
 - **A name with a number at its end is that one animation.** `Name()` leaves
   the number away, so ask `HasAnim` and not the list.
+- **Projectiles** do what their keys ask on their way and after they burst
+  (`Event_Quake4*` in `Projectile.cpp`) with events that post themselves
+  again. A save holds events as they are, so new keys go the same way.
+- **A blast** counts a character once: his head is an entity of its own and is
+  left out when his body is in reach. What it pushes the player with is
+  bounded in `idPlayer::Damage`; the game's own numbers go up to 150000.
 - **Lifts** say to their screens which floor is the first, the last and this
   one (`idElevator::Quake4ShowFloor`), hear `up` and `down` as well as a
   number, and trigger `floorTarget_<floor>` when they come there.

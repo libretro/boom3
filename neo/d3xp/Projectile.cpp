@@ -63,6 +63,11 @@ const idEventDef EV_GetProjectileState( "getProjectileState", NULL, 'd' );
 const idEventDef EV_CreateProjectile( "projectileCreateProjectile", "evv" );
 const idEventDef EV_LaunchProjectile( "projectileLaunchProjectile", "vvv" );
 const idEventDef EV_SetGravity( "setGravity", "f" );
+const idEventDef EV_Quake4Along( "<quake4Along>", NULL );
+const idEventDef EV_Quake4Lingers( "<quake4Lingers>", "d" );
+const idEventDef EV_Quake4Rests( "<quake4Rests>", NULL );
+const idEventDef EV_Quake4Splits( "<quake4Splits>", NULL );
+const idEventDef EV_Quake4Guides( "<quake4Guides>", NULL );
 
 CLASS_DECLARATION( idEntity, idProjectile )
 	EVENT( EV_Explode,				idProjectile::Event_Explode )
@@ -73,6 +78,10 @@ CLASS_DECLARATION( idEntity, idProjectile )
 	EVENT( EV_CreateProjectile,		idProjectile::Event_CreateProjectile )
 	EVENT( EV_LaunchProjectile,		idProjectile::Event_LaunchProjectile )
 	EVENT( EV_SetGravity,			idProjectile::Event_SetGravity )
+	EVENT( EV_Quake4Along,			idProjectile::Event_Quake4Along )
+	EVENT( EV_Quake4Lingers,		idProjectile::Event_Quake4Lingers )
+	EVENT( EV_Quake4Rests,			idProjectile::Event_Quake4Rests )
+	EVENT( EV_Quake4Splits,			idProjectile::Event_Quake4Splits )
 END_CLASS
 
 /*
@@ -83,6 +92,7 @@ idProjectile::idProjectile
 idProjectile::idProjectile( void ) {
 	quake4Fly = 0;
 	quake4From.Zero();
+	quake4Gain = 0.0f;
 	owner				= NULL;
 	lightDefHandle		= -1;
 	thrust				= 0.0f;
@@ -203,6 +213,7 @@ void idProjectile::Restore( idRestoreGame *savefile ) {
 
 	savefile->ReadStaticObject( thruster );
 	thruster.SetPhysics( &physicsObj );
+	Quake4Gains();
 
 	if ( smokeFly != NULL ) {
 		idVec3 dir;
@@ -403,6 +414,11 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 		clipMask |= CONTENTS_PROJECTILE;
 	}
 
+	if ( com_quake4 && spawnArgs.GetString( "def_radius_damage" )[ 0 ] ) {
+		// goes through whoever is in its way
+		clipMask &= ~CONTENTS_RENDERMODEL;
+	}
+
 	if ( !idStr::Cmp( this->GetEntityDefName(), "projectile_helltime_killer" ) ) {
 		contents = CONTENTS_MOVEABLECLIP;
 		clipMask = CONTENTS_MOVEABLECLIP;
@@ -473,7 +489,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 	}
 
 	if ( com_quake4 ) {
-		const char *flies = spawnArgs.GetString( "fx_fly" );
+		const char *flies = spawnArgs.GetString( spawnArgs.GetString( "fx_launch" )[ 0 ] ? "fx_launch" : "fx_fly" );
 		quake4From = start;
 		if ( flies[ 0 ] ) {
 			// it points where the projectile goes
@@ -484,6 +500,23 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 	UpdateVisuals();
 
 	state = LAUNCHED;
+
+	if ( com_quake4 ) {
+		// what it does on its way. All of it goes with events, so that a save
+		// needs no more of it
+		Quake4Gains();
+		if ( spawnArgs.GetString( "def_radius_damage" )[ 0 ] ) {
+			PostEventSec( &EV_Quake4Along, spawnArgs.GetFloat( "damagerate", "0.1" ) );
+		} else if ( spawnArgs.GetString( "def_emit_damage" )[ 0 ] ) {
+			PostEventSec( &EV_Quake4Along, spawnArgs.GetFloat( "delay_emit_damage", "0.5" ) );
+		}
+		if ( spawnArgs.GetFloat( "fuse_atrest" ) > 0.0f ) {
+			PostEventMS( &EV_Quake4Rests, 100 );
+		}
+		if ( spawnArgs.GetString( "def_warhead" )[ 0 ] ) {
+			PostEventSec( &EV_Quake4Splits, spawnArgs.GetFloat( "warhead_fuse", "1" ) );
+		}
+	}
 }
 
 /*
@@ -498,6 +531,19 @@ void idProjectile::Think( void ) {
 			// evaluate force
 			thruster.SetForce( GetPhysics()->GetAxis()[ 0 ] * thrust );
 			thruster.Evaluate( gameLocal.time );
+		}
+	}
+
+	if ( quake4Gain != 0.0f && state == LAUNCHED ) {
+		idVec3 way = physicsObj.GetLinearVelocity();
+		const float now = way.Normalize(), end = spawnArgs.GetFloat( "speed_end" );
+		float next = now + quake4Gain * MS2SEC( gameLocal.msec );
+
+		if ( quake4Gain > 0.0f ? next > end : next < end ) {
+			next = end;
+		}
+		if ( now > 1.0f ) {
+			physicsObj.SetLinearVelocity( way * next );
 		}
 	}
 
@@ -778,6 +824,130 @@ void idProjectile::Killed( idEntity *inflictor, idEntity *attacker, int damage, 
 	} else {
 		Fizzle();
 	}
+}
+
+/*
+================
+idProjectile::Quake4Gains
+
+How much faster it gets, each second
+================
+*/
+void idProjectile::Quake4Gains( void ) {
+	const float seconds = com_quake4 ? spawnArgs.GetFloat( "speed_duration" ) : 0.0f;
+
+	quake4Gain = seconds > 0.0f ? ( spawnArgs.GetFloat( "speed_end" ) - spawnArgs.GetFloat( "speed" ) ) / seconds : 0.0f;
+}
+
+/*
+================
+idProjectile::Quake4Hurts
+
+Whoever is around it. Its owner is left out where he would get none of it
+================
+*/
+void idProjectile::Quake4Hurts( const char *damageKey ) {
+	const char *damage = spawnArgs.GetString( damageKey );
+	const idDict *def = gameLocal.FindEntityDefDict( damage, false );
+
+	if ( def ) {
+		gameLocal.RadiusDamage( physicsObj.GetOrigin(), this, owner.GetEntity(), def->GetFloat( "attackerDamageScale", "0.5" ) > 0.0f ? NULL : owner.GetEntity(), this, damage, damagePower );
+	}
+}
+
+/*
+================
+idProjectile::Event_Quake4Along
+
+The dark matter gun's hurts all it goes past, a glob of napalm what is near
+================
+*/
+void idProjectile::Event_Quake4Along( void ) {
+	const bool burns = spawnArgs.GetString( "def_radius_damage" )[ 0 ] == '\0';
+
+	if ( state != LAUNCHED ) {
+		return;
+	}
+	Quake4Hurts( burns ? "def_emit_damage" : "def_radius_damage" );
+	PostEventSec( &EV_Quake4Along, Max( 0.02f, burns ? spawnArgs.GetFloat( "delay_emit_damage", "0.5" ) : spawnArgs.GetFloat( "damagerate", "0.1" ) ) );
+}
+
+/*
+================
+idProjectile::Event_Quake4Lingers
+
+What is left where it burst, gas or a puddle: four times a second
+================
+*/
+void idProjectile::Event_Quake4Lingers( int until ) {
+	Quake4Hurts( "def_residual_damage" );
+	if ( gameLocal.time + 250 < until ) {
+		PostEventMS( &EV_Quake4Lingers, 250, until );
+	}
+}
+
+/*
+================
+idProjectile::Event_Quake4Rests
+
+A grenade that does not wait for its fuse once it lies still
+================
+*/
+void idProjectile::Event_Quake4Rests( void ) {
+	if ( state != LAUNCHED ) {
+		return;
+	}
+	if ( physicsObj.IsAtRest() || physicsObj.GetLinearVelocity().LengthSqr() < Square( 10.0f ) ) {
+		CancelEvents( &EV_Explode );
+		PostEventSec( &EV_Explode, spawnArgs.GetFloat( "fuse_atrest" ) );
+	} else {
+		PostEventMS( &EV_Quake4Rests, 100 );
+	}
+}
+
+/*
+================
+idProjectile::Quake4Launches
+
+One more of the same owner, from where this one is
+================
+*/
+void idProjectile::Quake4Launches( const char *defKey, const idVec3 &from, const idVec3 &dir ) {
+	const idDict *def = gameLocal.FindEntityDefDict( spawnArgs.GetString( defKey ), false );
+	idEntity *ent = NULL;
+
+	if ( def && gameLocal.SpawnEntityDef( *def, &ent, false ) && ent && ent->IsType( idProjectile::Type ) ) {
+		idProjectile *one = static_cast<idProjectile *>( ent );
+		one->Create( owner.GetEntity(), from, dir );
+		one->Launch( from, dir, vec3_origin );
+	}
+}
+
+/*
+================
+idProjectile::Event_Quake4Splits
+
+Its warheads go off to all sides of its way, and look for their enemy then
+================
+*/
+void idProjectile::Event_Quake4Splits( void ) {
+	const int count = spawnArgs.GetInt( "warhead_count", "1" );
+	const idVec3 from = physicsObj.GetOrigin();
+	idVec3 way = physicsObj.GetLinearVelocity();
+
+	if ( state != LAUNCHED ) {
+		return;
+	}
+	way.Normalize();
+	const idMat3 axis = way.ToMat3();
+	for ( int i = 0; i < count; i++ ) {
+		float sine, cosine;
+		idMath::SinCos( idMath::TWO_PI * i / count, sine, cosine );
+		idVec3 dir = axis[ 0 ] + axis[ 1 ] * cosine + axis[ 2 ] * sine;
+		dir.Normalize();
+		Quake4Launches( "def_warhead", from + dir * 16.0f, dir );
+	}
+	Fizzle();
 }
 
 /*
@@ -1158,6 +1328,21 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 				debris->Create( owner.GetEntity(), physicsObj.GetOrigin(), dir.ToMat3() );
 				debris->Launch();
 			}
+		}
+	}
+
+	if ( com_quake4 ) {
+		const int globs = spawnArgs.GetInt( "numimpactentities" );
+		if ( spawnArgs.GetString( "def_residual_damage" )[ 0 ] ) {
+			const int begins = SEC2MS( spawnArgs.GetFloat( "delay_residual" ) ), lasts = SEC2MS( spawnArgs.GetFloat( "residual_time" ) );
+			PostEventMS( &EV_Quake4Lingers, begins, gameLocal.time + begins + lasts );
+			removeTime = Max( removeTime, begins + lasts + 100 );
+		}
+		for ( int i = 0; i < globs; i++ ) {
+			// goes up from what was hit, to any side
+			const float low = spawnArgs.GetFloat( "ieminpitch" ), high = spawnArgs.GetFloat( "iemaxpitch" );
+			const float pitch = low + ( high - low ) * gameLocal.random.RandomFloat();
+			Quake4Launches( "def_impactentity", physicsObj.GetOrigin() + collision.c.normal * 4.0f, idAngles( -pitch, 360.0f * gameLocal.random.RandomFloat(), 0.0f ).ToForward() );
 		}
 	}
 
@@ -1543,6 +1728,7 @@ const idEventDef EV_SetEnemy( "setEnemy", "E" );
 
 CLASS_DECLARATION( idProjectile, idGuidedProjectile )
 	EVENT( EV_SetEnemy,		idGuidedProjectile::Event_SetEnemy )
+	EVENT( EV_Quake4Guides,	idGuidedProjectile::Event_Quake4Guides )
 END_CLASS
 
 /*
@@ -1723,6 +1909,9 @@ void idGuidedProjectile::Think( void ) {
 
 		// make the visual model always points the dir we're traveling
 		dir = angles.ToForward();
+		if ( quake4Gain != 0.0f ) {
+			speed = physicsObj.GetLinearVelocity().Length();
+		}
 		velocity = dir * speed;
 
 		if ( burstMode && dist < burstDist ) {
@@ -1742,6 +1931,15 @@ void idGuidedProjectile::Think( void ) {
 	}
 
 	idProjectile::Think();
+}
+
+/*
+=================
+idGuidedProjectile::Event_Quake4Guides
+=================
+*/
+void idGuidedProjectile::Event_Quake4Guides( void ) {
+	unGuided = false;
 }
 
 /*
@@ -1782,6 +1980,10 @@ void idGuidedProjectile::Launch( const idVec3 &start, const idVec3 &dir, const i
 	unGuided = false;
 	burstDist = spawnArgs.GetFloat( "burstDist", "64" );
 	burstVelocity = spawnArgs.GetFloat( "burstVelocity", "1.25" );
+	if ( com_quake4 && spawnArgs.GetFloat( "delayguide" ) > 0.0f ) {
+		unGuided = true;
+		PostEventSec( &EV_Quake4Guides, spawnArgs.GetFloat( "delayguide" ) + spawnArgs.GetFloat( "delayguide_random" ) * gameLocal.random.RandomFloat() );
+	}
 	UpdateVisuals();
 }
 

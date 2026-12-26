@@ -8477,6 +8477,12 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 
 		kick = dir;
 		kick.Normalize();
+		if ( com_quake4 ) {
+			// its defs have up to 150000: no more than 200 of it, and less with
+			// the distance to what burst
+			knockback = idMath::ClampInt( -200, 200, knockback );
+			attackerPushScale *= idMath::ClampFloat( 0.0f, 1.0f, damageScale );
+		}
 		kick *= g_knockback.GetFloat() * knockback * attackerPushScale / 200.0f;
 		physicsObj.SetLinearVelocity( physicsObj.GetLinearVelocity() + kick );
 
