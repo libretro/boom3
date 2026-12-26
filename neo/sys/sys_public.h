@@ -77,8 +77,7 @@ enum sysPath_t {
 	PATH_BASE,
 	PATH_CONFIG,
 	PATH_SAVE,
-	PATH_EXE,
-	PATH_GAMEDIR	// name of the directory holding the game data ("base" normally)
+	PATH_EXE
 #if defined(__AROS__)
 	, PATH_LAUNCH
 #endif

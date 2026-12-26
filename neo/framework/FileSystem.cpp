@@ -3133,12 +3133,6 @@ void idFileSystemLocal::Init( void ) {
 	if (fs_configpath.GetString()[0] == '\0' && Sys_GetPath(PATH_CONFIG, path))
 		fs_configpath.SetString(path);
 
-	// Ask the host directly for the directory that actually holds the game
-	// data, rather than relying on a "+set fs_gamedirname" command-line
-	// argument, so it cannot be lost in argument parsing.
-	if (fs_gamedirname.GetString()[0] == '\0' && Sys_GetPath(PATH_GAMEDIR, path))
-		fs_gamedirname.SetString(path);
-
 	if ( fs_devpath.GetString()[0] == '\0' ) {
 #ifdef WIN32
 		fs_devpath.SetString( fs_cdpath.GetString()[0] ? fs_cdpath.GetString() : fs_basepath.GetString() );

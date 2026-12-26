@@ -280,7 +280,7 @@ char g_rom_dir[1024], g_pak_path[1024], g_save_dir[1024];
 
 char *BUILD_DATADIR;
 static char g_write_dir[1024];	// where the game directories that are written to are, if not there
-extern char g_game_dir_name[256];
+static char g_cache_dir[1024];	// the loaded game's own directory, for what is made from it
 
 extern struct retro_hw_render_callback hw_render;
 
@@ -3383,9 +3383,7 @@ static void context_reset(void)
       RB_VK_ShadowsUp();
       {
          char cache_path[4096];
-         snprintf(cache_path, sizeof(cache_path), "%s/%s/vkpipelines.bin",
-               g_write_dir[0] ? g_write_dir : BUILD_DATADIR,
-               g_game_dir_name[0] ? g_game_dir_name : "base");
+         snprintf(cache_path, sizeof(cache_path), "%s/vkpipelines.bin", g_cache_dir);
          vkb_cache_file(cache_path);
       }
       /* The engine is still to start, which takes longer than this does:
@@ -3577,8 +3575,6 @@ static void context_destroy(void)
 #endif
 }
 
-char g_game_dir_name[256];	// real name of the directory holding the paks
-
 bool Sys_GetPath(sysPath_t type, idStr &path) {
 	path.Clear();
 
@@ -3592,14 +3588,6 @@ bool Sys_GetPath(sysPath_t type, idStr &path) {
 		return true;
 	case PATH_EXE:
 		path = ".";
-		return true;
-	case PATH_GAMEDIR:
-		/* The directory that actually holds the paks. The engine mounts
-		 * BASE_GAMEDIR ("base") by default, which fails for installs whose
-		 * data directory is named differently (e.g. "base-retail"). */
-		if ( !g_game_dir_name[0] )
-			return false;
-		path = g_game_dir_name;
 		return true;
 	case PATH_SYSTEM:
 	{
@@ -5031,6 +5019,7 @@ static bool load_game(const char *content)
 	}
 	
 
+	snprintf(g_cache_dir, sizeof(g_cache_dir), "%s", g_rom_dir);
 	if (idStr::Cmpn(content, DISC_ROOT, sizeof(DISC_ROOT) - 1) == 0) {
 		/* the game writes to the directory of its name in the save directory,
 		 * or beside the image where there is none */
@@ -5040,6 +5029,7 @@ static bool load_game(const char *content)
 				path_mkdir(g_save_dir);
 		}
 		Disc_SetHome(g_save_dir);
+		snprintf(g_cache_dir, sizeof(g_cache_dir), "%s", g_save_dir);
 		extract_directory(g_write_dir, g_save_dir, sizeof(g_write_dir));
 		snprintf(g_rom_dir, sizeof(g_rom_dir), "%s", DISC_ROOT "//.");
 	} else
