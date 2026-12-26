@@ -68,6 +68,7 @@ private:
 
 	static idEventDef *			eventDefList[MAX_EVENTS];
 	static int					numEventDefs;
+	static int					numCodeEventDefs;	// those the code has, or -1 where no script has added to them
 
 public:
 								idEventDef( const char *command, const char *formatspec = NULL, char returnType = 0 );
@@ -85,6 +86,7 @@ public:
 	static const idEventDef		*GetEventCommand( int eventnum );
 	static const idEventDef		*FindEvent( const char *name );
 	static void					DefineScriptEvents( const char *fileName );
+	static void					FreeScriptEvents( void );
 	static char					TypeChar( const char *typeName );
 };
 

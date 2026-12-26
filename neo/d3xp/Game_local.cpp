@@ -477,6 +477,7 @@ void idGameLocal::Shutdown( void ) {
 
 	// free the program data
 	program.FreeData();
+	idEventDef::FreeScriptEvents();
 
 	// delete the .map file
 	delete mapFile;

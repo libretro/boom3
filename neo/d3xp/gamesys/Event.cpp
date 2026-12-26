@@ -50,6 +50,7 @@ Event are used for scheduling tasks and for linking script commands.
 ***********************************************************************/
 
 idEventDef *idEventDef::eventDefList[MAX_EVENTS];
+int idEventDef::numCodeEventDefs = -1;
 int idEventDef::numEventDefs = 0;
 
 static bool eventError = false;
@@ -182,6 +183,9 @@ void idEventDef::DefineScriptEvents( const char *fileName ) {
 	if ( !src.LoadFile( fileName ) ) {
 		return;
 	}
+	if ( numCodeEventDefs < 0 ) {
+		numCodeEventDefs = numEventDefs;
+	}
 	while ( src.ReadToken( &token ) ) {
 		if ( token != "scriptEvent" ) {
 			continue;
@@ -201,13 +205,35 @@ void idEventDef::DefineScriptEvents( const char *fileName ) {
 			name += "_q4";
 		}
 		if ( !FindEvent( name ) ) {
-			// for good, as the ones in the code are
+			// until FreeScriptEvents
 			new idEventDef( Mem_CopyString( name ), Mem_CopyString( format ), TypeChar( returnType ) );
 			defined++;
 		}
 	}
 	if ( defined ) {
 		gameLocal.Printf( "%s has %i events there is no code for\n", fileName, defined );
+	}
+}
+
+/*
+================
+idEventDef::FreeScriptEvents
+
+They are the game's that declared them, and are on the heap, which goes
+with it: the next game in this copy of the core has its own, or none.
+================
+*/
+void idEventDef::FreeScriptEvents( void ) {
+	if ( numCodeEventDefs < 0 ) {
+		return;
+	}
+	while ( numEventDefs > numCodeEventDefs ) {
+		idEventDef *def = eventDefList[ --numEventDefs ];
+
+		eventDefList[ numEventDefs ] = NULL;
+		Mem_Free( const_cast<char *>( def->name ) );
+		Mem_Free( const_cast<char *>( def->formatspec ) );
+		delete def;
 	}
 }
 
