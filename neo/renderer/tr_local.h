@@ -1470,6 +1470,7 @@ extern int arb2TierRequest;	// -1 the highest available, else the highest arb2Ti
 void	R_ARB2_Init( void );
 void	RB_ARB2_DrawInteractions( void );
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
+void	R_ForgetARBPrograms( void );
 int		R_FindARBProgram( GLenum target, const char *program );
 void	R_BindARBProgram( GLenum target, int ident );
 bool	R_ARBProgramIsStock( int ident );

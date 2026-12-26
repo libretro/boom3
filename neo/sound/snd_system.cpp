@@ -375,6 +375,9 @@ void idSoundSystemLocal::Shutdown() {
 	soundCache = NULL;
 
 	idSampleDecoder::Shutdown();
+
+	Mem_Free( hrtf );
+	hrtf = NULL;
 }
 
 /*

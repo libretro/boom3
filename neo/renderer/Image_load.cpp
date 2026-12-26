@@ -2824,13 +2824,9 @@ void idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight, bo
 	const int sceneHeight = imageHeight;
 	Bind();
 
-	/* the game's cvar, found once it exists rather than looked up by name
-	 * on every capture */
-	static idCVar *lowresFullscreenFX = NULL;
-	if ( lowresFullscreenFX == NULL ) {
-		lowresFullscreenFX = cvarSystem->Find( "g_lowresFullscreenFX" );
-	}
-	if ( lowresFullscreenFX != NULL && lowresFullscreenFX->GetBool() ) {
+	/* the game's cvar itself, and not looked up by name on every capture */
+	extern idCVar g_lowresFullscreenFX;
+	if ( g_lowresFullscreenFX.GetBool() ) {
 		imageWidth = 512;
 		imageHeight = 512;
 	}

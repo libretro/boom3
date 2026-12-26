@@ -11088,8 +11088,11 @@ void retro_unload_game(void)
 	if (log_cb && !first_boot)
 		log_cb(RETRO_LOG_INFO, "boom3: game frames %u, heap allocations %u, renderer allocations %u, file bytes read %u\n",
 		      census_frames, census_heap, census_renderer, census_read);
+	census_frames = census_heap = census_renderer = census_read = 0;
+	r_programCount = r_programMisses = 0;
 
-	if (common && !first_boot)
+	// (a game can go while it is still starting)
+	if (common && Com_InitStarted())
 		common->Shutdown();
 
 	// reset for a potential re-load within the same core instance

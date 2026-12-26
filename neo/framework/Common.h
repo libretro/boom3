@@ -278,5 +278,7 @@ void Com_SetFrameSchedule( int framerateHz );
    drive it across frames instead of blocking for the whole thing.
    Returns true while steps remain. */
 bool Com_InitIncremental( int argc, char **argv );
+// whether it was begun and nothing was shut down since
+bool Com_InitStarted( void );
 
 #endif /* !__COMMON_H__ */

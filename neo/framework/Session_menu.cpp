@@ -103,6 +103,11 @@ first "Save <n>" that is free, and a pad can make a new save.
 */
 static idStr session_suggestedSaveName;
 
+// before the memory it is in goes
+void Session_ForgetSaveName( void ) {
+	session_suggestedSaveName.Clear();
+}
+
 static void Session_SuggestSaveName( idUserInterface *gui ) {
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
 	for ( int n = 1; n < 1000; n++ ) {

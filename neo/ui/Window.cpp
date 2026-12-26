@@ -287,12 +287,19 @@ void idWindow::CleanUp() {
 	CommonInit();
 }
 
+// whose registers EvalRegs has; no window's once it is gone, as one that is
+// made after it can be at its address
+static idWindow *lastEval;
+
 /*
 ================
 idWindow::~idWindow
 ================
 */
 idWindow::~idWindow() {
+	if ( lastEval == this ) {
+		lastEval = NULL;
+	}
 	CleanUp();
 }
 
@@ -1141,7 +1148,6 @@ idWindow::EvalRegs
 */
 float idWindow::EvalRegs(int test, bool force) {
 	static float regs[MAX_EXPRESSION_REGISTERS];
-	static idWindow *lastEval = NULL;
 
 	if (!force && test >= 0 && test < MAX_EXPRESSION_REGISTERS && lastEval == this) {
 		return regs[test];

@@ -157,6 +157,13 @@ the save directory (`Sys_GetPath(PATH_SAVE)`, `gameFolder`), never to the
 install, which may be read-only. What is read is looked for there first
 and in the install after it.
 
+A game that is loaded after another in the same copy of the core draws the
+same frames as in a copy of its own: `vk_host` with `then=<content>` loads
+and runs it after the first was unloaded. The engine's memory goes with a
+game (`Mem_Shutdown`), so nothing static may keep a pointer into it, a
+`idStr` or list with something in it included, and a static that says "done
+once" is reset where its subsystem shuts down.
+
 `tools/egl_host/hdr_check.sh` runs the same host over every HDR
 configuration and inherits the gate.
 

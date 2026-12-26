@@ -3416,6 +3416,21 @@ int R_FindARBProgram( GLenum target, const char *program ) {
 
 /*
 ==================
+R_ForgetARBPrograms
+
+Those that a game's materials named: the next game names its own.
+==================
+*/
+void R_ForgetARBPrograms( void ) {
+	for ( int i = 0; i < MAX_GLPROGS; i++ ) {
+		if ( progs[i].ident == 0 || progs[i].ident >= PROG_USER ) {
+			memset( &progs[i], 0, sizeof( progs[i] ) );
+		}
+	}
+}
+
+/*
+==================
 R_ReloadARBPrograms_f
 ==================
 */

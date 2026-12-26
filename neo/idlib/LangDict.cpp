@@ -32,6 +32,9 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/LangDict.h"
 
+// the ids that were asked for and are not there, each told of once
+static idStrList warnedIds;
+
 /*
 ============
 idLangDict::idLangDict
@@ -59,6 +62,7 @@ idLangDict::Clear
 ============
 */
 void idLangDict::Clear( void ) {
+	warnedIds.Clear();
 	args.Clear();
 	hash.Clear();
 }
@@ -174,7 +178,6 @@ const char *idLangDict::GetString( const char *str ) const {
 	   what actually fixes it.
 	*/
 	{
-		static idStrList warnedIds;
 		if ( warnedIds.FindIndex( str ) < 0 ) {
 			if ( warnedIds.Num() == 0 ) {
 				idLib::common->Warning( "language file is missing string ids (below); "

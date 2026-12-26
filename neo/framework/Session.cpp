@@ -470,6 +470,8 @@ void idSessionLocal::Stop() {
 	SetGUI( NULL, NULL );
 }
 
+extern void Session_ForgetSaveName( void );	// Session_menu.cpp
+
 /*
 ===============
 idSessionLocal::Shutdown
@@ -519,6 +521,7 @@ void idSessionLocal::Shutdown() {
 	}
 
 	Clear();
+	Session_ForgetSaveName();
 }
 
 /*

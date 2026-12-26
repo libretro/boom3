@@ -231,6 +231,7 @@ bool			com_quake4 = false;
 //   90 fps:  tics 1,1,0,...  frac 2/3, 1/3 -> see below - positions
 //            advance by exactly 60/framerate tics per frame.
 static int com_frameHz  = 60;
+static uint64_t com_lastFrame = (uint64_t)-1;	// that tics were run for
 static int com_ticAccum = 0;	// in 1/(com_frameHz*1024) tic units, range (-denom, 0]
 
 void Com_SetFrameSchedule( int framerateHz ) {
@@ -247,12 +248,11 @@ void Com_SetFrameSchedule( int framerateHz ) {
 // within a frame: the session's loading pumps call this repeatedly inside
 // one retro_run() and must not fabricate extra tics.
 void Com_UpdateTicNumber(void) {
-	static uint64_t lastFrame = (uint64_t)-1;
 	uint64_t f = Core_FrameCount();
-	if ( f == lastFrame )
+	if ( f == com_lastFrame )
 		return;
-	uint64_t n = ( lastFrame == (uint64_t)-1 ) ? 1 : ( f - lastFrame );
-	lastFrame = f;
+	uint64_t n = ( com_lastFrame == (uint64_t)-1 ) ? 1 : ( f - com_lastFrame );
+	com_lastFrame = f;
 
 	const int inc   = (int)( USERCMD_HZ * 1024 * com_timescale.GetFloat() + 0.5f );
 	const int denom = com_frameHz * 1024;
@@ -2310,6 +2310,10 @@ InitGame.  Returns true while more remain.
 bool comInitIncremental = false;
 static int comInitStep = -1;
 
+bool Com_InitStarted( void ) {
+	return comInitStep >= 0;
+}
+
 bool Com_InitIncremental( int argc, char **argv ) {
 	if ( comInitStep < 0 ) {
 		comInitIncremental = true;
@@ -2474,8 +2478,11 @@ void idCommonLocal::Shutdown( void ) {
 	idAsyncNetwork::server.Kill();
 	idAsyncNetwork::client.Shutdown();
 
-	// save persistent console history
-	console->SaveHistory();
+	// save persistent console history (a game that goes as it is starting may
+	// have no files yet)
+	if ( fileSystem->IsInitialized() ) {
+		console->SaveHistory();
+	}
 
 	// game specific shut down
 	ShutdownGame( false );
@@ -2499,6 +2506,18 @@ void idCommonLocal::Shutdown( void ) {
 	ClearWarnings( GAME_NAME " shutdown" );
 	warningCaption.Clear();
 	errorList.Clear();
+	for ( int i = 0; i < MAX_CONSOLE_LINES; i++ ) {
+		com_consoleLines[ i ].Clear();
+	}
+	com_numConsoleLines = 0;
+
+	// the game after this one starts at its first step, and tic
+	comInitStep = -1;
+	comInitIncremental = false;
+	com_lastFrame = (uint64_t)-1;
+	com_ticAccum = 0;
+	com_ticNumber = 0;
+	com_frameTime = 0;
 
 	// free language dictionary
 	languageDict.Clear();

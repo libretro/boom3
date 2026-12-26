@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CVarSystem.h"
 
 idCVar * idCVar::staticVars = NULL;
+idCVar * idCVar::registeredVars = NULL;
 
 /*
 ===============================================================================
@@ -594,6 +595,7 @@ idCVarSystemLocal::Shutdown
 ============
 */
 void idCVarSystemLocal::Shutdown( void ) {
+	idCVar::UnregisterStaticVars();
 	cvars.DeleteContents( true );
 	cvarHash.Free();
 	moveCVarsToDict.Clear();

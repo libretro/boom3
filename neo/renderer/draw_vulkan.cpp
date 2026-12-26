@@ -2956,20 +2956,23 @@ part of a state object, so a change means warming again - before a frame,
 which is where RB_VK_BeginFrame asks.
 ====================
 */
+static float	rbVkWarmedOffsets[4];
+
 bool RB_VK_OffsetsChanged( void ) {
-	static float warmed[4];
 	const float now[4] = { r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat(),
 		r_shadowPolygonFactor.GetFloat(), r_shadowPolygonOffset.GetFloat() };
-	if ( !memcmp( now, warmed, sizeof( now ) ) ) {
+	if ( !memcmp( now, rbVkWarmedOffsets, sizeof( now ) ) ) {
 		return false;
 	}
-	memcpy( warmed, now, sizeof( now ) );
+	memcpy( rbVkWarmedOffsets, now, sizeof( now ) );
 	return true;
 }
 
 void RB_VK_Shutdown( void ) {
 	RB_VK_Sync();
 	vkt_stop();
+	// the next device has no pipelines yet, whatever they were made for here
+	memset( rbVkWarmedOffsets, 0, sizeof( rbVkWarmedOffsets ) );
 	// the images go with the device
 	Mem_Free( rbVkLowRes.halves );
 	memset( &rbVkLowRes, 0, sizeof( rbVkLowRes ) );

@@ -45,6 +45,12 @@ static int          plCandCount;
 static qhandle_t    plHandle[PLIGHT_MAX] = { -1, -1, -1, -1 };
 static idRenderWorldLocal *plWorld;
 
+/* the world and what was in it are gone; another can be at its address */
+void R_ParticleLightShutdown( void ) {
+	plWorld     = NULL;
+	plCandCount = 0;
+}
+
 /* called from R_AddDrawSurf for particle-deform surfaces */
 void R_ParticleLightCollect( const srfTriangles_t *tri, const viewEntity_t *space ) {
 	if ( hdr_particle_light_count_opt <= 0 || tri == NULL || space == NULL ) {

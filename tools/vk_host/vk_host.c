@@ -25,6 +25,11 @@
  * no context_reset; dir=<path> is the system and save directory.  Alpha
  * is the frontend's to ignore and is left out of the hash.
  *
+ * then=<content>, up to eight of them, is loaded after the game before it
+ * was unloaded, in the same copy of the core, and run for as many frames on
+ * a device of its own: "game <n>" is printed ahead of its frames, and what
+ * the core reports is held against the same budgets for each.
+ *
  * pcm=<path> writes the sound as raw 16 bit stereo.
  *
  * slow=<ms> tells of every frame that took the main thread more processor
@@ -67,6 +72,9 @@ static int num_opts;
 
 static struct retro_hw_render_callback hw;
 static int have_hw;
+#define MAX_THEN 8
+static const char *then_content[MAX_THEN];
+static int num_then;
 static const struct retro_hw_render_context_negotiation_interface_vulkan *negotiate;
 static struct retro_hw_render_interface_vulkan iface;
 /* where the core is given it: moved, and the old one wiped, at sync= */
@@ -357,6 +365,35 @@ static int make_device(void)
          return 0;
    }
    return 1;
+}
+
+/* ...and all of the host's own away with it */
+static void free_device(void)
+{
+   vkDeviceWaitIdle(device);
+   if (readback)
+   {
+      vkUnmapMemory(device, readback_memory);
+      vkDestroyBuffer(device, readback, NULL);
+      vkFreeMemory(device, readback_memory, NULL);
+   }
+   vkDestroyFence(device, fence, NULL);
+   vkDestroyCommandPool(device, pool, NULL);
+   if (negotiate && negotiate->destroy_device)
+      negotiate->destroy_device();
+   vkDestroyDevice(device, NULL);
+   vkDestroyInstance(instance, NULL);
+   readback        = VK_NULL_HANDLE;
+   readback_size   = 0;
+   device          = VK_NULL_HANDLE;
+   instance        = VK_NULL_HANDLE;
+   negotiate       = NULL;
+   have_hw         = 0;
+   frame_image     = NULL;
+   frame_num_wait  = 0;
+   frame_signal    = VK_NULL_HANDLE;
+   sync_index      = 0;
+   iface_now       = 0;
 }
 
 static int make_readback(VkDeviceSize size)
@@ -951,7 +988,7 @@ int main(int argc, char **argv)
 #endif
 {
    void *so;
-   int frames, i;
+   int frames, i, game;
    struct retro_game_info gi;
    struct retro_system_av_info av;
    void (*set_env)(retro_environment_t);
@@ -984,6 +1021,11 @@ int main(int argc, char **argv)
       *eq = '\0';
       if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
+      else if (!strcmp(argv[i], "then"))
+      {
+         if (num_then < MAX_THEN)
+            then_content[num_then++] = eq + 1;
+      }
       else if (!strcmp(argv[i], "shots"))
          shots = eq + 1;
       else if (!strcmp(argv[i], "allocs"))
@@ -1054,100 +1096,111 @@ int main(int argc, char **argv)
    set_ab(audio_batch);
    set_ip(input_poll);
    set_is(input_state);
-   r_init();
+   for (game = 0; game <= num_then; game++)
+   {
+      r_init();
 
-   memset(&gi, 0, sizeof(gi));
-   gi.path = argv[2];
-   if (!r_load(&gi))
-   {
-      fprintf(stderr, "vk_host: load failed\n");
-      return 2;
-   }
-   /* a frontend names the device on the first port once the content is
-    * loaded; device=<n> names another than the RetroPad */
-   {
-      void (*set_device)(unsigned, unsigned);
-      *(void **)&set_device = dlsym(so, "retro_set_controller_port_device");
-      if (set_device)
-         set_device(0, pad_device);
-   }
-   if (!have_hw)
-   {
-      fprintf(stderr, "vk_host: the core asked for no hardware context\n");
-      return 2;
-   }
-   memset(&av, 0, sizeof(av));
-   r_av(&av);
-   if (av.geometry.max_width && av.geometry.max_height)
-   {
-      fb_w = av.geometry.max_width;
-      fb_h = av.geometry.max_height;
-   }
-   pixels = (unsigned char *)malloc((size_t)fb_w * fb_h * 4);
-   if (!make_device())
-   {
-      fprintf(stderr, "vk_host: no Vulkan device for what the core asked\n");
-      return 2;
-   }
-   if (hw.context_reset)
-      hw.context_reset();
+      memset(&gi, 0, sizeof(gi));
+      gi.path = game ? then_content[game - 1] : argv[2];
+      if (num_then)
+         printf("game %d\n", game);
+      if (!r_load(&gi))
+      {
+         fprintf(stderr, "vk_host: load failed\n");
+         return 2;
+      }
+      /* a frontend names the device on the first port once the content is
+       * loaded; device=<n> names another than the RetroPad */
+      {
+         void (*set_device)(unsigned, unsigned);
+         *(void **)&set_device = dlsym(so, "retro_set_controller_port_device");
+         if (set_device)
+            set_device(0, pad_device);
+      }
+      if (!have_hw)
+      {
+         fprintf(stderr, "vk_host: the core asked for no hardware context\n");
+         return 2;
+      }
+      memset(&av, 0, sizeof(av));
+      r_av(&av);
+      if (av.geometry.max_width && av.geometry.max_height)
+      {
+         fb_w = av.geometry.max_width;
+         fb_h = av.geometry.max_height;
+      }
+      free(pixels);
+      pixels = (unsigned char *)malloc((size_t)fb_w * fb_h * 4);
+      if (!make_device())
+      {
+         fprintf(stderr, "vk_host: no Vulkan device for what the core asked\n");
+         return 2;
+      }
+      if (hw.context_reset)
+         hw.context_reset();
 
-   if (slow_ms > 0.0)
-      slow_start();
-   for (frame_index = 0; frame_index < frames; frame_index++)
-   {
-      /* times=1: the processor time each frame took, all threads together -
-       * on a software rasterizer, what the frame cost to draw */
-      clock_t before = frame_times ? clock() : 0;
-      double began = slow_ms > 0.0 ? slow_now() : 0.0;
-      slow_count = 0;
-      r_run();
-      if (slow_ms > 0.0 && slow_now() - began > slow_ms)
-         slow_tell(frame_index, slow_now() - began);
-      if (frame_times)
-         printf("cost %d %.1f ms\n", frame_index,
-               (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
-   }
+      if (slow_ms > 0.0 && !game)
+         slow_start();
+      presented           = 0;
+      draw_path_pipelines = -1;
+      owner_violations    = -1;
+      game_reads          = -1;
+      game_allocs         = -1;
+      for (frame_index = 0; frame_index < frames; frame_index++)
+      {
+         /* times=1: the processor time each frame took, all threads together -
+          * on a software rasterizer, what the frame cost to draw */
+         clock_t before = frame_times ? clock() : 0;
+         double began = slow_ms > 0.0 ? slow_now() : 0.0;
+         slow_count = 0;
+         r_run();
+         if (slow_ms > 0.0 && slow_now() - began > slow_ms)
+            slow_tell(frame_index, slow_now() - began);
+         if (frame_times)
+            printf("cost %d %.1f ms\n", frame_index,
+                  (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
+      }
 
-   if (ppm_path && presented && !shots)
-      write_ppm(ppm_path, frame_w, frame_h);
-   fprintf(stderr, "vk_host: %d frames run, %d presented\n", frames, presented);
-   if (pcm_file)
-      fclose(pcm_file);
-   pcm_file = NULL;
-   if (hw.context_destroy)
-      hw.context_destroy();
-   r_unload();
-   r_deinit();
-   vkDeviceWaitIdle(device);
-   if (draw_path_pipelines < 0)
-   {
-      fprintf(stderr, "vk_host: the core did not report its draw path pipelines\n");
-      return 3;
-   }
-   if (owner_violations != 0)
-   {
-      fprintf(stderr, "vk_host: %ld ownership violations or staging spills between the two threads (the core reports %s)\n",
-            owner_violations, owner_violations < 0 ? "nothing" : "them");
-      return 3;
-   }
-   if (draw_path_pipelines > 0)
-   {
-      fprintf(stderr, "vk_host: %ld pipelines made on the draw path (the core must warm every one)\n",
-            draw_path_pipelines);
-      return 3;
-   }
-   if (reads_budget >= 0 && (game_reads < 0 || game_reads > reads_budget))
-   {
-      fprintf(stderr, "vk_host: %ld bytes read from files on the main thread over the in-game frames, %ld allowed\n",
-            game_reads, reads_budget);
-      return 3;
-   }
-   if (allocs_budget >= 0 && (game_allocs < 0 || game_allocs > allocs_budget))
-   {
-      fprintf(stderr, "vk_host: %ld renderer allocations over the in-game frames, %ld allowed\n",
-            game_allocs, allocs_budget);
-      return 3;
+      if (ppm_path && presented && !shots)
+         write_ppm(ppm_path, frame_w, frame_h);
+      fprintf(stderr, "vk_host: %d frames run, %d presented\n", frames, presented);
+      if (pcm_file)
+         fclose(pcm_file);
+      pcm_file = NULL;
+      if (hw.context_destroy)
+         hw.context_destroy();
+      r_unload();
+      r_deinit();
+      free_device();
+      if (draw_path_pipelines < 0)
+      {
+         fprintf(stderr, "vk_host: the core did not report its draw path pipelines\n");
+         return 3;
+      }
+      if (owner_violations != 0)
+      {
+         fprintf(stderr, "vk_host: %ld ownership violations or staging spills between the two threads (the core reports %s)\n",
+               owner_violations, owner_violations < 0 ? "nothing" : "them");
+         return 3;
+      }
+      if (draw_path_pipelines > 0)
+      {
+         fprintf(stderr, "vk_host: %ld pipelines made on the draw path (the core must warm every one)\n",
+               draw_path_pipelines);
+         return 3;
+      }
+      if (reads_budget >= 0 && (game_reads < 0 || game_reads > reads_budget))
+      {
+         fprintf(stderr, "vk_host: %ld bytes read from files on the main thread over the in-game frames, %ld allowed\n",
+               game_reads, reads_budget);
+         return 3;
+      }
+      if (allocs_budget >= 0 && (game_allocs < 0 || game_allocs > allocs_budget))
+      {
+         fprintf(stderr, "vk_host: %ld renderer allocations over the in-game frames, %ld allowed\n",
+               game_allocs, allocs_budget);
+         return 3;
+      }
    }
    return 0;
 }

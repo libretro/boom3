@@ -2681,6 +2681,12 @@ void idRenderSystemLocal::Shutdown( void ) {
 	RB_VK_Shutdown();   // the render thread, before anything it draws from goes
 #endif
 
+	extern void R_ParticleLightShutdown( void );
+	R_ParticleLightShutdown();
+#ifdef BOOM3_ARB2_RENDERER
+	R_ForgetARBPrograms();
+#endif
+
 	common->SetRefreshOnPrint( false ); // without a renderer there's nothing to refresh
 
 	R_DoneFreeType( );

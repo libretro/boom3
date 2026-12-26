@@ -155,6 +155,8 @@ public:
 	void					SetInternalVar( idCVar *cvar ) { internalVar = cvar; }
 
 	static void				RegisterStaticVars( void );
+							// each its own value again, to be registered anew: the internal ones are going
+	static void				UnregisterStaticVars( void );
 
 protected:
 	const char *			name;					// name
@@ -180,6 +182,7 @@ private:
 	virtual void			InternalSetFloat( const float newValue ) {}
 
 	static idCVar *			staticVars;
+	static idCVar *			registeredVars;			// what was in staticVars, once it is registered
 };
 
 static idCVar const * const staticCVarsInvalid = (const idCVar*)(uintptr_t)0xFFFFFFFF;
@@ -299,6 +302,8 @@ ID_INLINE void idCVar::Init( const char *name, const char *value, int flags, con
 		this->next = staticVars;
 		staticVars = this;
 	} else {
+		this->next = registeredVars;
+		registeredVars = this;
 		cvarSystem->Register( this );
 	}
 }
@@ -308,7 +313,18 @@ ID_INLINE void idCVar::RegisterStaticVars( void ) {
 		for ( idCVar *cvar = staticVars; cvar; cvar = cvar->next ) {
 			cvarSystem->Register( cvar );
 		}
+		registeredVars = staticVars;
 		staticVars = (idCVar*)staticCVarsInvalid;
+	}
+}
+
+ID_INLINE void idCVar::UnregisterStaticVars( void ) {
+	if ( staticVars == staticCVarsInvalid ) {
+		staticVars = registeredVars;
+		registeredVars = NULL;
+		for ( idCVar *cvar = staticVars; cvar; cvar = cvar->next ) {
+			cvar->SetInternalVar( cvar );
+		}
 	}
 }
 
