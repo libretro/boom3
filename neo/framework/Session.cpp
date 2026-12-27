@@ -2338,6 +2338,33 @@ void idSessionLocal::ScrubSaveGameFileName( idStr &saveFileName ) const {
 
 /*
 ===============
+SaveGame_Sum
+
+What a save's file is told by: its length and the sum of it. Empty if it can not
+be read.
+===============
+*/
+static idStr SaveGame_Sum( idFile *f ) {
+	static const int	step = 65536;
+	uint32_t	sum = 0;
+	int			done = 0, got;
+
+	if ( f == NULL ) {
+		return "";
+	}
+	byte *buf = (byte *)Mem_Alloc( step );
+	f->Seek( 0, FS_SEEK_SET );
+	while ( ( got = f->Read( buf, step ) ) > 0 ) {
+		sum = encoding_crc32( sum, buf, got );
+		done += got;
+	}
+	f->Seek( 0, FS_SEEK_SET );
+	Mem_Free( buf );
+	return va( "%i:%08x", done, (unsigned)sum );
+}
+
+/*
+===============
 idSessionLocal::SaveGame
 ===============
 */
@@ -2354,6 +2381,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 #else
 	int i;
 	idStr previewFile, descriptionFile, mapName;
+	const idStr savedIn = cvarSystem->GetCVarString( "fs_game" );
 	// DG: support setting an explicit savename to avoid problems with autosave names
 	idStr gameFile = (saveFileName != NULL) ? saveFileName : saveName;
 
@@ -2500,6 +2528,15 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		 * every save written before now was. */
 		fileDesc->Printf( "%d\n", USERCMD_HZ );
 
+		/* And what its file is told by, so that a damaged one is refused:
+		 * all of the game's objects are read from it as they were, and
+		 * nothing in there can be told from what it was. */
+		idFile *fileSaved = fileSystem->OpenFileRead( gameFile, true, savedIn.Length() ? savedIn.c_str() : NULL );
+		if ( fileSaved ) {
+			fileDesc->Printf( "\"%s\"\n", SaveGame_Sum( fileSaved ).c_str() );
+			fileSystem->CloseFile( fileSaved );
+		}
+
 		fileSystem->CloseFile( fileDesc );
 	}
 
@@ -2530,7 +2567,7 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 	return false;
 #else
 	int i;
-	idStr in, loadFile, saveMap, gamename;
+	idStr in, loadFile, saveMap, gamename, saveSum;
 
 	if ( IsMultiplayer() || ( linkGame != LINK_NONE && !overrideFile ) ) {
 		common->Printf( "Can't load during net play.\n" );
@@ -2571,6 +2608,10 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 					if ( t > 0 ) {
 						saveTick = t;
 					}
+					/* (one from before has no more) */
+					if ( src.ReadToken( &tok ) ) {
+						saveSum = tok;
+					}
 				}
 			}
 			if ( saveTick != USERCMD_HZ ) {
@@ -2595,6 +2636,14 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 
 	if ( savegameFile == NULL ) {
 		common->Warning( "Couldn't open savegame file %s", in.c_str() );
+		return false;
+	}
+
+	if ( saveSum.Length() && saveSum != SaveGame_Sum( savegameFile ) ) {
+		common->Warning( "savegame file %s is damaged", in.c_str() );
+		fileSystem->CloseFile( savegameFile );
+		savegameFile = NULL;
+		MessageBox( MSG_OK, "This saved game is damaged and can not be loaded.", "Load Game", true );
 		return false;
 	}
 
