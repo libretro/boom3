@@ -137,7 +137,23 @@ int main( void ) {
 	CHECK( quake4_ai_heal_to( 60, 100, 35, 75, 50, 0 ) == 60 );
 	CHECK( quake4_ai_heal_to( 60, 100, 35, 75, 50, 1 ) == 100 );
 	CHECK( quake4_ai_heal_to( 75, 100, 35, 75, 50, 1 ) == 75 );
-	CHECK( quake4_ai_heal_to( 0, 100, 35, 75, 50, 1 ) == 0 );
+	CHECK( quake4_ai_heal_to( 0, 100, 35, 75, 50, 1 ) == 50 );
+
+	/* what is said, and how often */
+	{
+		static const float forward[3] = { 0.0f, 1.0f, 0.0f }, left[3] = { -1.0f, 0.0f, 0.0f };
+		static const float ways[5][3] = { { 10.0f, 100.0f, 0.0f }, { -100.0f, 10.0f, 0.0f }, { 100.0f, 10.0f, 5.0f }, { 5.0f, -100.0f, -40.0f }, { 0.0f, 50.0f, 90.0f } };
+		int least = 0, most = 0;
+
+		CHECK( !strcmp( quake4_ai_where( forward, left, ways[0] ), "lipsync_enemy_default" ) );
+		CHECK( !strcmp( quake4_ai_where( forward, left, ways[1] ), "lipsync_enemy_left" ) );
+		CHECK( !strcmp( quake4_ai_where( forward, left, ways[2] ), "lipsync_enemy_right" ) );
+		CHECK( !strcmp( quake4_ai_where( forward, left, ways[3] ), "lipsync_enemy_behind" ) );
+		CHECK( !strcmp( quake4_ai_where( forward, left, ways[4] ), "lipsync_enemy_high" ) );
+		CHECK( quake4_ai_rate( "4,9", &least, &most ) && least == 4000 && most == 9000 );
+		CHECK( quake4_ai_rate( "8", &least, &most ) && least == 4000 && most == 12000 );
+		CHECK( !quake4_ai_rate( "", &least, &most ) );
+	}
 	CHECK( quake4_ai_heal_to( 5, 100, 60, 75, 10, 0 ) == 60 );
 
 	{

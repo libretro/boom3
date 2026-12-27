@@ -469,6 +469,11 @@ reference frames stay the same.
 - **Who somebody is** (`def_persona`) is an entityDef with a face, a name, a
   squad and a voice. It goes between what the level says of a character and
   what its class has (`idGameLocal::SpawnEntityDef`).
+- **What they say of themselves** goes through `idAI::Quake4Says`: not in a
+  scene, not over a line of its own or of a comrade near it, and by the chance
+  of `announceRate`. `editor_var lipsync_...` in `def/ai/actor.def` has when
+  each is for. A key can have a number behind it: `idAI::Quake4Line` picks one.
+- **A tech repairs armor**, a medic heals; both by the same keys.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

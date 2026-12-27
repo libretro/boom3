@@ -225,6 +225,14 @@ int quake4_ai_spawner_due( const quake4_ai_spawner_t *spawner, int now, int acti
 /* that many came; 0 is that there was no place for one */
 void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count );
 
+/* Where somebody is as another one sees it. The name is what the defs have
+ * for a line about it. */
+const char *quake4_ai_where( const float *forward, const float *left, const float *way );
+
+/* How often something comes, in ms: "least,most", or one number about which it
+ * is. 0 where the text says nothing of it. */
+int quake4_ai_rate( const char *text, int *least, int *most );
+
 /* The name the defs have for an action, or NULL past the last */
 const char *quake4_ai_action_name( int action );
 quake4_ai_kind_t quake4_ai_action_kind( int action );

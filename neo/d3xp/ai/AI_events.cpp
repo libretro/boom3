@@ -3432,6 +3432,132 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName ) {
 
 /*
 =====================
+idAI::Quake4Line
+
+One of the lines it has for something: the key as it is, or with a number. Not
+those of a longer key that begins the same
+=====================
+*/
+const char *idAI::Quake4Line( const char *key ) const {
+	const int length = idStr::Length( key );
+	const char *line = "";
+	int count = 0;
+
+	for ( const idKeyValue *kv = spawnArgs.MatchPrefix( key ); kv; kv = spawnArgs.MatchPrefix( key, kv ) ) {
+		const char *end = kv->GetKey().c_str() + length;
+		if ( *end == '_' ) {
+			end++;
+		}
+		while ( *end >= '0' && *end <= '9' ) {
+			end++;
+		}
+		if ( *end || !kv->GetValue().Length() ) {
+			continue;
+		}
+		if ( gameLocal.random.RandomInt( ++count ) == 0 ) {
+			line = kv->GetValue();
+		}
+	}
+	return line;
+}
+
+// Somebody of its own near it does, or has only just stopped
+bool idAI::Quake4OthersSpeak( void ) const {
+	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent; ent = ent->activeNode.Next() ) {
+		if ( ent == this || !ent->IsType( idAI::Type ) ) {
+			continue;
+		}
+		const idAI *other = static_cast<idAI *>( ent );
+		if ( other->team == team && gameLocal.time < other->quake4Mind.mind_speak_end + 1000
+				&& ( other->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() < Square( 1000.0f ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+=====================
+idAI::Quake4Says
+
+What it says of itself about what goes on. Not in a scene, not over what it or
+another one says already, and not each time
+=====================
+*/
+bool idAI::Quake4Says( const char *key, float chance ) {
+	if ( !com_quake4 || AI_DEAD || health <= 0 || IsHidden() || gameLocal.inCinematic
+			|| quake4Mind.order_kind != QUAKE4_AI_ORDER_NONE || gameLocal.time < quake4Mind.mind_speak_end + 1500 ) {
+		return false;
+	}
+	if ( !spawnArgs.MatchPrefix( key ) || ( chance < 1.0f && gameLocal.random.RandomFloat() >= chance ) || Quake4OthersSpeak() ) {
+		return false;
+	}
+	const char *line = Quake4Line( key );
+	if ( !line[ 0 ] ) {
+		return false;
+	}
+	Quake4Speak( line );
+	return true;
+}
+
+/*
+=====================
+idAI::Quake4Mourned
+
+It was killed: what the others there have to say about that
+=====================
+*/
+void idAI::Quake4Mourned( idEntity *attacker ) {
+	const bool byPlayer = attacker && attacker->IsType( idPlayer::Type );
+	const int side = attacker && attacker->IsType( idActor::Type ) ? static_cast<idActor *>( attacker )->team : team;
+	idAI *mate = NULL, *witness = NULL;
+	float mateAway = Square( 800.0f ), witnessAway = Square( 1200.0f );
+
+	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent; ent = ent->activeNode.Next() ) {
+		if ( ent == this || !ent->IsType( idAI::Type ) ) {
+			continue;
+		}
+		idAI *other = static_cast<idAI *>( ent );
+		const float away = ( other->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr();
+		if ( other->health <= 0 || other->IsHidden() ) {
+			continue;
+		}
+		if ( other->team == team ) {
+			if ( away < mateAway && other->spawnArgs.MatchPrefix( "lipsync_mandown" ) ) {
+				mate = other;
+				mateAway = away;
+			}
+		} else if ( other->team == side && away < witnessAway && other->spawnArgs.MatchPrefix( "lipsync_niceshot" ) ) {
+			witness = other;
+			witnessAway = away;
+		}
+	}
+	if ( mate ) {
+		if ( byPlayer && side == team ) {
+			mate->Quake4Says( "lipsync_traitor", 1.0f );
+		} else {
+			mate->Quake4Says( "lipsync_mandown", mate->spawnArgs.GetFloat( "announceRate", "0.3" ) );
+		}
+	}
+	if ( side == team ) {
+		return;
+	}
+	idActor *foe = enemy.GetEntity();
+	const bool saved = foe && foe != attacker && foe->team == side;
+	if ( byPlayer ) {
+		if ( saved && foe->IsType( idAI::Type ) && static_cast<idAI *>( foe )->Quake4Says( "lipsync_thanks", foe->spawnArgs.GetFloat( "announceRate", "0.3" ) ) ) {
+			return;
+		}
+		if ( witness ) {
+			witness->Quake4Says( "lipsync_niceshot", witness->spawnArgs.GetFloat( "announceRate", "0.3" ) );
+		}
+	} else if ( attacker->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( attacker )->Quake4Says( saved ? "lipsync_watchit" : "lipsync_victory", attacker->spawnArgs.GetFloat( "announceRate", "0.3" ) );
+	}
+}
+
+/*
+=====================
 idAI::Quake4Speak
 
 A line is a sound of the name of its lip movements, or a key of the def
@@ -3443,7 +3569,11 @@ void idAI::Quake4Speak( const char *speech ) {
 	int length;
 
 	quake4Mind.mind_speak_end = gameLocal.time + 500;
-	speech = spawnArgs.GetString( speech, speech );
+	if ( !idStr::Icmpn( speech, "lipsync_", 8 ) && !spawnArgs.FindKey( speech ) ) {
+		speech = Quake4Line( speech );
+	} else {
+		speech = spawnArgs.GetString( speech, speech );
+	}
 	if ( !speech[ 0 ] ) {
 		return;
 	}
@@ -3472,7 +3602,10 @@ void idAI::Quake4Talk( void ) {
 	}
 
 	const idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( quake4Mind.heal_enabled && player && Quake4HealTo( true ) != player->health ) {
+	if ( quake4Mind.heal_enabled && player && Quake4HealTo( true ) != Quake4HealFrom() ) {
+		if ( enemy.GetEntity() ) {
+			Quake4Says( "lipsync_heal_busy", 1.0f );
+		}
 		quake4Mind.heal_asked = 1;
 		quake4Mind.heal_ready = 0;
 		return;
@@ -3481,15 +3614,37 @@ void idAI::Quake4Talk( void ) {
 	if ( gameLocal.time < quake4Mind.mind_speak_end ) {
 		return;
 	}
+	if ( talk_state == TALK_BUSY ) {
+		quake4Mind.mind_talked--;	// that was no talk
+		Quake4Says( "lipsync_busy", 1.0f );
+		return;
+	}
+	if ( quake4Mind.heal_enabled && Quake4Says( "lipsync_heal_noheal", 1.0f ) ) {
+		return;
+	}
+	const char *gesture = "";
+
 	if ( count == 0 ) {
 		speech = spawnArgs.GetString( "lipsync_talk_primary" );
+		gesture = spawnArgs.GetString( "anim_talk_primary" );
 	} else if ( count == 1 ) {
 		speech = spawnArgs.GetString( "lipsync_talk_secondary" );
+		gesture = spawnArgs.GetString( "anim_talk_secondary" );
 	}
 	for ( int i = 0; !speech[ 0 ] && i < 3; i++ ) {
 		speech = spawnArgs.GetString( va( "lipsync_talk_loop%d", ( count + i ) % 3 + 1 ) );
+		gesture = spawnArgs.GetString( va( "anim_talk_loop%d", ( count + i ) % 3 + 1 ) );
 	}
 	Quake4Speak( speech );
+
+	// what it does meanwhile. Some name what is no animation
+	if ( !gesture[ 0 ] || !animator.HasAnim( gesture ) ) {
+		gesture = spawnArgs.GetString( "anim_talk" );
+	}
+	if ( speech[ 0 ] && gesture[ 0 ] && animator.HasAnim( gesture ) && quake4Mind.order_kind == QUAKE4_AI_ORDER_NONE && !enemy.GetEntity() ) {
+		Quake4Order( QUAKE4_AI_ORDER_ANIM, this, gesture, false, true, 4.0f, 0.0f );
+		quake4Mind.order_until = quake4Mind.mind_speak_end;
+	}
 }
 
 /*
@@ -3605,11 +3760,23 @@ void idAI::Event_Quake4TakePatient( idEntity *patient ) {
 int idAI::Quake4HealTo( bool asked ) const {
 	const idPlayer *player = gameLocal.GetLocalPlayer();
 
+	if ( !player || player->health <= 0 ) {
+		return Quake4HealFrom();
+	}
+	const bool strogg = player->spawnArgs.GetBool( "strogg" );
+	return quake4_ai_heal_to( Quake4HealFrom(), spawnArgs.GetBool( "tech" ) ? player->inventory.maxarmor : player->inventory.maxHealth,
+		spawnArgs.GetInt( strogg ? "minStroggHeal" : "minMarineHeal", "35" ),
+		spawnArgs.GetInt( strogg ? "maxStroggHeal" : "maxMarineHeal", strogg ? "100" : "75" ), spawnArgs.GetInt( "healAmt", "50" ), asked );
+}
+
+// A medic is there for the player's health, a tech for the armor
+int idAI::Quake4HealFrom( void ) const {
+	const idPlayer *player = gameLocal.GetLocalPlayer();
+
 	if ( !player ) {
 		return 0;
 	}
-	return quake4_ai_heal_to( player->health, player->inventory.maxHealth, spawnArgs.GetInt( "minMarineHeal", "35" ),
-		spawnArgs.GetInt( "maxMarineHeal", "75" ), spawnArgs.GetInt( "healAmt", "50" ), asked );
+	return spawnArgs.GetBool( "tech" ) ? player->inventory.armor : player->health;
 }
 
 /*
@@ -3635,11 +3802,15 @@ void idAI::Event_Quake4Heal( int step ) {
 		case 0:
 			if ( away >= 90.0f && spawnArgs.GetBool( "stationary" ) ) {
 				// one has to come to it
+				if ( away < 640.0f && quake4Mind.heal_enabled && !enemy.GetEntity() && gameLocal.time >= quake4Mind.mind_speak_end + 10000
+						&& Quake4HealTo( true ) != Quake4HealFrom() && CanSee( player, false ) ) {
+					Quake4Says( spawnArgs.GetBool( "tech" ) ? "lipsync_call_player_tech" : "lipsync_call_player", 1.0f );
+				}
 				break;
 			}
 			if ( ( quake4Mind.heal_enabled || asked ) && gameLocal.time >= quake4Mind.heal_ready
 					&& ( asked || ( !spawnArgs.GetBool( "noAutoHeal" ) && away < spawnArgs.GetFloat( "patientRange", "640" ) && CanSee( player, false ) ) )
-					&& Quake4HealTo( asked ) != player->health ) {
+					&& Quake4HealTo( asked ) != Quake4HealFrom() ) {
 				quake4Mind.heal_until = gameLocal.time + 8000;
 				result = 1;
 			} else {
@@ -3650,6 +3821,9 @@ void idAI::Event_Quake4Heal( int step ) {
 			if ( away < 90.0f ) {
 				StopMove( MOVE_STATUS_DONE );
 				FaceEntity( player );
+				if ( gameLocal.time >= quake4Mind.mind_speak_end ) {
+					Event_SpeakRandom( "lipsync_heal_start" );
+				}
 				result = 1;
 			} else if ( gameLocal.time > quake4Mind.heal_until || quake4Mind.move_none || player->health <= 0 ) {
 				StopMove( MOVE_STATUS_DONE );
@@ -3662,8 +3836,13 @@ void idAI::Event_Quake4Heal( int step ) {
 			break;
 		case 2:
 			if ( away < 160.0f && player->health > 0 ) {
-				player->health = Quake4HealTo( true );
-				StartSound( "snd_med_gun_heal", SND_CHANNEL_ITEM, 0, false, NULL );
+				if ( spawnArgs.GetBool( "tech" ) ) {
+					player->inventory.armor = Quake4HealTo( true );
+					StartSound( "snd_tech_tool_repair", SND_CHANNEL_ITEM, 0, false, NULL );
+				} else {
+					player->health = Quake4HealTo( true );
+					StartSound( "snd_med_gun_heal", SND_CHANNEL_ITEM, 0, false, NULL );
+				}
 				result = 1;
 			}
 			quake4Mind.heal_asked = 0;
@@ -4080,8 +4259,17 @@ void idAI::Event_ScriptedDone( void ) {
 }
 
 void idAI::Event_SpeakRandom( const char *speech ) {
-	const char *one = spawnArgs.RandomPrefix( speech, gameLocal.random );
-	Quake4Speak( one[ 0 ] ? one : speech );
+	const char *one = "";
+
+	if ( spawnArgs.GetBool( "tech" ) && !idStr::Icmpn( speech, "lipsync_heal_", 13 ) ) {
+		one = Quake4Line( va( "%s_tech", speech ) );
+	}
+	if ( !one[ 0 ] ) {
+		one = Quake4Line( speech );
+	}
+	if ( one[ 0 ] ) {
+		Quake4Speak( one );
+	}
 }
 
 void idAI::Event_Speak( const char *speech ) {

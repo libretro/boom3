@@ -23,6 +23,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <math.h>
@@ -256,10 +257,47 @@ void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count ) 
 	spawner->spawner_next = now + spawner->spawner_delay;
 }
 
+const char *quake4_ai_where( const float *forward, const float *left, const float *way ) {
+	const float flat = (float)sqrt( way[0] * way[0] + way[1] * way[1] );
+	const float ahead = way[0] * forward[0] + way[1] * forward[1];
+	const float aside = way[0] * left[0] + way[1] * left[1];
+
+	if ( way[2] > flat * 0.6f ) {
+		return "lipsync_enemy_high";
+	}
+	if ( ahead < flat * -0.7f ) {
+		return "lipsync_enemy_behind";
+	}
+	if ( aside > flat * 0.7f ) {
+		return "lipsync_enemy_left";
+	}
+	if ( aside < flat * -0.7f ) {
+		return "lipsync_enemy_right";
+	}
+	return "lipsync_enemy_default";
+}
+
+int quake4_ai_rate( const char *text, int *least, int *most ) {
+	const char *comma = strchr( text, ',' );
+	const float first = (float)atof( text );
+
+	if ( first <= 0.0f ) {
+		return 0;
+	}
+	if ( comma && atof( comma + 1 ) >= first ) {
+		*least = (int)( first * 1000.0f );
+		*most = (int)( atof( comma + 1 ) * 1000.0f );
+	} else {
+		*least = (int)( first * 500.0f );
+		*most = (int)( first * 1500.0f );
+	}
+	return 1;
+}
+
 int quake4_ai_heal_to( int health, int max_health, int least, int enough, int amount, int asked ) {
 	int healed;
 
-	if ( health <= 0 || health >= max_health || health >= enough || ( !asked && health > least ) ) {
+	if ( health >= max_health || health >= enough || ( !asked && health > least ) ) {
 		return health;
 	}
 	healed = health + amount;

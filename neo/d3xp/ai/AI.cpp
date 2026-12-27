@@ -3353,6 +3353,9 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 
 	// ignore damage from self
 	if ( attacker != this ) {
+		if ( com_quake4 && attacker && attacker->IsType( idActor::Type ) && static_cast<idActor *>( attacker )->team == team ) {
+			Quake4Says( "lipsync_checkfire", 1.0f );
+		}
 		if ( inflictor ) {
 			AI_SPECIAL_DAMAGE = inflictor->spawnArgs.GetInt( "special_damage" );
 		} else {
@@ -3501,6 +3504,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	if ( com_quake4 ) {
 		Quake4MissionLost();
+		Quake4Mourned( attacker );
 	}
 	if ( com_quake4 && spawnArgs.GetString( "fx_death" )[ 0 ] ) {
 		gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_death" ), physicsObj.GetAbsBounds().GetCenter(), idVec3( 0.0f, 0.0f, 1.0f ).ToMat3() );
@@ -3521,6 +3525,13 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	if ( StartRagdoll() ) {
 		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
+	}
+
+	if ( com_quake4 ) {
+		const char *line = Quake4Line( "lipsync_death" );
+		if ( line[ 0 ] ) {
+			Quake4Speak( line );
+		}
 	}
 
 	if ( spawnArgs.GetString( "model_death", "", &modelDeath ) ) {
@@ -3731,8 +3742,12 @@ idAI::TalkTo
 =====================
 */
 void idAI::TalkTo( idActor *actor ) {
-	if ( talk_state != TALK_OK )
+	if ( talk_state != TALK_OK ) {
+		if ( com_quake4 && talk_state == TALK_BUSY ) {
+			Quake4Talk();
+		}
 		return;
+	}
 
 	// Wake up monsters that are pretending to be NPC's
 	if ( team == 1 && actor->team != team )
@@ -4014,11 +4029,23 @@ void idAI::SetEnemy( idActor *newEnemy ) {
 	if ( !newEnemy ) {
 		ClearEnemy();
 	} else if ( enemy.GetEntity() != newEnemy ) {
+		const bool calm = enemy.GetEntity() == NULL;
 		enemy = newEnemy;
 		enemyNode.AddToEnd( newEnemy->enemyList );
 		if ( newEnemy->health <= 0 ) {
 			EnemyDead();
 			return;
+		}
+		if ( com_quake4 && calm && gameLocal.time >= quake4Mind.mind_speak_end + 5000 ) {
+			if ( spawnArgs.FindKey( "lipsync_sight" ) ) {
+				if ( !IsHidden() && quake4Mind.order_kind == QUAKE4_AI_ORDER_NONE ) {
+					Quake4Speak( "lipsync_sight" );
+				}
+			} else {
+				const idMat3 axis = viewAxis;
+				const idVec3 way = newEnemy->GetPhysics()->GetOrigin() - physicsObj.GetOrigin();
+				Quake4Says( quake4_ai_where( axis[ 0 ].ToFloatPtr(), axis[ 1 ].ToFloatPtr(), way.ToFloatPtr() ), spawnArgs.GetFloat( "announceRate", "0.3" ) );
+			}
 		}
 		// let the monster know where the enemy is
 		newEnemy->GetAASLocation( aas, lastReachableEnemyPos, enemyAreaNum );
@@ -4780,6 +4807,16 @@ void idAI::SetChatSound( void ) {
 	} else {
 		snd = NULL;
 	}
+	if ( com_quake4 && !IsHidden() && ( enemy.GetEntity() || !spawnArgs.GetBool( "no_idle_chatter" ) ) ) {
+		const bool fights = enemy.GetEntity() != NULL;
+		const char *line = Quake4Line( fights ? "lipsync_chatter_combat" : "lipsync_chatter_idle" );
+		if ( line[ 0 ] ) {
+			snd = line;
+			if ( !quake4_ai_rate( spawnArgs.GetString( fights ? "chatter_rate_combat" : "chatter_rate_idle" ), &chat_min, &chat_max ) ) {
+				quake4_ai_rate( spawnArgs.GetString( fights ? "chatter_combat_rate" : "chatter_idle_rate" ), &chat_min, &chat_max );
+			}
+		}
+	}
 
 	if ( snd && *snd ) {
 		chat_snd = declManager->FindSound( snd );
@@ -4829,7 +4866,11 @@ void idAI::PlayChatter( void ) {
 		return;
 	}
 
-	StartSoundShader( chat_snd, SND_CHANNEL_VOICE, 0, false, NULL );
+	if ( com_quake4 && spawnArgs.MatchPrefix( "lipsync_chatter_" ) ) {
+		Quake4Says( enemy.GetEntity() ? "lipsync_chatter_combat" : "lipsync_chatter_idle", 1.0f );
+	} else {
+		StartSoundShader( chat_snd, SND_CHANNEL_VOICE, 0, false, NULL );
+	}
 
 	// set the next chat time
 	chat_time = gameLocal.time + chat_min + gameLocal.random.RandomFloat() * ( chat_max - chat_min );

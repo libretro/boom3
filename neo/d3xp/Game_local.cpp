@@ -2321,6 +2321,12 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	}
 
 
+	for ( kv = com_quake4 ? dict->MatchPrefix( "lipsync_", NULL ) : NULL; kv; kv = dict->MatchPrefix( "lipsync_", kv ) ) {
+		if ( kv->GetValue().Length() ) {
+			declManager->FindSound( kv->GetValue(), false );
+		}
+	}
+
 	kv = dict->MatchPrefix( "gui", NULL );
 	while( kv ) {
 		if ( kv->GetValue().Length() ) {

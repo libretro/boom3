@@ -287,6 +287,10 @@ public:
 
 	void					Quake4Attack( const char *attackName, const char *jointName );
 	void					Quake4Speak( const char *speech );
+	const char *			Quake4Line( const char *key ) const;
+	bool					Quake4Says( const char *key, float chance );
+	bool					Quake4OthersSpeak( void ) const;
+	void					Quake4Mourned( idEntity *attacker );
 	void					Quake4ReadActions( void );
 	void					Quake4Lock( void );		// shoots at where its enemy is now, for a while
 	void					Quake4ComeOut( void );
@@ -543,6 +547,7 @@ protected:
 	void					Event_Quake4Pace( int pace );
 	void					Event_Quake4Flashlight( int on );
 	int						Quake4HealTo( bool asked ) const;
+	int						Quake4HealFrom( void ) const;
 	void					Event_Quake4Order( int which );
 	void					Event_Quake4OrderAnim( void );
 	void					Event_Quake4OrderMove( void );
