@@ -221,7 +221,13 @@ static INLINE int rthreads_gk_cond_broadcast(gk_cond_t *c)
 #define USE_SWITCH_THREADS
 #include <switch.h>
 #include <retro_horizon.h>
+#ifdef __SWITCH2__
+/* the memory is all taken at create, and there is enough of it: what a
+ * core's threads count on elsewhere (shader compilers, TLS) */
+#define STACKSIZE (2 * 1024 * 1024)
+#else
 #define STACKSIZE (128 * 1024)
+#endif
 #elif defined(VITA)
 #define USE_VITA_THREADS
 #include <psp2/kernel/threadmgr.h>
@@ -478,6 +484,7 @@ typedef sys_lwcond_attribute_t rthreads_ps3_lwcond_attr_t;
 #if defined(__linux__) && !defined(USE_WIN32_THREADS)
 #include <sys/syscall.h>
 #include <errno.h>
+#include <rthreads/retro_futex_time.h>
 #define RTHREADS_FUTEX_SCOND 1
 #define RTHREADS_FUTEX_WAIT_BITSET_PRIVATE  (9 | 128)
 #define RTHREADS_FUTEX_WAKE_PRIVATE         (1 | 128)
@@ -741,6 +748,10 @@ typedef HANDLE (WINAPI *scond_create_timer_ex_t)(LPSECURITY_ATTRIBUTES,
 typedef BOOL (WINAPI *scond_set_timer_t)(HANDLE, const LARGE_INTEGER*, LONG,
       LPVOID, LPVOID, BOOL);
 #define SCOND_TIMER_HIGH_RESOLUTION 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */
+/* CREATE_WAITABLE_TIMER_MANUAL_RESET. Setting the timer again has to
+ * clear one that fired with nobody left waiting, and Wine does that for
+ * this kind only. */
+#define SCOND_TIMER_MANUAL_RESET    0x00000001
 #define SCOND_TIMER_ALL_ACCESS      0x001F0003 /* TIMER_ALL_ACCESS */
 
 static struct
@@ -3193,7 +3204,8 @@ static HANDLE scond_thread_timer(void)
    if (!timer)
    {
       if (!(timer = scond_g.create_timer_ex(NULL, NULL,
-                  SCOND_TIMER_HIGH_RESOLUTION, SCOND_TIMER_ALL_ACCESS)))
+                  SCOND_TIMER_HIGH_RESOLUTION | SCOND_TIMER_MANUAL_RESET,
+                  SCOND_TIMER_ALL_ACCESS)))
          return NULL;
       if (!TlsSetValue(scond_g.tls_timer, timer))
       {
@@ -3610,7 +3622,7 @@ void scond_wait(scond_t *cond, slock_t *lock)
    int seq = retro_atomic_load_acquire_int(&cond->seq);
    retro_atomic_fetch_add_int(&cond->waiters, 1);
    slock_unlock(lock);
-   syscall(__NR_futex, &cond->seq, RTHREADS_FUTEX_WAIT_BITSET_PRIVATE,
+   syscall(RETRO_FUTEX_NR, &cond->seq, RTHREADS_FUTEX_WAIT_BITSET_PRIVATE,
          seq, NULL, NULL, RTHREADS_FUTEX_MATCH_ANY);
    retro_atomic_fetch_add_int(&cond->waiters, -1);
    slock_lock(lock);
@@ -3702,7 +3714,7 @@ int scond_broadcast(scond_t *cond)
    if (retro_atomic_load_acquire_int(&cond->waiters) > 0)
    {
       retro_atomic_fetch_add_int(&cond->seq, 1);
-      syscall(__NR_futex, &cond->seq, RTHREADS_FUTEX_WAKE_PRIVATE,
+      syscall(RETRO_FUTEX_NR, &cond->seq, RTHREADS_FUTEX_WAKE_PRIVATE,
             0x7fffffff, NULL, NULL, 0);
    }
    return 0;
@@ -3796,7 +3808,7 @@ void scond_signal(scond_t *cond)
    if (retro_atomic_load_acquire_int(&cond->waiters) > 0)
    {
       retro_atomic_fetch_add_int(&cond->seq, 1);
-      syscall(__NR_futex, &cond->seq, RTHREADS_FUTEX_WAKE_PRIVATE,
+      syscall(RETRO_FUTEX_NR, &cond->seq, RTHREADS_FUTEX_WAKE_PRIVATE,
             1, NULL, NULL, 0);
    }
 #else
@@ -3996,6 +4008,7 @@ bool scond_wait_timeout(scond_t *cond, slock_t *lock, int64_t timeout_us)
    /* FUTEX_WAIT_BITSET takes an absolute CLOCK_MONOTONIC deadline, so
     * a spurious wake never shortens or stretches the wait. */
    struct timespec dl;
+   retro_futex_time_t ft;
    int seq, rc;
    if (timeout_us <= 0)
       return false;
@@ -4010,8 +4023,9 @@ bool scond_wait_timeout(scond_t *cond, slock_t *lock, int64_t timeout_us)
    seq = retro_atomic_load_acquire_int(&cond->seq);
    retro_atomic_fetch_add_int(&cond->waiters, 1);
    slock_unlock(lock);
-   rc = (int)syscall(__NR_futex, &cond->seq,
-         RTHREADS_FUTEX_WAIT_BITSET_PRIVATE, seq, &dl, NULL,
+   rc = (int)syscall(RETRO_FUTEX_NR, &cond->seq,
+         RTHREADS_FUTEX_WAIT_BITSET_PRIVATE, seq,
+         RETRO_FUTEX_TIME(&ft, &dl), NULL,
          RTHREADS_FUTEX_MATCH_ANY);
    retro_atomic_fetch_add_int(&cond->waiters, -1);
    slock_lock(lock);
@@ -4065,13 +4079,24 @@ bool scond_wait_timeout(scond_t *cond, slock_t *lock, int64_t timeout_us)
 #endif /* RETRO_DISABLE_HOST_CLOCK */
 
 #ifdef HAVE_THREAD_STORAGE
+sthread_tls_t *sthread_tls_get_key(sthread_tls_once_t *slot)
+{
+   while (retro_atomic_load_acquire_int(&slot->state) != 2)
+   {
+      if (retro_atomic_cas_int(&slot->state, 0, 1))
+      {
+         bool ok = sthread_tls_create(&slot->key);
+         retro_atomic_store_release_int(&slot->state, ok ? 2 : 0);
+         return ok ? &slot->key : NULL;
+      }
+      sthread_yield();
+   }
+   return &slot->key;
+}
+
 bool sthread_tls_create(sthread_tls_t *tls)
 {
-#ifdef USE_WIN32_THREADS
-   return (*tls = TlsAlloc()) != TLS_OUT_OF_INDEXES;
-#else
-   return pthread_key_create((pthread_key_t*)tls, NULL) == 0;
-#endif
+   return sthread_tls_create_with_dtor(tls, NULL);
 }
 
 bool sthread_tls_create_with_dtor(sthread_tls_t *tls,
@@ -4082,7 +4107,17 @@ bool sthread_tls_create_with_dtor(sthread_tls_t *tls,
    (void)destructor;
    return (*tls = TlsAlloc()) != TLS_OUT_OF_INDEXES;
 #else
-   return pthread_key_create((pthread_key_t*)tls, destructor) == 0;
+   /* Darwin's pthread_key_t can be wider than our public handle. */
+   pthread_key_t key;
+   if (pthread_key_create(&key, destructor) != 0)
+      return false;
+   if ((pthread_key_t)(sthread_tls_t)key != key)
+   {
+      pthread_key_delete(key);
+      return false;
+   }
+   *tls = (sthread_tls_t)key;
+   return true;
 #endif
 }
 
