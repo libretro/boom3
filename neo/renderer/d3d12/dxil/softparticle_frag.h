@@ -1,6 +1,6 @@
 /* softparticle.frag  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: spirv2dxil (Mesa 25.2.8)
- * source-sha256: faa2c596e6bc53b1e157e5eda50cdaa7f79a0051f8e1c59fa14a6069c25881a8
+ * source-sha256: b35f43b1962c58c8a94564fc32f00b2ca19be9a02b92a67ce27c51ed79beef45
  */
 static const unsigned char dxil_softparticle_frag[] = {
  0x44, 0x58, 0x42, 0x43, 0x70, 0xec, 0x7f, 0xb4, 0x87, 0xe5, 0x6d, 0x6a, 0xbc, 0xc0, 0xa0, 0xcd,

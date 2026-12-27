@@ -1,6 +1,6 @@
 /* softparticle.frag  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: vkd3d-compiler 2.1 using vkd3d-shader 2.1
- * source-sha256: faa2c596e6bc53b1e157e5eda50cdaa7f79a0051f8e1c59fa14a6069c25881a8
+ * source-sha256: b35f43b1962c58c8a94564fc32f00b2ca19be9a02b92a67ce27c51ed79beef45
  */
 static const unsigned char dxbc_softparticle_frag[] = {
  0x44, 0x58, 0x42, 0x43, 0x2f, 0x80, 0xcb, 0x5d, 0xe6, 0xbe, 0xa4, 0x8b, 0x9e, 0x4f, 0x2e, 0x60,

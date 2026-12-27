@@ -10,6 +10,10 @@ layout(location = ATTR_TEXCOORD) in vec2 attr_TexCoord;
 
 layout(location = 0) out vec2 var_TexCoord;
 layout(location = 1) out vec4 var_Color;
+#ifdef D3D9
+// for softparticle.frag: shader model 3 gives a fragment no depth
+layout(location = 2) out vec2 var_Depth;
+#endif
 
 void main()
 {
@@ -17,4 +21,7 @@ void main()
     var_TexCoord = (u_draw.textureMatrix * vec4(attr_TexCoord, 0.0, 1.0)).xy;
     var_Color = stage_color(attr_Color);
     gl_Position = world_to_clip(u_draw.modelMatrix * vertex);
+#ifdef D3D9
+    var_Depth = gl_Position.zw;
+#endif
 }

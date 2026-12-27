@@ -37,8 +37,11 @@
 #                                           is why the SPIR-V goes back to
 #                                           GLSL on the way)
 #
-# Direct3D 9 takes shader model 3 bytecode, which the same two compilers
-# write (fxc /T vs_3_0, vkd3d-compiler -b d3dbc).  That model has no vertex
+# Direct3D 9 takes shader model 3 bytecode, which fxc writes (/T vs_3_0).
+# vkd3d-compiler writes it too (-b d3dbc), but as of 2.1 not by the rules
+# Windows holds a shader to, two constant registers read by one instruction
+# among them: Windows makes no such shader, where DXVK and Wine do.  That
+# model has no vertex
 # index, so the GLSL is compiled once more with D3D9 defined, which gives
 # the fullscreen passes their three corners as vertexes; and it has no
 # constant buffers, so d3dbc.py writes beside each shader where each
@@ -61,7 +64,9 @@
 # compute shaders are DXIL's alone.  Pass stages=cross to stop before the
 # bytecode deliberately, which is what CI's check does.
 #
-#   ./compile.sh [stages=cross|all]      from tools/d3d_shaders
+# stages=d3d9 makes Direct3D 9's bytecode alone.
+#
+#   ./compile.sh [stages=cross|d3d9|all]      from tools/d3d_shaders
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../neo/renderer/vk/shaders"
@@ -93,6 +98,11 @@ have() { command -v "$1" > /dev/null 2>&1; }
 
 have glslangValidator || { echo "glslangValidator not found (glslang-tools)" >&2; exit 1; }
 have spirv-cross     || { echo "spirv-cross not found (spirv-cross)" >&2; exit 1; }
+if [ "$stages" = d3d9 ]; then
+	have fxc || { echo "fxc not found, Direct3D 9 bytecode not built" >&2; exit 1; }
+	d3dbc_cc=fxc
+	d3dbc_by="fxc"
+fi
 if [ "$stages" = all ]; then
 	if have fxc; then
 		dxbc_cc=fxc
@@ -106,11 +116,8 @@ if [ "$stages" = all ]; then
 	if have fxc; then
 		d3dbc_cc=fxc
 		d3dbc_by="fxc"
-	elif have vkd3d-compiler && vkd3d-compiler -x hlsl --print-target-types 2>/dev/null | grep -q '^ *d3dbc '; then
-		d3dbc_cc=vkd3d
-		d3dbc_by=$(vkd3d-compiler --version | sed 's/^vkd3d shader compiler version /vkd3d-compiler /')
 	else
-		echo "note: neither fxc nor a vkd3d-compiler that writes shader model 3 found, Direct3D 9 bytecode not built" >&2
+		echo "note: fxc not found, Direct3D 9 bytecode not built" >&2
 	fi
 	if have dxc; then
 		dxil_cc=dxc
@@ -259,6 +266,13 @@ echo "$variants" | while read -r name file profile defines; do
 			|| { echo "$name: GLSL to SPIR-V (Direct3D 9) failed"; cat "$tmp/log"; exit 1; }
 		spirv-cross --hlsl --shader-model 30 --output "$hlsltmp/$name.sm30.hlsl" "$tmp/$name.d3d9.spv" \
 			> "$tmp/log" 2>&1 || { echo "$name: SPIR-V to HLSL (SM 3.0) failed"; cat "$tmp/log"; exit 1; }
+		# spirv-cross declares VPOS a float4; the model has its x and y
+		# alone, and a shader that reads more of it does not compile here
+		sed -e 's/^    float4 gl_FragCoord : VPOS;/    float2 gl_FragCoord : VPOS;/' \
+			-e 's/^static float4 gl_FragCoord;/static float2 gl_FragCoord;/' \
+			-e 's/= stage_input.gl_FragCoord + float4(0.5f, 0.5f, 0.0f, 0.0f)/= stage_input.gl_FragCoord + 0.5f/' \
+			"$hlsltmp/$name.sm30.hlsl" > "$tmp/t.hlsl"
+		mv "$tmp/t.hlsl" "$hlsltmp/$name.sm30.hlsl"
 	fi
 
 	# deko3d's compiler reads GL's GLSL: the bindings stay, the set goes
@@ -319,15 +333,9 @@ echo "$variants" | while read -r name file profile defines; do
 	fi
 
 	if [ -n "$d3dbc_cc" ] && [ -n "$d3d9" ]; then
-		if [ "$d3dbc_cc" = fxc ]; then
-			fxc /nologo /T "${profile}_3_0" /E main /O3 /Fo "$tmp/$name.d3dbc" \
-				"$hlsltmp/$name.sm30.hlsl" > "$tmp/log" 2>&1 \
-				|| { echo "$name: HLSL to shader model 3 failed"; cat "$tmp/log"; exit 1; }
-		else
-			vkd3d-compiler -x hlsl -b d3dbc -p "${profile}_3_0" -e main \
-				-o "$tmp/$name.d3dbc" "$hlsltmp/$name.sm30.hlsl" > "$tmp/log" 2>&1 \
-				|| { echo "$name: HLSL to shader model 3 failed"; cat "$tmp/log"; exit 1; }
-		fi
+		fxc /nologo /T "${profile}_3_0" /E main /O3 /Fo "$tmp/$name.d3dbc" \
+			"$hlsltmp/$name.sm30.hlsl" > "$tmp/log" 2>&1 \
+			|| { echo "$name: HLSL to shader model 3 failed"; cat "$tmp/log"; exit 1; }
 		spirv-cross "$tmp/$name.d3d9.spv" --reflect > "$tmp/$name.json" 2> "$tmp/log" \
 			|| { echo "$name: SPIR-V reflection failed"; cat "$tmp/log"; exit 1; }
 		python3 "$here/d3dbc.py" emit "$name" "$profile" "$tmp/$name.d3dbc" "$hlsltmp/$name.sm30.hlsl" \

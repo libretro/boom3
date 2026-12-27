@@ -1182,6 +1182,8 @@ static void RB_VK_DrawSoftParticle( const drawSurf_t *surf, const shaderStage_t 
 	block.vertexParms[1][3] = srcBlend == GLS_SRCBLEND_SRC_ALPHA ? 0.0f : 1.0f;
 	/* the fragments that change nothing, dropped before their blend */
 	block.vertexParms[3][0] = RB_StageDropWeights( surf, pStage->drawStateBits, block.vertexParms[2] ) ? 1.0f : 0.0f;
+	/* the top of RB_VK_WeaponDepthRange's range, for Direct3D 9 */
+	block.vertexParms[3][1] = surf->space->weaponDepthHack && surf->space->modelDepthHack == 0.0f ? 0.5f : 1.0f;
 	if ( rbVkLowRes.active ) {
 		// the scene's depth, read-only under the side target
 		block.screenParms[0] = 2.0f / rbVkLowRes.sceneW;

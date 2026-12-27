@@ -19,7 +19,7 @@ writes it into the shader's header as a table; the texture unit each
 sampler register reads is written the same way.
 
 check holds the committed headers to that: the bytecode is a shader of the
-model and stage it should be, it was made from the GLSL as it is now, every
+model and stage it should be, one Windows takes, made from the GLSL as it is now, every
 register its constant table names has a row in the table beside it, and
 each program's pixel shader reads only what its vertex shader writes.
 """
@@ -97,6 +97,34 @@ def declarations(blob):
         rtype = ((dest >> 28) & 7) | ((dest >> 8) & 0x18)
         out.append((rtype, dest & 0x7FF, usage & 0x1F, (usage >> 16) & 0xF))
     return out
+
+
+def refused(blob):
+    """What Windows refuses the shader for, or None: rules DXVK and Wine
+    do not hold it to."""
+    for op, body in walk(blob):
+        if op == 0xFFFE or op == 81 or op == 48 or op == 47:   # comment, def, defi, defb
+            continue
+        if op == 31:
+            dest = body[1]
+            rtype = ((dest >> 28) & 7) | ((dest >> 8) & 0x18)
+            if rtype == 17 and dest & 0x7FF == 0 and dest & 0xC0000:
+                return "vPos has x and y alone"
+            continue
+        reads, relative = {2: set(), 1: set()}, False
+        for i, t in enumerate(body):
+            if relative:                      # the address of the one before
+                relative = False
+                continue
+            relative = bool(t & 0x2000)
+            rtype = ((t >> 28) & 7) | ((t >> 8) & 0x18)
+            if i and rtype in reads:
+                reads[rtype].add(t & 0x7FF)
+        if len(reads[2]) > 1:
+            return "one instruction reads constants %s" % ", ".join("c%d" % r for r in sorted(reads[2]))
+        if len(reads[1]) > 1:
+            return "one instruction reads inputs %s" % ", ".join("v%d" % r for r in sorted(reads[1]))
+    return None
 
 
 def hlsl_members(text):
@@ -272,6 +300,10 @@ def cmd_check():
             print("FAILED: %s is not a whole %s_3_0 shader" % (n, profile))
             bad += 1
             continue
+        why = refused(blob)
+        if why:
+            print("FAILED: Windows makes no shader of %s: %s" % (n, why))
+            bad += 1
         if srchash != dxbc.srchash(shader, defines + [DEFINE]):
             print("FAILED: %s was built from an older %s (run tools/d3d_shaders/compile.sh)" % (n, shader))
             bad += 1

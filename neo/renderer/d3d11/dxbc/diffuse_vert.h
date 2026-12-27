@@ -1,6 +1,6 @@
 /* diffuse.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: vkd3d-compiler 2.1 using vkd3d-shader 2.1
- * source-sha256: cbf189a0aadf8981794ed92279c52e370d5343621fb0b73b58a0d074c3dfb751
+ * source-sha256: bdd55f7b7687c6e6eaef7bd73a2614401fa8d2e1baf1837430b8233fcb7b0ee3
  */
 static const unsigned char dxbc_diffuse_vert[] = {
  0x44, 0x58, 0x42, 0x43, 0x67, 0xca, 0x63, 0xa1, 0x36, 0xcf, 0xd5, 0xa8, 0xd4, 0x26, 0xad, 0x09,

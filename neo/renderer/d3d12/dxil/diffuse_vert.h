@@ -1,6 +1,6 @@
 /* diffuse.vert  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: spirv2dxil (Mesa 25.2.8)
- * source-sha256: cbf189a0aadf8981794ed92279c52e370d5343621fb0b73b58a0d074c3dfb751
+ * source-sha256: bdd55f7b7687c6e6eaef7bd73a2614401fa8d2e1baf1837430b8233fcb7b0ee3
  */
 static const unsigned char dxil_diffuse_vert[] = {
  0x44, 0x58, 0x42, 0x43, 0x38, 0x18, 0x65, 0xb9, 0x42, 0x16, 0xc2, 0xd6, 0x21, 0xa9, 0x98, 0x28,

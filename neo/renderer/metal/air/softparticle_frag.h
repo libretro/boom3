@@ -1,6 +1,6 @@
 /* softparticle_frag - made by tools/metal_shaders/compile.sh, do not edit
  * built by: tools/metal_shaders/gen_air.py, opt of LLVM version 3.5.2
- * source-sha256: faa2c596e6bc53b1e157e5eda50cdaa7f79a0051f8e1c59fa14a6069c25881a8
+ * source-sha256: b35f43b1962c58c8a94564fc32f00b2ca19be9a02b92a67ce27c51ed79beef45
  * varyings: 0:float2 1:float4
  */
 #if TARGET_OS_IPHONE

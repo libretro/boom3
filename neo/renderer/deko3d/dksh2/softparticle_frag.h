@@ -1,6 +1,6 @@
 /* softparticle.frag  - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: uam2 0.1.0 (Mesa 26.3.0 NAK).
- * source-sha256: faa2c596e6bc53b1e157e5eda50cdaa7f79a0051f8e1c59fa14a6069c25881a8
+ * source-sha256: b35f43b1962c58c8a94564fc32f00b2ca19be9a02b92a67ce27c51ed79beef45
  */
 static const unsigned char dksh_softparticle_frag[] = {
  0x44, 0x4b, 0x53, 0x48, 0x18, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00,

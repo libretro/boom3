@@ -1,6 +1,6 @@
 /* softparticle.frag -DDROP=0 - made by tools/d3d_shaders/compile.sh, do not edit
  * built by: uam 1.1.0
- * source-sha256: f6f30be53c898213e8e671eb306f97de30737dc83620ba2946a44bb5f7874d79
+ * source-sha256: ec1cde177b4dea79582f833068a703eb947ec1f55c703e8be98eaf019eb658ae
  */
 static const unsigned char dksh_softparticle_keep_frag[] = {
  0x44, 0x4b, 0x53, 0x48, 0x18, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00,

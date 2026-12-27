@@ -1,6 +1,6 @@
 /* diffuse_vert - made by tools/metal_shaders/compile.sh, do not edit
  * built by: tools/metal_shaders/gen_air.py, opt of LLVM version 3.5.2
- * source-sha256: cbf189a0aadf8981794ed92279c52e370d5343621fb0b73b58a0d074c3dfb751
+ * source-sha256: bdd55f7b7687c6e6eaef7bd73a2614401fa8d2e1baf1837430b8233fcb7b0ee3
  * varyings: 0:float2 1:float4
  */
 #if TARGET_OS_IPHONE
