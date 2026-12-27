@@ -47,6 +47,9 @@ If you have questions concerning this license or the applicable additional terms
 #define CIN_silent	8
 #define CIN_shader	16
 
+// the longest chunk there is, and the header of the one after it
+#define ROQ_CHUNK_SIZE		( 65536 + 8 )
+
 class idCinematicLocal : public idCinematic {
 public:
 							idCinematicLocal();
@@ -107,6 +110,8 @@ private:
 	int						readPos;		// where the next frame starts, in the file
 
 	const byte *			ReadBytes( int bytes );
+	bool					InPictures( const byte *src, int rows, int bytes ) const;
+	const byte *			readEnd;		// of what ReadBytes gave last
 	void					StartPrefetch( void );
 	void					EndPrefetch( void );
 
@@ -187,7 +192,7 @@ void idCinematic::InitCinematic( void ) {
 		ROQ_YY_tab[i] = (int)( (i << 6) | (i >> 2) );
 	}
 
-	file = (byte *)Mem_Alloc( 65536 );
+	file = (byte *)Mem_Alloc( ROQ_CHUNK_SIZE );
 	vq2 = (word *)Mem_Alloc( 256*16*4 * sizeof( word ) );
 	vq4 = (word *)Mem_Alloc( 256*64*4 * sizeof( word ) );
 	vq8 = (word *)Mem_Alloc( 256*256*4 * sizeof( word ) );
@@ -440,8 +445,13 @@ cinData_t idCinematicLocal::ImageForTime( int thisTime ) {
 	}
 
 	if ( buf == NULL ) {
-		while( buf == NULL ) {
+		// (a damaged film that is to go on without an end may have none)
+		for ( int rounds = 0; buf == NULL && status != FMV_EOF && rounds < 2; ) {
+			const int played = RoQPlayed;
 			RoQInterrupt();
+			if ( RoQPlayed <= played ) {
+				rounds++;
+			}
 		}
 	} else {
 		while( (tfps != numQuads && status == FMV_PLAY) ) {
@@ -737,7 +747,15 @@ void idCinematicLocal::blit2_32( byte *src, byte *dst, int spl  ) {
 idCinematicLocal::blitVQQuad32fs
 ==============
 */
+// Whether what moves is in the two pictures, which a damaged film may not say
+bool idCinematicLocal::InPictures( const byte *src, int rows, int bytes ) const {
+	const ptrdiff_t at = src - image;
+
+	return at >= 0 && at + (ptrdiff_t)( rows - 1 ) * samplesPerLine + bytes <= (ptrdiff_t)screenDelta * 2;
+}
+
 void idCinematicLocal::blitVQQuad32fs( byte **status, const unsigned char *data ) {
+	const byte *end = data + RoQFrameSize;
 	unsigned short	newd, celdata, code;
 	unsigned int	index, i;
 
@@ -746,6 +764,10 @@ void idCinematicLocal::blitVQQuad32fs( byte **status, const unsigned char *data 
 	index	= 0;
 
 	do {
+		// what follows is of no code but that nothing changes
+		if ( data >= end ) {
+			return;
+		}
 		if (!newd) {
 			newd = 7;
 			celdata = data[0] + data[1]*256;
@@ -792,7 +814,8 @@ void idCinematicLocal::blitVQQuad32fs( byte **status, const unsigned char *data 
 							data++;
 							break;
 						case	0x4000:										// motion compensation
-							move4_32( status[index] + mcomp[(*data)], status[index], samplesPerLine );
+							if ( InPictures( status[index] + mcomp[(*data)], 4, 16 ) )
+								move4_32( status[index] + mcomp[(*data)], status[index], samplesPerLine );
 							data++;
 							break;
 					}
@@ -800,7 +823,8 @@ void idCinematicLocal::blitVQQuad32fs( byte **status, const unsigned char *data 
 				}
 				break;
 			case	0x4000:													// motion compensation
-				move8_32( status[index] + mcomp[(*data)], status[index], samplesPerLine );
+				if ( InPictures( status[index] + mcomp[(*data)], 8, 32 ) )
+					move8_32( status[index] + mcomp[(*data)], status[index], samplesPerLine );
 				data++;
 				index += 5;
 				break;
@@ -1229,9 +1253,10 @@ filled from iFile.
 */
 const byte *idCinematicLocal::ReadBytes( int bytes ) {
 	const byte *p;
-	if ( bytes > 65536 ) {
-		bytes = 65536;
+	if ( bytes > ROQ_CHUNK_SIZE ) {
+		bytes = ROQ_CHUNK_SIZE;
 	}
+	readEnd = file + bytes;
 	if ( prefetch && !prefetchReady ) {
 		fileSystem->CompleteBackgroundDownloads();
 		if ( prefetch->completed ) {
@@ -1257,6 +1282,7 @@ const byte *idCinematicLocal::ReadBytes( int bytes ) {
 		}
 		p = (byte *)prefetch->file.buffer + readPos;
 		readPos += bytes;
+		readEnd = p + bytes;
 		return p;
 	}
 	if ( iFile ) {
@@ -1471,9 +1497,18 @@ void idCinematicLocal::RoQInterrupt(void) {
 // new frame is ready
 //
 redump:
+	// several chunks can be read at once, and are to be there together
+	if ( RoQFrameSize > 65536 || (ptrdiff_t)RoQFrameSize + 8 > readEnd - framedata ) {
+		status = FMV_EOF;
+		return;
+	}
 	switch(roq_id)
 	{
 		case	ROQ_QUAD_VQ:
+			// none before it is said how large they are
+			if ( numQuads < 0 ) {
+				break;
+			}
 			if ((numQuads&1)) {
 				normalBuffer0 = t[1];
 				RoQPrepMcomp( roqF0, roqF1 );
@@ -1492,6 +1527,14 @@ redump:
 			dirty = true;
 			break;
 		case	ROQ_CODEBOOK:
+			{
+				const int two = roq_flags && ( roq_flags >> 8 ) ? roq_flags >> 8 : 256;
+				const int four = roq_flags ? roq_flags & 255 : 256;
+				if ( two * 6 + four * 4 > (int)RoQFrameSize ) {
+					status = FMV_EOF;
+					return;
+				}
+			}
 			decodeCodeBook( framedata, (unsigned short)roq_flags );
 			break;
 		case	ZA_SOUND_MONO:
@@ -1500,6 +1543,14 @@ redump:
 			break;
 		case	ROQ_QUAD_INFO:
 			if (numQuads == -1) {
+				// whole blocks of 16, and room for them (and for one size only)
+				const int width = framedata[0] + framedata[1] * 256, height = framedata[2] + framedata[3] * 256;
+				if ( width < 16 || height < 16 || ( ( width | height ) & 15 ) || ( width / 16 ) * ( height / 16 ) > ( 32768 - 64 ) / 20
+						|| ( image && ( width != CIN_WIDTH || height != CIN_HEIGHT ) ) ) {
+					common->Warning( "%s is damaged (a picture of %ix%i)", fileName.c_str(), width, height );
+					status = FMV_EOF;
+					return;
+				}
 				readQuadInfo( framedata );
 				setupQuad( 0, 0 );
 			}

@@ -38,11 +38,12 @@ short *wav_resample( void *tables, wavpull_t pull, void *user, int frames,
 {
 	short pulled[WAV_CHUNK * 2];
 	short in[WAV_CHUNK * 2];
-	short out[WAV_CHUNK * 8];	/* covers ratios up to ~4x (11025 -> 44100) */
+	short out[WAV_CHUNK * 8 + 64];	/* what a chunk gets at 4x (11025 -> 44100) */
 	double ratio;
 	short *result;
 	void *re;
 	int cap;
+	int chunk = WAV_CHUNK;
 	int made = 0;
 	int failed = 0;
 
@@ -50,6 +51,16 @@ short *wav_resample( void *tables, wavpull_t pull, void *user, int frames,
 		return NULL;
 	}
 	ratio = (double)outRate / (double)rate;
+	if ( ratio > 4.0 ) {
+		/* (11025 -> 48000 is more already) */
+		chunk = (int)( WAV_CHUNK * 4 / ratio );
+		if ( chunk < 16 ) {
+			return NULL;
+		}
+	}
+	if ( frames > 0x7fffffff / 4 / ratio ) {
+		return NULL;
+	}
 	cap = (int)( frames * ratio ) + 64;
 	result = (short *)malloc( (size_t)cap * channels * sizeof( short ) );
 	if ( !result ) {
@@ -63,7 +74,7 @@ short *wav_resample( void *tables, wavpull_t pull, void *user, int frames,
 
 	for ( ;; ) {
 		struct resampler_data_int16 d;
-		int n = pull( user, pulled, WAV_CHUNK );
+		int n = pull( user, pulled, chunk );
 		int got;
 		int i;
 
@@ -152,7 +163,8 @@ int wav_decode( const void *file, size_t len, void *tables, int outRate, wavdata
 	if ( !audio_transfer_start( at, AUDIO_TYPE_WAV )
 			|| !audio_transfer_is_valid( at, AUDIO_TYPE_WAV )
 			|| !audio_transfer_info( at, AUDIO_TYPE_WAV, &channels, &rate, &frames )
-			|| channels < 1 || channels > 2 || frames == 0 ) {
+			|| channels < 1 || channels > 2 || frames == 0
+			|| rate < 1000 || rate > 384000 || frames > 0x7fffffff / 4 ) {
 		audio_transfer_free( at, AUDIO_TYPE_WAV );
 		return 0;
 	}
