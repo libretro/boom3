@@ -3493,11 +3493,18 @@ bool idEntity::HandleGuiCommands( idEntity *entityGui, const char *cmds ) {
 						}
 						token2 += "::" + token3;
 					}
+					idStr args;
+					if ( com_quake4 && token2.Find( ' ' ) > 0 ) {
+						// what goes with it can be in the same quotes
+						const int gap = token2.Find( ' ' );
+						args = token2.Mid( gap + 1, token2.Length() - gap - 1 );
+						args += " ";
+						token2.CapLength( gap );
+					}
 					const function_t *func = gameLocal.program.FindFunction( token2 );
 					if ( com_quake4 ) {
 						// what goes with it stands behind it, and most of its screens have
 						// a place for one and no name in it
-						idStr args;
 						idToken more;
 						while ( src.ReadToken( &more ) ) {
 							if ( more == ";" ) {
