@@ -77,6 +77,7 @@ const int ZERO_VOLUME = -40;			// volume at zero
 const int DMG_VOLUME = 5;				// volume when taking damage
 const int DEATH_VOLUME = 15;			// volume at death
 
+const int QUAKE4_NOTICE_TIME = 5000;	// its levels count on a notice of an objective being gone by then
 const int SAVING_THROW_TIME = 5000;		// maximum one "saving throw" every five seconds
 
 extern const int ASYNC_PLAYER_INV_AMMO_BITS;
@@ -574,6 +575,7 @@ public:
 	// Quake 4: has the computer on the wrist say so, which is there over the hud
 	void					Quake4Objective( const char *event, const char *title, const char *text, const char *screenshot );
 	void					HideObjective( void );
+	bool					Quake4NoticeOver( void ) const;
 
 	virtual void			ClientPredictionThink( void );
 	virtual void			WriteToSnapshot( idBitMsgDelta &msg ) const;

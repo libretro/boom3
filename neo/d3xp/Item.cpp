@@ -1534,7 +1534,7 @@ void idObjective::Event_GetPlayerPos() {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		playerPos = player->GetPhysics()->GetOrigin();
-		PostEventMS( &EV_HideObjective, com_quake4 ? 4000 : 100, player );
+		PostEventMS( &EV_HideObjective, com_quake4 ? QUAKE4_NOTICE_TIME - 2000 : 100, player );
 	}
 }
 
@@ -1548,7 +1548,9 @@ void idObjective::Event_HideObjective(idEntity *e) {
 	if ( player ) {
 		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
 		if ( com_quake4 || v.Length() > 64.0f ) {
-			player->HideObjective();
+			if ( !com_quake4 || player->Quake4NoticeOver() ) {
+				player->HideObjective();
+			}
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );
@@ -2142,7 +2144,7 @@ void idObjectiveComplete::Event_GetPlayerPos() {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		playerPos = player->GetPhysics()->GetOrigin();
-		PostEventMS( &EV_HideObjective, com_quake4 ? 4000 : 100, player );
+		PostEventMS( &EV_HideObjective, com_quake4 ? QUAKE4_NOTICE_TIME - 2000 : 100, player );
 	}
 }
 
@@ -2157,7 +2159,11 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
 		idVec3 v = player->GetPhysics()->GetOrigin();
 		v -= playerPos;
 		if ( com_quake4 || v.Length() > 64.0f ) {
-			player->HudEvent( "closeObjective" );
+			if ( !com_quake4 ) {
+				player->HudEvent( "closeObjective" );
+			} else if ( player->Quake4NoticeOver() ) {
+				player->HideObjective();
+			}
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );

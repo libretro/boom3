@@ -455,6 +455,11 @@ reference frames stay the same.
   lift is on is in it.
 - **Nothing a level's screen says may end the game.** Most have a place for
   a script and no name in it.
+  A script can have what goes with it in the same quotes, with a space between
+  (`runScript`, `idEntity::HandleGuiCommands`).
+- **A notice of an objective lasts five seconds** (`QUAKE4_NOTICE_TIME`):
+  levels wait that long before the next. `guis/wristcomm.gui` closes the kind
+  that came last only, so the other is closed before one comes up.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

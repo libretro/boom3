@@ -10805,6 +10805,14 @@ void idPlayer::Quake4Objective( const char *event, const char *title, const char
 	if ( !objectiveSystem ) {
 		return;
 	}
+	// its screen closes the kind of notice that came last and no other: one of
+	// another kind that is still up would stay up
+	const char *up = objectiveSystem->State().GetString( "quake4_notice" );
+	if ( up[ 0 ] && idStr::Icmp( up, event ) ) {
+		objectiveSystem->HandleNamedEvent( "closeObjective" );
+	}
+	objectiveSystem->SetStateString( "quake4_notice", event );
+	objectiveSystem->SetStateInt( "quake4_noticeTime", gameLocal.time );
 	objectiveSystem->SetStateString( "objectivetitle", title );
 	objectiveSystem->SetStateString( "objectivetext", text );
 	objectiveSystem->SetStateString( "screenshot", screenshot );
@@ -10870,9 +10878,26 @@ void idPlayer::HideObjective( void ) {
 
 	if ( com_quake4 && objectiveSystem ) {
 		objectiveSystem->HandleNamedEvent( "closeObjective" );
+		objectiveSystem->SetStateString( "quake4_notice", "" );
 	}
 	hud->HandleNamedEvent( "closeObjective" );
 	objectiveUp = false;
+}
+
+/*
+==============
+idPlayer::Quake4NoticeOver
+
+The notice that is up has had its time: false when a newer one has taken the
+place of the one that asks
+==============
+*/
+bool idPlayer::Quake4NoticeOver( void ) const {
+	if ( !objectiveSystem ) {
+		return true;
+	}
+	const int shown = gameLocal.time - objectiveSystem->State().GetInt( "quake4_noticeTime" );
+	return shown < 0 || shown >= QUAKE4_NOTICE_TIME - 100;
 }
 
 /*
