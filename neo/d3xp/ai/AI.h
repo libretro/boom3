@@ -554,6 +554,7 @@ protected:
 	void					Event_Quake4OrderNear( void );
 	void					Event_Quake4OrderDone( void );
 	void					Event_Quake4RunKey( const char *keyName );
+	void					Quake4Begins( void );
 	void					Event_ScriptedAnim( const char *animName, float blendFrames, float loop, float endWithIdle );
 	void					Event_ScriptedMove( idEntity *ent, float minDist, float endWithIdle );
 	void					Event_ScriptedFace( idEntity *ent, float endWithIdle );

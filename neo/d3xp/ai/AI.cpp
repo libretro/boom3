@@ -1011,8 +1011,8 @@ void idAI::Spawn( void ) {
 
 	if ( com_quake4 ) {
 		Quake4Init();
-		if ( spawnArgs.GetString( "script_init" )[ 0 ] ) {
-			PostEventMS( &AI_Quake4RunKey, 0, "script_init" );
+		if ( !IsHidden() ) {
+			Quake4Begins();
 		}
 	}
 }
@@ -3207,6 +3207,17 @@ void idAI::FlyMove( void ) {
 	physicsObj.UseVelocityMove( false );
 	physicsObj.SetDelta( vec3_zero );
 	physicsObj.ForceDeltaMove( disableGravity || quake4Mind.order_through != 0 );
+	if ( com_quake4 && allowMove && move.moveCommand < NUM_NONMOVING_COMMANDS ) {
+		// where it does not fly of itself an animation can take it along: out of
+		// what it was shut in, or out of a shot's way
+		idVec3 along;
+		GetMoveDelta( viewAxis, viewAxis, along );
+		if ( along.LengthSqr() > 0.0001f ) {
+			trace_t tr;
+			physicsObj.ClipTranslation( tr, along, NULL );
+			physicsObj.Translate( along * tr.fraction );
+		}
+	}
 	RunPhysics();
 
 	monsterMoveResult_t	moveResult = physicsObj.GetMoveResult();
@@ -4732,6 +4743,9 @@ idAI::Show
 */
 void idAI::Show( void ) {
 	idActor::Show();
+	if ( com_quake4 ) {
+		Quake4Begins();
+	}
 	if ( spawnArgs.GetBool( "big_monster" ) ) {
 		physicsObj.SetContents( 0 );
 	} else if ( use_combat_bbox ) {

@@ -916,7 +916,7 @@ const char * const quake4_script_text[] = {
 	"\t\tquake4OrderFace();\n",
 	"\t\tgiveUp = sys.getTime() + 2;\n",
 	"\t\twaitFrame();\n",
-	"\t\twhile( !facingIdeal() && sys.getTime() < giveUp ) {\n",
+	"\t\twhile( ( !facingIdeal() || !AI_MOVE_DONE ) && sys.getTime() < giveUp ) {\n",
 	"\t\t\twaitFrame();\n",
 	"\t\t}\n",
 	"\t\tisActing = true;\n",

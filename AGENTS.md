@@ -433,6 +433,13 @@ reference frames stay the same.
 - **A blast** counts a character once: his head is an entity of its own and is
   left out when his body is in reach. What it pushes the player with is
   bounded in `idPlayer::Damage`; the game's own numbers go up to 150000.
+- **`script_init` runs when a character is there**, so for one with `hide`
+  when it comes out (`idAI::Quake4Begins`): it jumps out of somewhere then,
+  or begins a fight.
+- **One that flies goes where its animation takes it** while it has no way of
+  its own (`idAI::FlyMove`), such as out of a casket.
+- **A scripted jump begins right on its mark**: windows are as wide as those
+  who go through them.
 - **A door told to open twice at once opens.** Levels target both halves of
   a pair, and the halves are one team (`idMover_Binary::Use_BinaryMover`).
 - **The end of the game** is `guis/gameover.gui` over the last level, whose

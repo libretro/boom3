@@ -3937,6 +3937,15 @@ void idAI::Event_Quake4OrderMove( void ) {
 
 void idAI::Event_Quake4OrderFace( void ) {
 	if ( quake4Mind.order_kind == QUAKE4_AI_ORDER_JUMP ) {
+		const idEntity *mark = quake4OrderEnt.GetEntity();
+		if ( mark ) {
+			// a window it goes through can be no wider than it is
+			idVec3 to = mark->GetPhysics()->GetOrigin();
+			to.z = physicsObj.GetOrigin().z;
+			if ( ( to - physicsObj.GetOrigin() ).LengthFast() < 32.0f ) {
+				SlideToPosition( to, 0.2f );
+			}
+		}
 		TurnToward( quake4Mind.order_distance );
 		return;
 	}
@@ -3953,6 +3962,15 @@ void idAI::Event_Quake4OrderNear( void ) {
 void idAI::Event_Quake4OrderDone( void ) {
 	Quake4OutOfThrough();
 	quake4_ai_order_done( &quake4Mind );
+}
+
+// The script a level begins it with runs once, when it is there: one that is
+// hidden at first jumps out, or calls for others, only when it comes out
+void idAI::Quake4Begins( void ) {
+	if ( spawnArgs.GetString( "script_init" )[ 0 ] && !spawnArgs.GetBool( "quake4_begun" ) ) {
+		spawnArgs.SetBool( "quake4_begun", true );
+		PostEventMS( &AI_Quake4RunKey, 0, "script_init" );
+	}
 }
 
 void idAI::Event_Quake4RunKey( const char *keyName ) {
@@ -4031,7 +4049,8 @@ void idAI::Event_ScriptedFace( idEntity *ent, float endWithIdle ) {
 
 void idAI::Event_ScriptedJumpDown( float yaw ) {
 	if ( animator.HasAnim( "jumpdown_start" ) ) {
-		Quake4Order( QUAKE4_AI_ORDER_JUMP, NULL, "jumpdown", false, true, 0.0f, yaw );
+		// the place it was sent to before is the one to jump from
+		Quake4Order( QUAKE4_AI_ORDER_JUMP, quake4OrderEnt.GetEntity(), "jumpdown", false, true, 0.0f, yaw );
 	}
 }
 
