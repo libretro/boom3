@@ -40,7 +40,8 @@ typedef enum {
 	QUAKE4_AI_MELEE,		/* first, where in reach */
 	QUAKE4_AI_SPECIAL,		/* the leaps, grenades and the like */
 	QUAKE4_AI_RANGED,
-	QUAKE4_AI_EVADE			/* gets out of the way, when it was hit */
+	QUAKE4_AI_EVADE,		/* gets out of the way, when it was hit */
+	QUAKE4_AI_KINDS
 } quake4_ai_kind_t;
 
 /* Some can only be done on the ground, or in the air, by one that has both */
@@ -187,6 +188,12 @@ typedef struct {
 	int					cover_until;
 	int					cover_next;			/* looks for one again */
 	int					cover_seen;			/* when it could last shoot from there */
+	int					hide_next;			/* not again before then */
+	int					hide_until;
+	int					rush_said;
+	int					timer_delay[QUAKE4_AI_KINDS];	/* between any two of a kind, from the end of one on */
+	int					timer_ready[QUAKE4_AI_KINDS];
+	int					action_doing;		/* the last it chose, from 1 on, until it asks again */
 } quake4_ai_mind_t;
 
 /* Where a level wants a character to stay: in some distance of a place, or
@@ -237,6 +244,16 @@ const char *quake4_ai_where( const float *forward, const float *left, const floa
 /* How often something comes, in ms: "least,most", or one number about which it
  * is. 0 where the text says nothing of it. */
 int quake4_ai_rate( const char *text, int *least, int *most );
+
+/* How close it comes before it stands and shoots, 0 for all of the way: one
+ * that only rushes does, and one that can do both does so with an enemy that
+ * is nearer than aggressive. reach is what its weapon has, most how far off
+ * it wants to be at the most, 0 for not said. */
+float quake4_ai_stand( int ranged, int rush, float range, float aggressive, float most, float reach );
+
+/* Time to get out of sight: an enemy it sees and has no way to hurt, or
+ * little health left */
+int quake4_ai_hides( int seen, int helpless, int health, int max_health );
 
 /* The name the defs have for an action, or NULL past the last */
 const char *quake4_ai_action_name( int action );

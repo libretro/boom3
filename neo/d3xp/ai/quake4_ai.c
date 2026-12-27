@@ -133,11 +133,18 @@ void quake4_ai_enable( quake4_ai_mind_t *mind, int action, float min_range, floa
 int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_seen, int hurt ) {
 	int i;
 
+	if ( mind->action_doing ) {
+		/* it is done with that one */
+		const quake4_ai_kind_t did = quake4_ai_table[mind->action_doing - 1].kind;
+
+		mind->timer_ready[did] = now + mind->timer_delay[did];
+		mind->action_doing = 0;
+	}
 	for ( i = 0; i < QUAKE4_AI_ACTIONS; i++ ) {
 		quake4_ai_action_t *a = &mind->mind_actions[i];
 		const quake4_ai_kind_t kind = quake4_ai_table[i].kind;
 
-		if ( !a->action_enabled || now < a->action_ready ) {
+		if ( !a->action_enabled || now < a->action_ready || now < mind->timer_ready[kind] ) {
 			continue;
 		}
 		if ( kind == QUAKE4_AI_MELEE && mind->mind_boss.boss_air ) {
@@ -159,6 +166,7 @@ int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_se
 		if ( quake4_ai_random( mind ) >= a->action_chance ) {
 			continue;
 		}
+		mind->action_doing = i + 1;
 		return i;
 	}
 	return -1;
@@ -255,6 +263,17 @@ void quake4_ai_spawner_came( quake4_ai_spawner_t *spawner, int now, int count ) 
 		spawner->spawner_on--;
 	}
 	spawner->spawner_next = now + spawner->spawner_delay;
+}
+
+float quake4_ai_stand( int ranged, int rush, float range, float aggressive, float most, float reach ) {
+	if ( rush && ( !ranged || range < aggressive ) ) {
+		return 0.0f;
+	}
+	return most > 0.0f && most < reach ? most : reach;
+}
+
+int quake4_ai_hides( int seen, int helpless, int health, int max_health ) {
+	return seen && ( helpless || health * 3 < max_health );
 }
 
 const char *quake4_ai_where( const float *forward, const float *left, const float *way ) {

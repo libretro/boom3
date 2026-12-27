@@ -535,6 +535,8 @@ protected:
 	bool					Quake4FindCover( void );
 	bool					Quake4CoverShows( const quake4_cover_t &cover, int side ) const;
 	void					Event_Quake4Cover( int step );
+	float					Quake4Stand( void ) const;
+	void					Event_Quake4Hide( int step );
 	void					Event_Quake4CoverAnim( void );
 	virtual void			Event_GetPainAnim( void );
 	void					Event_Quake4Follow( void );

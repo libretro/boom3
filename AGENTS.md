@@ -478,6 +478,11 @@ reference frames stay the same.
   which way it covers, and where one can lean out: 2 left, 4 right, 8 over
   it. `quake4_cover.c` judges the places, `idAI::Quake4FindCover` picks one
   that nobody has and that it can shoot from, `state_Cover` fights from it.
+- **How they fight** is in `attackRange`, `aggressiveRange` and `tactical_*`
+  (`idAI::Quake4Stand`): one with no `tactical_ranged` runs at its enemy, one
+  that can do both does so within `aggressiveRange`, the others stand where
+  `attackRange` ends. `actionTimer_*_rate` is between any two attacks of a
+  kind, from the end of one on: that is what has one run between its shots.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

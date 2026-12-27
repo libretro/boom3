@@ -198,6 +198,7 @@ const idEventDef AI_Quake4Prey( "quake4Prey", NULL, 'e' );
 const idEventDef AI_Quake4Tether( "quake4Tether", NULL, 'd' );
 const idEventDef AI_Quake4Order( "quake4Order", "d", 'd' );
 const idEventDef AI_Quake4Cover( "quake4Cover", "d", 'd' );
+const idEventDef AI_Quake4Hide( "quake4Hide", "d", 'd' );
 const idEventDef AI_Quake4CoverAnim( "quake4CoverAnim", NULL, 's' );
 const idEventDef AI_Quake4OrderAnim( "quake4OrderAnim", NULL, 's' );
 const idEventDef AI_Quake4OrderMove( "quake4OrderMove" );
@@ -245,6 +246,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4Action,						idAI::Event_Quake4Action )
 	EVENT( AI_Quake4Lock,					idAI::Quake4Lock )
 	EVENT( AI_Quake4Cover,						idAI::Event_Quake4Cover )
+	EVENT( AI_Quake4Hide,						idAI::Event_Quake4Hide )
 	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
@@ -3079,6 +3081,9 @@ What its keys say it can do, also when a script changes one
 void idAI::Quake4ReadActions( void ) {
 	const char *actionName;
 
+	quake4Mind.timer_delay[ QUAKE4_AI_SPECIAL ] = SEC2MS( spawnArgs.GetFloat( "actionTimer_specialAttack_rate" ) );
+	quake4Mind.timer_delay[ QUAKE4_AI_RANGED ] = SEC2MS( spawnArgs.GetFloat( "actionTimer_rangedAttack_rate" ) );
+	quake4Mind.timer_delay[ QUAKE4_AI_EVADE ] = SEC2MS( spawnArgs.GetFloat( "actionTimer_evade_rate" ) );
 	for ( int i = 0; ( actionName = quake4_ai_action_name( i ) ) != NULL; i++ ) {
 		const idStr key = va( "action_%s", actionName );
 		const int ready = quake4Mind.mind_actions[ i ].action_ready;
@@ -3881,9 +3886,94 @@ void idAI::Event_GetPainAnim( void ) {
 	idThread::ReturnString( painAnim.Length() ? painAnim.c_str() : "pain" );
 }
 
+// How near it goes to its enemy, by what its def says of the way it fights
+float idAI::Quake4Stand( void ) const {
+	const idActor *foe = enemy.GetEntity();
+	float least = 0.0f, most = 0.0f;
+
+	if ( spawnArgs.GetBool( "forceRush" ) ) {
+		return 0.0f;	// it goes on until they touch
+	}
+	sscanf( spawnArgs.GetString( "attackRange" ), "%f %f", &least, &most );
+	// one that has cover to fight from does not run at anybody
+	return quake4_ai_stand( spawnArgs.GetBool( "tactical_ranged", "1" ), spawnArgs.GetBool( "tactical_rush" ) && !spawnArgs.GetBool( "tactical_cover" ),
+		foe ? ( foe->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast() : idMath::INFINITY,
+		spawnArgs.GetFloat( "aggressiveRange" ), most, 0.75f * quake4_ai_reach( &quake4Mind ) );
+}
+
 void idAI::Event_Quake4Reach( void ) {
-	// or it goes on until they touch
-	idThread::ReturnFloat( spawnArgs.GetBool( "forceRush" ) ? 0.0f : 0.75f * quake4_ai_reach( &quake4Mind ) );
+	const float stand = Quake4Stand();
+
+	if ( stand <= 0.0f && gameLocal.time >= quake4Mind.rush_said && AI_ENEMY_VISIBLE && spawnArgs.GetBool( "tactical_rush" ) ) {
+		quake4Mind.rush_said = gameLocal.time + 8000;
+		Quake4Says( "lipsync_rush", spawnArgs.GetFloat( "announceRate", "0.3" ) );
+	}
+	idThread::ReturnFloat( stand );
+}
+
+/*
+=====================
+idAASQuake4Hidden
+
+The nearest place with something between it and its enemy
+=====================
+*/
+class idAASQuake4Hidden : public idAASCallback {
+public:
+	idAASQuake4Hidden( const idAI *_self, const idActor *_foe, float _least, float _most ) : self( _self ), foe( _foe ), least( _least ), most( _most ), traces( 24 ) {}
+
+	virtual bool TestArea( const idAAS *aas, int areaNum ) {
+		const idVec3 place = aas->AreaCenter( areaNum );
+		trace_t trace;
+
+		if ( traces <= 0 || ( place - self->GetPhysics()->GetOrigin() ).LengthSqr() > Square( most )
+				|| ( place - foe->GetPhysics()->GetOrigin() ).LengthSqr() < Square( least ) ) {
+			return false;
+		}
+		traces--;
+		gameLocal.clip.TracePoint( trace, place + self->EyeOffset(), foe->GetEyePosition(), MASK_SOLID | CONTENTS_OPAQUE, self );
+		return trace.fraction < 1.0f && trace.c.entityNum != foe->entityNumber;
+	}
+
+private:
+	const idAI *			self;
+	const idActor *			foe;
+	float					least;
+	float					most;
+	int						traces;		// so many and no more at a time
+};
+
+/*
+=====================
+idAI::Event_Quake4Hide
+
+Out of its enemy's sight for a while. 0 is whether to, 1 whether to go on
+=====================
+*/
+void idAI::Event_Quake4Hide( int step ) {
+	const idActor *foe = enemy.GetEntity();
+	float least = 150.0f, most = 750.0f;
+	int result = 0;
+
+	if ( step == 1 ) {
+		idThread::ReturnInt( foe && gameLocal.time < quake4Mind.hide_until );
+		return;
+	}
+	if ( foe && gameLocal.time >= quake4Mind.hide_next && spawnArgs.GetBool( "tactical_hide" ) && aas && move.moveType != MOVETYPE_FLY && !quake4Mind.move_none
+			&& !quake4Tether.GetEntity() && !quake4Leader.GetEntity()
+			&& quake4_ai_hides( AI_ENEMY_VISIBLE, AI_DEST_UNREACHABLE && quake4_ai_reach( &quake4Mind ) <= 0.0f, health, spawnArgs.GetInt( "health" ) ) ) {
+		quake4Mind.hide_next = gameLocal.time + 12000 + gameLocal.random.RandomInt( 8000 );
+		sscanf( spawnArgs.GetString( "hideRange" ), "%f %f", &least, &most );
+		idAASQuake4Hidden hidden( this, foe, least, most );
+		aasGoal_t goal;
+		const idVec3 &org = physicsObj.GetOrigin();
+		if ( aas->FindNearestGoal( goal, PointReachableAreaNum( org ), org, foe->GetPhysics()->GetOrigin(), travelFlags, NULL, 0, hidden )
+				&& MoveToPosition( goal.origin ) && move.moveStatus == MOVE_STATUS_MOVING ) {
+			quake4Mind.hide_until = gameLocal.time + 6000;
+			result = 1;
+		}
+	}
+	idThread::ReturnInt( result );
 }
 
 /*
