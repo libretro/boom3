@@ -710,6 +710,11 @@ void idRenderModelStatic::FinishSurfaces() {
 	}
 }
 
+/* NULL if there is none of the number that it says */
+static aseMaterial_t *ASE_Material( const struct aseModel_s *ase, const aseObject_t *object ) {
+	return object->materialRef >= 0 && object->materialRef < ase->materials.Num() ? ase->materials[object->materialRef] : NULL;
+}
+
 /*
 =================
 idRenderModelStatic::ConvertASEToModelSurfaces
@@ -772,8 +777,8 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 		for ( i = 0 ; i < ase->objects.Num() ; i++ ) {
 			mergeTo[i] = i;
 			object = ase->objects[i];
-			material = ase->materials[object->materialRef];
-			surf.shader = declManager->FindMaterial( material->name );
+			material = ASE_Material( ase, object );
+			surf.shader = declManager->FindMaterial( material ? material->name : NULL );
 			surf.id = this->NumSurfaces();
 			this->AddSurface( surf );
 		}
@@ -781,8 +786,8 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 		// search for material matches
 		for ( i = 0 ; i < ase->objects.Num() ; i++ ) {
 			object = ase->objects[i];
-			material = ase->materials[object->materialRef];
-			im1 = declManager->FindMaterial( material->name );
+			material = ASE_Material( ase, object );
+			im1 = declManager->FindMaterial( material ? material->name : NULL );
 			if ( im1->IsDiscrete() ) {
 				// flares, autosprites, etc
 				j = this->NumSurfaces();
@@ -814,7 +819,7 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 	for ( objectNum = 0 ; objectNum < ase->objects.Num() ; objectNum++ ) {
 		object = ase->objects[objectNum];
 		mesh = &object->mesh;
-		material = (ase->materials.Num() > object->materialRef) ? ase->materials[object->materialRef] : NULL;
+		material = ASE_Material( ase, object );
 		im1 = declManager->FindMaterial( material ? material->name : NULL );
 
 		bool normalsParsed = mesh->normalsParsed;
@@ -981,7 +986,7 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 			textureSin = 0.0f;
 			textureCos = 1.0f;
 		} else {
-			material = ase->materials[object->materialRef];
+			material = ASE_Material( ase, object );
 			uOffset = -material->uOffset;
 			vOffset = material->vOffset;
 			uTiling = material->uTiling;

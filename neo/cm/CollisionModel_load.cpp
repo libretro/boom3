@@ -1430,14 +1430,23 @@ cm_polygon_t *idCollisionModelManagerLocal::TryMergePolygons( cm_model_t *model,
 	}
 	if ( p1AfterShare < p1BeforeShare ) {
 		for ( i = p1AfterShare + (!keep2); i <= p1BeforeShare - (!keep1); i++ ) {
+			if ( newNumEdges >= CM_MAX_POLYGON_EDGES - 1 ) {
+				return NULL;		// too many for one
+			}
 			newEdges[newNumEdges++] = p1->edges[i];
 		}
 	}
 	else {
 		for ( i = p1AfterShare + (!keep2); i < p1->numEdges; i++ ) {
+			if ( newNumEdges >= CM_MAX_POLYGON_EDGES - 1 ) {
+				return NULL;		// too many for one
+			}
 			newEdges[newNumEdges++] = p1->edges[i];
 		}
 		for ( i = 0; i <= p1BeforeShare - (!keep1); i++ ) {
+			if ( newNumEdges >= CM_MAX_POLYGON_EDGES - 1 ) {
+				return NULL;		// too many for one
+			}
 			newEdges[newNumEdges++] = p1->edges[i];
 		}
 	}
@@ -1446,14 +1455,23 @@ cm_polygon_t *idCollisionModelManagerLocal::TryMergePolygons( cm_model_t *model,
 	}
 	if ( p2AfterShare < p2BeforeShare ) {
 		for ( i = p2AfterShare + (!keep1); i <= p2BeforeShare - (!keep2); i++ ) {
+			if ( newNumEdges >= CM_MAX_POLYGON_EDGES - 1 ) {
+				return NULL;		// too many for one
+			}
 			newEdges[newNumEdges++] = p2->edges[i];
 		}
 	}
 	else {
 		for ( i = p2AfterShare + (!keep1); i < p2->numEdges; i++ ) {
+			if ( newNumEdges >= CM_MAX_POLYGON_EDGES - 1 ) {
+				return NULL;		// too many for one
+			}
 			newEdges[newNumEdges++] = p2->edges[i];
 		}
 		for ( i = 0; i <= p2BeforeShare - (!keep2); i++ ) {
+			if ( newNumEdges >= CM_MAX_POLYGON_EDGES - 1 ) {
+				return NULL;		// too many for one
+			}
 			newEdges[newNumEdges++] = p2->edges[i];
 		}
 	}
@@ -3731,6 +3749,11 @@ bool idCollisionModelManagerLocal::TrmFromModel( const cm_model_t *model, idTrac
 	if ( model->numVertices > MAX_TRACEMODEL_VERTS ) {
 		common->Printf( "idCollisionModelManagerLocal::TrmFromModel: model %s has too many vertices.\n", model->name.c_str() );
 		PrintModelInfo( model );
+		return false;
+	}
+
+	if ( !model->vertices || !model->edges || model->numEdges < 1 ) {
+		common->Printf( "idCollisionModelManagerLocal::TrmFromModel: model %s is empty.\n", model->name.c_str() );
 		return false;
 	}
 

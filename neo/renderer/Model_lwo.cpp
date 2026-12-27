@@ -1011,7 +1011,13 @@ void *getbytes( idFile *fp, int size )
 	  flen = FLEN_ERROR;
 	  return NULL;
    }
-   data = Mem_ClearedAlloc( size );
+   /* no more than there is, and zeros after it, where a damaged file's last
+	* string or number ends */
+   if ( size > fp->Length() - fp->Tell() ) {
+	  flen = FLEN_ERROR;
+	  return NULL;
+   }
+   data = Mem_ClearedAlloc( size + 16 );
    if ( !data ) {
 	  flen = FLEN_ERROR;
 	  return NULL;
@@ -1422,6 +1428,25 @@ void lwFreeObject( lwObject *object )
 
 /*
 ======================================================================
+lwCheckPolygonPoints()
+
+Returns 0 if a polygon has a point that there is not.
+====================================================================== */
+
+static int lwCheckPolygonPoints( const lwPointList *point, const lwPolygonList *polygon )
+{
+   int i, j;
+
+   for ( i = 0; i < polygon->count; i++ )
+	  for ( j = 0; j < polygon->pol[ i ].nverts; j++ )
+		 if ( polygon->pol[ i ].v[ j ].index < 0 || polygon->pol[ i ].v[ j ].index >= point->count )
+			return 0;
+   return 1;
+}
+
+
+/*
+======================================================================
 lwGetObject()
 
 Returns the contents of a LightWave object, given its filename, or
@@ -1504,6 +1529,8 @@ lwObject *lwGetObject( const char *filename, unsigned int *failID, int *failpos 
    /* process chunks as they're encountered */
 
    while ( 1 ) {
+	  /* (a negative one would lead back) */
+	  if ( cksize < 0 || cksize > fp->Length() - fp->Tell() ) goto Fail;
 	  cksize += cksize & 1;
 
 	  switch ( id )
@@ -1623,6 +1650,7 @@ lwObject *lwGetObject( const char *filename, unsigned int *failID, int *failpos 
 
    layer = object->layer;
    while ( layer ) {
+	  if ( !lwCheckPolygonPoints( &layer->point, &layer->polygon )) goto Fail;
 	  lwGetBoundingBox( &layer->point, layer->bbox );
 	  lwGetPolyNormals( &layer->point, &layer->polygon );
 	  if ( !lwGetPointPolygons( &layer->point, &layer->polygon )) goto Fail;
@@ -1702,7 +1730,7 @@ static int add_clip( char *s, lwClip **clist, int *nclips )
    clip->saturation.val = 1.0f;
    clip->gamma.val = 1.0f;
 
-   if ( (p = strstr( s, "(sequence)" ))) {
+   if ( (p = strstr( s, "(sequence)" )) && p > s ) {
 	  p[ -1 ] = 0;
 	  clip->type = ID_ISEQ;
 	  clip->source.seq.prefix = s;
@@ -1853,6 +1881,7 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
    /* name */
 
    surf->name = getS0( fp );
+   if ( !surf->name ) goto Fail;
 
    /* first subchunk header */
 
@@ -1865,6 +1894,17 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
    while ( 1 ) {
 	  sz += sz & 1;
 	  set_flen( 0 );
+
+	  /* these are about a texture that came before */
+	  switch ( id ) {
+		 case ID_TFLG: case ID_TSIZ: case ID_TCTR: case ID_TFAL: case ID_TVEL:
+		 case ID_TCLR: case ID_TVAL: case ID_TAMP: case ID_TIMG: case ID_TAAS:
+		 case ID_TREF: case ID_TOPC: case ID_TFP0: case ID_TFP1:
+			if ( !tex ) goto Fail;
+			break;
+		 default:
+			break;
+	  }
 
 	  switch ( id ) {
 		 case ID_COLR:
@@ -1925,6 +1965,7 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
 
 		 case ID_RIMG:
 			s = getS0( fp );
+			if ( !s ) goto Fail;
 			surf->reflection.cindex = add_clip( s, &obj->clip, &obj->nclips );
 			surf->reflection.options = 3;
 			break;
@@ -1943,42 +1984,49 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
 
 		 case ID_BTEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->bump.tex, tex );
 			break;
 
 		 case ID_CTEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->color.tex, tex );
 			break;
 
 		 case ID_DTEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->diffuse.tex, tex );
 			break;
 
 		 case ID_LTEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->luminosity.tex, tex );
 			break;
 
 		 case ID_RTEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->reflection.val.tex, tex );
 			break;
 
 		 case ID_STEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->specularity.tex, tex );
 			break;
 
 		 case ID_TTEX:
 			s = (char*)getbytes( fp, sz );
+			if ( !s ) goto Fail;
 			tex = get_texture( s );
 			lwListAdd( (void**)&surf->transparency.val.tex, tex );
 			break;
@@ -1997,6 +2045,7 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
 
 			if ( flags &  8 ) tex->tmap.coord_sys = 1;
 			if ( flags & 16 ) tex->negative = 1;
+			if ( tex->type != ID_IMAP ) break;
 			if ( flags & 32 ) tex->param.imap.pblend = 1;
 			if ( flags & 64 ) {
 			   tex->param.imap.aa_strength = 1.0f;
@@ -2033,7 +2082,8 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
 			break;
 
 		 case ID_TVAL:
-			tex->param.proc.value[ 0 ] = getI2( fp ) / 256.0f;
+			if ( tex->type == ID_PROC )
+			   tex->param.proc.value[ 0 ] = getI2( fp ) / 256.0f;
 			break;
 
 		 case ID_TAMP:
@@ -2043,10 +2093,14 @@ lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )
 
 		 case ID_TIMG:
 			s = getS0( fp );
-			tex->param.imap.cindex = add_clip( s, &obj->clip, &obj->nclips );
+			if ( !s ) goto Fail;
+			i = add_clip( s, &obj->clip, &obj->nclips );
+			if ( tex->type == ID_IMAP )
+			   tex->param.imap.cindex = i;
 			break;
 
 		 case ID_TAAS:
+			if ( tex->type != ID_IMAP ) break;
 			tex->param.imap.aa_strength = getF4( fp );
 			tex->param.imap.aas_flags = 1;
 			break;
@@ -2152,9 +2206,14 @@ int lwGetPolygons5( idFile *fp, int cksize, lwPolygonList *plist, int ptoffset )
 	  nv = sgetU2( &bp );
 	  nverts += nv;
 	  npols++;
+	  if ( 2 * nv + 2 > buf + cksize - bp ) goto Fail;
 	  bp += 2 * nv;
 	  i = sgetI2( &bp );
 	  if ( i < 0 ) bp += 2;      /* detail polygons */
+   }
+   if ( !npols ) {
+	  Mem_Free( buf );
+	  return 1;
    }
 
    if ( !lwAllocPolygons( plist, npols, nverts ))
@@ -2273,6 +2332,8 @@ lwObject *lwGetObject5( const char *filename, unsigned int *failID, int *failpos
    /* process chunks as they're encountered */
 
    while ( 1 ) {
+	  /* (a negative one would lead back) */
+	  if ( cksize < 0 || cksize > fp->Length() - fp->Tell() ) goto Fail2;
 	  cksize += cksize & 1;
 
 	  switch ( id )
@@ -2320,6 +2381,7 @@ lwObject *lwGetObject5( const char *filename, unsigned int *failID, int *failpos
    fileSystem->CloseFile( fp );
    fp = NULL;
 
+   if ( !lwCheckPolygonPoints( &layer->point, &layer->polygon )) goto Fail2;
    lwGetBoundingBox( &layer->point, layer->bbox );
    lwGetPolyNormals( &layer->point, &layer->polygon );
    if ( !lwGetPointPolygons( &layer->point, &layer->polygon )) goto Fail2;
@@ -2549,8 +2611,14 @@ int lwGetPolygons( idFile *fp, int cksize, lwPolygonList *plist, int ptoffset )
 	  nv &= 0x03FF;
 	  nverts += nv;
 	  npols++;
-	  for ( i = 0; i < nv; i++ )
+	  for ( i = 0; i < nv; i++ ) {
+		 if ( bp >= buf + cksize - 4 ) goto Fail;
 		 j = sgetVX( &bp );
+	  }
+   }
+   if ( !npols ) {
+	  Mem_Free( buf );
+	  return 1;
    }
 
    if ( !lwAllocPolygons( plist, npols, nverts ))
@@ -2681,7 +2749,8 @@ int lwResolvePolySurfaces( lwPolygonList *polygon, lwTagList *tlist,
    int i;
    ptrdiff_t index;
 
-   if ( tlist->count == 0 ) return 1;
+   /* (what they have so far is a number, and nothing it could be of) */
+   if ( tlist->count == 0 ) return polygon->count == 0;
 
    s = (lwSurface**)Mem_ClearedAlloc( tlist->count * sizeof( lwSurface * ) );
    if ( !s ) return 0;
@@ -2699,7 +2768,10 @@ int lwResolvePolySurfaces( lwPolygonList *polygon, lwTagList *tlist,
 
    for ( i = 0; i < polygon->count; i++ ) {
 	  index = ( ptrdiff_t ) polygon->pol[ i ].surf;
-	  if ( index < 0 || index > tlist->count ) return 0;
+	  if ( index < 0 || index >= tlist->count ) {
+		 Mem_Free( s );
+		 return 0;
+	  }
 	  if ( !s[ index ] ) {
 		 s[ index ] = lwDefaultSurface();
 		 if ( !s[ index ] ) return 0;
@@ -2838,7 +2910,12 @@ int lwGetTags( idFile *fp, int cksize, lwTagList *tlist )
 
 	bp = buf;
 	for ( i = 0; i < ntags; i++ )
+	{
 		tlist->tag[ i + tlist->offset ] = sgetS0( (unsigned char**)&bp );
+		/* one without letters is a name as well */
+		if ( !tlist->tag[ i + tlist->offset ] )
+			tlist->tag[ i + tlist->offset ] = (char*)Mem_ClearedAlloc( 2 );
+	}
 
 	Mem_Free( buf );
 	return 1;
@@ -2876,7 +2953,7 @@ int lwGetPolygonTags( idFile *fp, int cksize, lwTagList *tlist, lwPolygonList *p
 		i = getVX( fp ) + plist->offset;
 		j = getVX( fp ) + tlist->offset;
 		rlen = get_flen();
-		if ( rlen < 0 || rlen > cksize ) return 0;
+		if ( rlen < 0 || rlen > cksize || i < 0 || i >= plist->count ) return 0;
 
 		switch ( type ) {
 			case ID_SURF:  plist->pol[ i ].surf = ( lwSurface * ) j;  break;
@@ -3580,13 +3657,13 @@ textures to surface channels and shaders to surfaces.
 
 static int compare_textures( lwTexture *a, lwTexture *b )
 {
-   return strcmp( a->ord, b->ord );
+   return strcmp( a->ord ? a->ord : "", b->ord ? b->ord : "" );
 }
 
 
 static int compare_shaders( lwPlugin *a, lwPlugin *b )
 {
-   return strcmp( a->ord, b->ord );
+   return strcmp( a->ord ? a->ord : "", b->ord ? b->ord : "" );
 }
 
 
@@ -3689,6 +3766,7 @@ lwSurface *lwGetSurface( idFile *fp, int cksize )
    /* names */
 
    surf->name = getS0( fp );
+   if ( !surf->name ) goto Fail;
    surf->srcname = getS0( fp );
 
    /* first subchunk header */
@@ -3969,6 +4047,9 @@ lwVMap *lwGetVMap( idFile *fp, int cksize, int ptoffset, int poloffset,
    vmap->dim  = sgetU2( &bp );
    vmap->name = sgetS0( &bp );
    rlen = get_flen();
+   /* what is read of them later */
+   if ( vmap->type == LWID_('T','X','U','V') && vmap->dim < 2 ) goto Fail;
+   if ( vmap->type == LWID_('R','G','B','A') && vmap->dim < 4 ) goto Fail;
 
    /* count the vmap records */
 
@@ -3977,6 +4058,7 @@ lwVMap *lwGetVMap( idFile *fp, int cksize, int ptoffset, int poloffset,
 	  i = sgetVX( &bp );
 	  if ( perpoly )
 		 i = sgetVX( &bp );
+	  if ( vmap->dim * (int)sizeof( float ) > buf + cksize - bp ) goto Fail;
 	  bp += vmap->dim * sizeof( float );
 	  ++npts;
    }
@@ -4033,6 +4115,13 @@ int lwGetPointVMaps( lwPointList *point, lwVMap *vmap )
    lwVMap *vm;
    int i, j, n;
 
+   /* they are to be of points that there are */
+
+   for ( vm = vmap; vm; vm = vm->next )
+	  if ( !vm->perpoly )
+		 for ( i = 0; i < vm->nverts; i++ )
+			if ( vm->vindex[ i ] < 0 || vm->vindex[ i ] >= point->count ) return 0;
+
    /* count the number of vmap values for each point */
 
    vm = vmap;
@@ -4085,6 +4174,13 @@ int lwGetPolyVMaps( lwPolygonList *polygon, lwVMap *vmap )
    lwVMap *vm;
    lwPolVert *pv;
    int i, j;
+
+   /* they are to be of polygons that there are */
+
+   for ( vm = vmap; vm; vm = vm->next )
+	  if ( vm->perpoly )
+		 for ( i = 0; i < vm->nverts; i++ )
+			if ( vm->pindex[ i ] < 0 || vm->pindex[ i ] >= polygon->count ) return 0;
 
    /* count the number of vmap values for each polygon vertex */
 
