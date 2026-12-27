@@ -117,6 +117,8 @@ public:
 	int						team;
 	int						rank;				// monsters don't fight back if the attacker's rank is higher
 	idMat3					viewAxis;			// view axis of the actor
+	void					Quake4Lasts( idEntity *attacker, const idDict &damageDef, const char *damageDefName );
+	void					Event_Quake4Lasts( const char *damageDefName, idEntity *attacker, int left );
 	idEntityPtr<class idQuake4Vehicle>	quake4Riding;	// what it is in, driving or not
 
 	idLinkList<idActor>		enemyNode;			// node linked into an entity's enemy list for quick lookups of who is attacking him

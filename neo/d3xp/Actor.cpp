@@ -375,10 +375,12 @@ const idEventDef EV_SetWaitState( "setWaitState" , "s" );
 const idEventDef EV_GetWaitState( "getWaitState", NULL, 's' );
 
 const idEventDef EV_Quake4DisableBlinking( "disableBlinking" );
+const idEventDef EV_Quake4Lasts( "<quake4Lasts>", "sed" );
 
 CLASS_DECLARATION( idAFEntity_Gibbable, idActor )
 	EVENT( AI_EnableEyeFocus,			idActor::Event_EnableEyeFocus )
 	EVENT( EV_Quake4DisableBlinking,	idActor::Event_Quake4DisableBlinking )
+	EVENT( EV_Quake4Lasts,				idActor::Event_Quake4Lasts )
 	EVENT( EV_Quake4EnterVehicle,		idActor::Event_Quake4EnterVehicle )
 	EVENT( EV_Quake4ExitVehicle,		idActor::Event_Quake4ExitVehicle )
 	EVENT( AI_DisableEyeFocus,			idActor::Event_DisableEyeFocus )
@@ -2249,6 +2251,41 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 
 
 /*
+================
+idActor::Quake4Lasts
+
+Poison, acid and fire go on hurting for a while: the same damage again each
+dot_interval, for dot_duration. Another hit begins that anew, it does not get
+twice as bad
+================
+*/
+void idActor::Quake4Lasts( idEntity *attacker, const idDict &damageDef, const char *damageDefName ) {
+	const float seconds = damageDef.GetFloat( "dot_duration" ), each = damageDef.GetFloat( "dot_interval" );
+
+	if ( seconds <= 0.0f || each <= 0.0f || health <= 0 ) {
+		return;
+	}
+	CancelEvents( &EV_Quake4Lasts );
+	PostEventSec( &EV_Quake4Lasts, each, damageDefName, attacker, idMath::FtoiFast( seconds / each + 0.5f ) );
+}
+
+void idActor::Event_Quake4Lasts( const char *damageDefName, idEntity *attacker, int left ) {
+	const idDict *damageDef = gameLocal.FindEntityDefDict( damageDefName, false );
+	// the text belongs to the event, which is done with when another is posted
+	const idStr again = damageDefName;
+
+	if ( !damageDef || health <= 0 || left <= 0 ) {
+		return;
+	}
+	Damage( attacker, attacker, vec3_origin, again, 1.0f, INVALID_JOINT );
+	// that began it anew
+	CancelEvents( &EV_Quake4Lasts );
+	if ( left > 1 && health > 0 ) {
+		PostEventSec( &EV_Quake4Lasts, damageDef->GetFloat( "dot_interval" ), again.c_str(), attacker, left - 1 );
+	}
+}
+
+/*
 ============
 idActor::Damage
 
@@ -2318,6 +2355,9 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 				Gib( dir, damageDefName );
 		} else
 			Pain( inflictor, attacker, damage, dir, location );
+		if ( com_quake4 ) {
+			Quake4Lasts( attacker, *damageDef, damageDefName );
+		}
 	} else {
 		// don't accumulate knockback
 		if ( af.IsLoaded() ) {

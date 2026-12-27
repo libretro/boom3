@@ -464,6 +464,8 @@ reference frames stay the same.
   they were launched (`quake4_drift.c`), which is kept with their keys. What
   that adds to their velocity is taken off again before anything else looks
   at it. How the numbers are to be read is a guess from their sizes.
+- **Poison, acid and fire** hurt again each `dot_interval`
+  (`idActor::Quake4Lasts`), and a second hit begins that anew.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

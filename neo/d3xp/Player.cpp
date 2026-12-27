@@ -8582,6 +8582,10 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 		}
 	}
 
+	if ( com_quake4 && damage > 0 ) {
+		Quake4Lasts( attacker, damageDef->dict, damageDefName );
+	}
+
 	lastDamageDef = damageDef->Index();
 	lastDamageDir = damage_from;
 	lastDamageLocation = location;
