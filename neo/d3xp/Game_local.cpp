@@ -3858,6 +3858,15 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 		return false;
 	}
 
+	if ( com_quake4 ) {
+		// who it is: a face, a name, a voice. What the level says of it comes
+		// before that, and that before what all of its class have
+		const char *persona = spawnArgs.GetString( "def_persona", def->dict.GetString( "def_persona" ) );
+		const idDict *who = persona[ 0 ] ? FindEntityDefDict( persona, false ) : NULL;
+		if ( who ) {
+			spawnArgs.SetDefaults( who );
+		}
+	}
 	spawnArgs.SetDefaults( &def->dict );
 
 	if ( com_quake4 && spawnArgs.GetBool( "noTouch" ) ) {

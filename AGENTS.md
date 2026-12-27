@@ -466,6 +466,9 @@ reference frames stay the same.
   at it. How the numbers are to be read is a guess from their sizes.
 - **Poison, acid and fire** hurt again each `dot_interval`
   (`idActor::Quake4Lasts`), and a second hit begins that anew.
+- **Who somebody is** (`def_persona`) is an entityDef with a face, a name, a
+  squad and a voice. It goes between what the level says of a character and
+  what its class has (`idGameLocal::SpawnEntityDef`).
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.
