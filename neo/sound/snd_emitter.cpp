@@ -309,6 +309,11 @@ void idSoundChannel::GatherChannelSamples( int outputOffset, int outputCount, fl
 	while( outputCount > 0 ) {
 		int totalLen = loop->LengthInOutputSamples();
 
+		if ( totalLen <= 0 ) {
+			// a file that was cut off before its first sample
+			memset( dest_p, 0, outputCount * sizeof( dest_p[0] ) );
+			return;
+		}
 		outputOffset %= totalLen;
 
 		len = totalLen - outputOffset;

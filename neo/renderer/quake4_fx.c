@@ -646,6 +646,9 @@ static void quake4fx_finish( quake4fx_def_t *def )
       quake4fx_segment_t *s = &def->segments[i];
       float               end = 0.0f;
 
+      /* (more are not drawn, and each is worked out for every picture) */
+      s->count[0] = quake4fx_clamp_count( s->count[0] );
+      s->count[1] = quake4fx_clamp_count( s->count[1] );
       if ( s->life[1] < 0.002f )
          s->life[0] = s->life[1] = 0.002f;
       if ( s->kind == QUAKE4FX_EMITTER || s->kind == QUAKE4FX_DELAY || s->kind == QUAKE4FX_SHAKE )
@@ -1483,10 +1486,12 @@ static void quake4fx_each( quake4fx_canvas_t *c, int segment, float after )
       const float    start = (float)cycle * def->period + quake4fx_between( &state, s->start );
       float          count = quake4fx_between( &state, s->count );
       const float    lasts = quake4fx_between( &state, s->duration );
-      int            i, total;
+      int            i, total, stop;
 
       if ( view->age < start )
          continue;
+      if ( c->numQuads >= c->maxQuads )
+         break;
       if ( s->isDensity )
       {
          count *= quake4fx_length_of( &s->position, view->end ) * ( 1.0f / 100.0f );
@@ -1516,7 +1521,9 @@ static void quake4fx_each( quake4fx_canvas_t *c, int segment, float after )
       if ( i < 0 )
          i = 0;
       c->linked = 0;
-      for ( ; i < total; i++ )
+      /* what lives as good as for ever does not get to be more and more */
+      stop = total - i > QUAKE4FX_MAX_QUADS * 4 ? i + QUAKE4FX_MAX_QUADS * 4 : total;
+      for ( ; i < stop && c->numQuads < c->maxQuads; i++ )
       {
          const float    born = s->kind == QUAKE4FX_EMITTER ? start + (float)i / count : start;
          quake4fx_one_t one;

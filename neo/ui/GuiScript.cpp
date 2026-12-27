@@ -598,7 +598,7 @@ void idGuiScript::FixupParms(idWindow *win) {
 		assert(str);
 
 		//
-		drawWin_t *destowner;
+		drawWin_t *destowner = NULL;
 		idWinVar *dest = win->GetWinVarByName(*str, true, &destowner );
 		//
 
@@ -620,7 +620,7 @@ void idGuiScript::FixupParms(idWindow *win) {
 			parms[c].var = v4;
 			parms[c].own = true;
 
-			drawWin_t* owner;
+			drawWin_t* owner = NULL;
 
 			if ( (*str[0]) == '$' ) {
 				dest = win->GetWinVarByName ( (const char*)(*str) + 1, true, &owner );
@@ -631,7 +631,8 @@ void idGuiScript::FixupParms(idWindow *win) {
 			if ( dest ) {
 				idWindow* ownerparent;
 				idWindow* destparent;
-				if ( owner ) {
+				// (either can be a variable of no window)
+				if ( owner && destowner ) {
 					ownerparent = owner->simp?owner->simp->GetParent():owner->win->GetParent();
 					destparent  = destowner->simp?destowner->simp->GetParent():destowner->win->GetParent();
 

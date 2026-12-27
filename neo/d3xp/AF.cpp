@@ -627,6 +627,18 @@ bool idAF::LoadConstraint( const idDeclAF_Constraint *fc ) {
 	body1 = physicsObj.GetBody( fc->body1 );
 	body2 = physicsObj.GetBody( fc->body2 );
 
+	// every constraint takes its first body as there; only the second may be the world
+	if ( body1 == NULL ) {
+		gameLocal.Warning( "idAF::LoadConstraint: no body '%s' for constraint '%s'", fc->body1.c_str(), fc->name.c_str() );
+		return false;
+	}
+	// two constraints of one name have to be of one type
+	const idAFConstraint *existing = physicsObj.GetConstraint( fc->name );
+	if ( existing != NULL && (int)existing->GetType() != (int)fc->type ) {
+		gameLocal.Warning( "idAF::LoadConstraint: constraint '%s' exists with another type", fc->name.c_str() );
+		return false;
+	}
+
 	switch( fc->type ) {
 		case DECLAF_CONSTRAINT_FIXED: {
 			idAFConstraint_Fixed *c;
