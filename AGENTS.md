@@ -474,6 +474,10 @@ reference frames stay the same.
   of `announceRate`. `editor_var lipsync_...` in `def/ai/actor.def` has when
   each is for. A key can have a number behind it: `idAI::Quake4Line` picks one.
 - **A tech repairs armor**, a medic heals; both by the same keys.
+- **Cover** (`tactical_cover`) is in the `.aas32` files, `features`: how high,
+  which way it covers, and where one can lean out: 2 left, 4 right, 8 over
+  it. `quake4_cover.c` judges the places, `idAI::Quake4FindCover` picks one
+  that nobody has and that it can shoot from, `state_Cover` fights from it.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

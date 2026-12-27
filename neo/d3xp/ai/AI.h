@@ -531,6 +531,12 @@ protected:
 	void					Event_Quake4RechargeShields( float amount );
 	void					Event_Quake4JointCrawl( const char *effectKey, float seconds );
 	void					Event_Quake4Reach( void );
+	const quake4_cover_t *	Quake4Cover( void ) const;
+	bool					Quake4FindCover( void );
+	bool					Quake4CoverShows( const quake4_cover_t &cover, int side ) const;
+	void					Event_Quake4Cover( int step );
+	void					Event_Quake4CoverAnim( void );
+	virtual void			Event_GetPainAnim( void );
 	void					Event_Quake4Follow( void );
 	void					Event_Quake4Tether( void );
 	void					Event_Quake4Prey( void );

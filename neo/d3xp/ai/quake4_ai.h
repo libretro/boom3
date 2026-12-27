@@ -182,6 +182,11 @@ typedef struct {
 	int					regen_rate;			/* gets so much better every second */
 	int					regen_next;
 	quake4_ai_boss_t	mind_boss;
+	int					cover_place;		/* the one it is at or goes to, from 1 on */
+	int					cover_side;
+	int					cover_until;
+	int					cover_next;			/* looks for one again */
+	int					cover_seen;			/* when it could last shoot from there */
 } quake4_ai_mind_t;
 
 /* Where a level wants a character to stay: in some distance of a place, or

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "d3xp/ai/quake4_ai.h"
+#include "d3xp/ai/quake4_cover.h"
 
 static int quake4_ai_failed;
 
@@ -257,6 +258,30 @@ int main( void ) {
 	a.mind_boss.boss_air = 1;
 	CHECK( quake4_ai_choose( &a, 9000, 50.0f, 1, 0 ) == find( "FlyingRangedAttack" ) );
 	CHECK( quake4_ai_choose( &a, 9000, 50.0f, 1, 0 ) == -1 );
+
+	/* behind something: a wall that covers to +x */
+	{
+		static const float self[3] = { -100.0f, 0.0f, 0.0f }, near_foe[3] = { 100.0f, 0.0f, 0.0f };
+		static const float foe[3] = { 600.0f, 50.0f, 0.0f }, behind[3] = { -600.0f, 0.0f, 0.0f }, beside[3] = { 10.0f, 600.0f, 0.0f };
+		quake4_cover_t wall, low;
+		float eye[3];
+
+		quake4_cover_set( &wall, 19, 72, 254, 127, 0.0f, 0.0f, 0.0f );
+		quake4_cover_set( &low, 45, 48, 254, 127, 0.0f, 0.0f, 0.0f );
+		CHECK( quake4_cover_cost( &wall, self, foe, 300.0f, 1000.0f ) >= 0.0f );
+		CHECK( quake4_cover_cost( &wall, self, behind, 300.0f, 1000.0f ) < 0.0f );
+		CHECK( quake4_cover_cost( &wall, self, beside, 300.0f, 1000.0f ) < 0.0f );
+		CHECK( quake4_cover_cost( &wall, self, near_foe, 300.0f, 1000.0f ) < 0.0f );
+		CHECK( quake4_cover_cost( &wall, self, foe, 300.0f, 500.0f ) < 0.0f );
+		CHECK( quake4_cover_holds( &wall, foe, 200.0f ) && !quake4_cover_holds( &wall, behind, 200.0f ) && !quake4_cover_holds( &wall, near_foe, 200.0f ) );
+		quake4_cover_eye( &wall, QUAKE4_COVER_LEFT, eye );
+		CHECK( eye[1] > 30.0f && eye[2] == 64.0f );
+		quake4_cover_eye( &low, QUAKE4_COVER_RIGHT, eye );
+		CHECK( eye[1] < -30.0f && eye[2] == 44.0f );
+		CHECK( !strcmp( quake4_cover_anim( &wall, QUAKE4_COVER_LEFT ), "cover_left" ) );
+		CHECK( !strcmp( quake4_cover_anim( &low, QUAKE4_COVER_RIGHT ), "crouch_cover_right" ) );
+		CHECK( !strcmp( quake4_cover_anim( &low, QUAKE4_COVER_OVER ), "crouch_cover" ) );
+	}
 
 	printf( "quake4_ai: %s\n", quake4_ai_failed ? "FAILED" : "ok" );
 	return quake4_ai_failed;

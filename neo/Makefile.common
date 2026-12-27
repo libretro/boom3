@@ -523,6 +523,7 @@ SOURCES_C	:=\
 	$(CORE_DIR)/framework/decl_guide.c \
 	$(CORE_DIR)/d3xp/script/quake4_script.c \
 	$(CORE_DIR)/d3xp/ai/quake4_ai.c \
+	$(CORE_DIR)/d3xp/ai/quake4_cover.c \
 	$(CORE_DIR)/d3xp/quake4_vehicle.c \
 	$(CORE_DIR)/d3xp/quake4_track.c \
 	$(CORE_DIR)/d3xp/quake4_drift.c \

@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/PlaneSet.h"
 #include "idlib/bv/Bounds.h"
 #include "idlib/Dict.h"
+#include "d3xp/ai/quake4_cover.h"
 
 /*
 ===============================================================================
@@ -314,6 +315,7 @@ public:
 	const aasCluster_t &		GetCluster( int index ) const { return clusters[index]; }
 
 	const idAASSettings &		GetSettings( void ) const { return settings; }
+	const idList<quake4_cover_t> &	GetQuake4Covers( void ) const { return quake4Covers; }
 
 	void						SetPortalMaxTravelTime( int index, int time ) { portals[index].maxAreaTravelTime = time; }
 	void						SetAreaTravelFlag( int index, int flag ) { areas[index].travelFlags |= flag; }
@@ -350,6 +352,7 @@ protected:
 	idList<aasIndex_t>			portalIndex;
 	idList<aasCluster_t>		clusters;
 	idAASSettings				settings;
+	idList<quake4_cover_t>		quake4Covers;		// only a file of Quake 4 has them
 };
 
 #endif /* !__AASFILE_H__ */

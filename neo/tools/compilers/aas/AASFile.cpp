@@ -619,6 +619,7 @@ void idAASFileLocal::Clear( void ) {
 	portals.Clear();
 	portalIndex.Clear();
 	clusters.Clear();
+	quake4Covers.Clear();
 }
 
 /*
@@ -1000,6 +1001,30 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 
 /*
 ================
+idAASFileLocal::ParseQuake4Covers
+================
+*/
+bool idAASFileLocal::ParseQuake4Covers( idLexer &src ) {
+	const int num = src.ParseInt();
+
+	if ( num < 0 || num > 65536 || !src.ExpectTokenString( "{" ) ) {
+		return false;
+	}
+	quake4Covers.SetNum( num );
+	for ( int i = 0; i < num; i++ ) {
+		float place[ 7 ];
+
+		src.ParseInt();
+		if ( !src.Parse1DMatrix( 7, place ) ) {
+			return false;
+		}
+		quake4_cover_set( &quake4Covers[ i ], (int)place[ 0 ], (int)place[ 1 ], (int)place[ 2 ], (int)place[ 3 ], place[ 4 ], place[ 5 ], place[ 6 ] );
+	}
+	return src.ExpectTokenString( "}" );
+}
+
+/*
+================
 idAASFileLocal::ParseNodes
 ================
 */
@@ -1192,7 +1217,10 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 		else if ( token == "clusters" ) {
 			if ( !ParseClusters( src ) ) { return false; }
 		}
-		else if ( hasFeatures && ( token == "features" || token == "featureIndex" ) ) {
+		else if ( hasFeatures && token == "features" ) {
+			if ( !ParseQuake4Covers( src ) ) { return false; }
+		}
+		else if ( hasFeatures && token == "featureIndex" ) {
 			src.ParseInt();
 			src.SkipBracedSection();
 		}

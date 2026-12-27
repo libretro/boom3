@@ -86,6 +86,8 @@ public:
 	virtual void				Test( const idVec3 &origin ) = 0;
 								// Get the AAS settings.
 	virtual const idAASSettings *GetSettings( void ) const = 0;
+								// The places for cover, NULL without a file.
+	virtual const idList<quake4_cover_t> *GetQuake4Covers( void ) const = 0;
 								// Returns the number of the area the origin is in.
 	virtual int					PointAreaNum( const idVec3 &origin ) const = 0;
 								// Returns the number of the nearest reachable area for the given point.

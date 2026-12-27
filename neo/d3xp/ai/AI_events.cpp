@@ -197,6 +197,8 @@ const idEventDef AI_Quake4Flashlight( "flashlight", "d" );
 const idEventDef AI_Quake4Prey( "quake4Prey", NULL, 'e' );
 const idEventDef AI_Quake4Tether( "quake4Tether", NULL, 'd' );
 const idEventDef AI_Quake4Order( "quake4Order", "d", 'd' );
+const idEventDef AI_Quake4Cover( "quake4Cover", "d", 'd' );
+const idEventDef AI_Quake4CoverAnim( "quake4CoverAnim", NULL, 's' );
 const idEventDef AI_Quake4OrderAnim( "quake4OrderAnim", NULL, 's' );
 const idEventDef AI_Quake4OrderMove( "quake4OrderMove" );
 const idEventDef AI_Quake4Calm( "quake4Calm", NULL, 's' );
@@ -242,6 +244,8 @@ const idEventDef AI_TakeDamage( "takeDamage", "f" );
 CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4Action,						idAI::Event_Quake4Action )
 	EVENT( AI_Quake4Lock,					idAI::Quake4Lock )
+	EVENT( AI_Quake4Cover,						idAI::Event_Quake4Cover )
+	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
 	EVENT( AI_Quake4RechargeShields,		idAI::Event_Quake4RechargeShields )
@@ -3659,6 +3663,7 @@ void idAI::Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animN
 		return;
 	}
 	Quake4OutOfThrough();
+	quake4Mind.cover_place = 0;
 	quake4_ai_order( &quake4Mind, kind, loop, endWithIdle, idMath::FtoiFast( blendFrames ), distance );
 	quake4Mind.mind_boss.beam_kind = 0;
 	quake4OrderEnt = ent;
@@ -3701,6 +3706,179 @@ void idAI::Event_Quake4Action( void ) {
 		return;
 	}
 	idThread::ReturnString( action >= 0 ? spawnArgs.GetString( va( "action_%s_anim", quake4_ai_action_name( action ) ) ) : "" );
+}
+
+/*
+=====================
+idAI::Quake4Cover
+
+The place it fights from, or is on its way to
+=====================
+*/
+const quake4_cover_t *idAI::Quake4Cover( void ) const {
+	const idList<quake4_cover_t> *covers = aas ? aas->GetQuake4Covers() : NULL;
+
+	return covers && quake4Mind.cover_place > 0 && quake4Mind.cover_place <= covers->Num() ? &( *covers )[ quake4Mind.cover_place - 1 ] : NULL;
+}
+
+// Leaning out there, it would have its enemy before it
+bool idAI::Quake4CoverShows( const quake4_cover_t &cover, int side ) const {
+	const idActor *foe = enemy.GetEntity();
+	trace_t trace;
+	idVec3 eye;
+
+	if ( !foe || !( cover.cover_flags & side ) ) {
+		return false;
+	}
+	quake4_cover_eye( &cover, side, eye.ToFloatPtr() );
+	gameLocal.clip.TracePoint( trace, eye, foe->GetEyePosition(), MASK_SHOT_BOUNDINGBOX, this );
+	return trace.fraction >= 1.0f || gameLocal.GetTraceEntity( trace ) == foe;
+}
+
+/*
+=====================
+idAI::Quake4FindCover
+
+The best few of all places, and of those the first it can get to and shoot from
+=====================
+*/
+bool idAI::Quake4FindCover( void ) {
+	const idActor *foe = enemy.GetEntity();
+	const idList<quake4_cover_t> *covers = aas ? aas->GetQuake4Covers() : NULL;
+	const idQuake4Tether *tether = static_cast<const idQuake4Tether *>( quake4Tether.GetEntity() );
+	const idEntity *leader = quake4Leader.GetEntity();
+	const idVec3 &org = physicsObj.GetOrigin();
+	int best[ 4 ], count = 0;
+	float costs[ 4 ];
+	float least = 300.0f, most = 1000.0f;
+
+	if ( !foe || !covers || !covers->Num() || quake4Mind.move_none || quake4Riding.GetEntity() ) {
+		return false;
+	}
+	sscanf( spawnArgs.GetString( "attackRange" ), "%f %f", &least, &most );
+	for ( int i = 0; i < covers->Num(); i++ ) {
+		const quake4_cover_t &cover = ( *covers )[ i ];
+		const idVec3 place( cover.cover_origin[ 0 ], cover.cover_origin[ 1 ], cover.cover_origin[ 2 ] );
+		const float cost = quake4_cover_cost( &cover, org.ToFloatPtr(), foe->GetPhysics()->GetOrigin().ToFloatPtr(), least, most );
+		int at = count;
+
+		if ( cost < 0.0f || ( count == 4 && cost >= costs[ 3 ] ) || ( tether && tether->Out( place ) > 0.0f )
+				|| ( leader && ( place - leader->GetPhysics()->GetOrigin() ).LengthSqr() > Square( 500.0f ) ) ) {
+			continue;
+		}
+		if ( count < 4 ) {
+			count++;
+		} else {
+			at = 3;
+		}
+		while ( at > 0 && costs[ at - 1 ] > cost ) {
+			costs[ at ] = costs[ at - 1 ];
+			best[ at ] = best[ at - 1 ];
+			at--;
+		}
+		costs[ at ] = cost;
+		best[ at ] = i;
+	}
+	for ( int i = 0; i < count; i++ ) {
+		const quake4_cover_t &cover = ( *covers )[ best[ i ] ];
+		const idVec3 place( cover.cover_origin[ 0 ], cover.cover_origin[ 1 ], cover.cover_origin[ 2 ] );
+		int side = QUAKE4_COVER_LEFT;
+		bool taken = false;
+
+		while ( side <= QUAKE4_COVER_OVER && ( !Quake4CoverShows( cover, side ) || !animator.HasAnim( va( "%s_idle", quake4_cover_anim( &cover, side ) ) ) ) ) {
+			side <<= 1;
+		}
+		if ( side > QUAKE4_COVER_OVER ) {
+			continue;
+		}
+		for ( idEntity *ent = gameLocal.activeEntities.Next(); ent && !taken; ent = ent->activeNode.Next() ) {
+			if ( ent == this || !ent->IsType( idAI::Type ) || static_cast<idAI *>( ent )->health <= 0 ) {
+				continue;
+			}
+			const quake4_cover_t *other = static_cast<idAI *>( ent )->Quake4Cover();
+			taken = ( other && ( idVec3( other->cover_origin[ 0 ], other->cover_origin[ 1 ], other->cover_origin[ 2 ] ) - place ).LengthSqr() < Square( 56.0f ) )
+				|| ( ent->GetPhysics()->GetOrigin() - place ).LengthSqr() < Square( 40.0f );
+		}
+		if ( taken || !MoveToPosition( place ) ) {
+			continue;
+		}
+		quake4Mind.cover_place = best[ i ] + 1;
+		quake4Mind.cover_side = side;
+		quake4Mind.cover_until = gameLocal.time + 8000;
+		return true;
+	}
+	return false;
+}
+
+void idAI::Event_Quake4Cover( int step ) {
+	const idActor *foe = enemy.GetEntity();
+	const quake4_cover_t *cover = Quake4Cover();
+	int result = 0;
+
+	if ( step == 0 ) {
+		// one more reason to is that it was hit
+		if ( spawnArgs.GetBool( "tactical_cover" ) && gameLocal.time >= quake4Mind.cover_next && foe ) {
+			quake4Mind.cover_next = gameLocal.time + 1500 + gameLocal.random.RandomInt( 1000 );
+			result = Quake4FindCover();
+			if ( result ) {
+				Quake4Says( "lipsync_cover", spawnArgs.GetFloat( "announceRate", "0.3" ) );
+			}
+		}
+	} else if ( cover ) {
+		const idVec3 place( cover->cover_origin[ 0 ], cover->cover_origin[ 1 ], cover->cover_origin[ 2 ] );
+		const idVec3 to( place - physicsObj.GetOrigin() );
+		const idQuake4Tether *tether = static_cast<const idQuake4Tether *>( quake4Tether.GetEntity() );
+		const idEntity *leader = quake4Leader.GetEntity();
+
+		switch ( step ) {
+			case 1:		// it still makes sense
+				result = foe && gameLocal.time < quake4Mind.cover_until && !( tether && tether->Out( place ) > 0.0f )
+					&& !( leader && ( place - leader->GetPhysics()->GetOrigin() ).LengthSqr() > Square( 700.0f ) )
+					&& quake4_cover_holds( cover, foe->GetPhysics()->GetOrigin().ToFloatPtr(), 0.6f * spawnArgs.GetFloat( "aggressiveRange", "300" ) );
+				break;
+			case 2:		// it is there
+				if ( to.ToVec2().LengthSqr() < Square( 48.0f ) && idMath::Fabs( to.z ) < 48.0f ) {
+					StopMove( MOVE_STATUS_DONE );
+					TurnToward( RAD2DEG( idMath::ATan( cover->cover_normal[ 1 ], cover->cover_normal[ 0 ] ) ) );
+					quake4Mind.cover_until = gameLocal.time + 10000 + gameLocal.random.RandomInt( 12000 );
+					quake4Mind.cover_seen = gameLocal.time;
+					result = 1;
+				}
+				break;
+			case 3:		// it can shoot from there, or another side of it is the better one now
+				result = Quake4CoverShows( *cover, quake4Mind.cover_side );
+				if ( result ) {
+					quake4Mind.cover_seen = gameLocal.time;
+				} else if ( gameLocal.time > quake4Mind.cover_seen + 6000 ) {
+					quake4Mind.cover_until = 0;
+				}
+				break;
+			default:
+				quake4Mind.cover_place = 0;
+				quake4Mind.cover_next = gameLocal.time + 4000 + gameLocal.random.RandomInt( 4000 );
+				break;
+		}
+	}
+	idThread::ReturnInt( result );
+}
+
+void idAI::Event_Quake4CoverAnim( void ) {
+	const quake4_cover_t *cover = Quake4Cover();
+	idThread::ReturnString( cover ? quake4_cover_anim( cover, quake4Mind.cover_side ) : "" );
+}
+
+// behind something it flinches there, and does not get up for it
+void idAI::Event_GetPainAnim( void ) {
+	const quake4_cover_t *cover = Quake4Cover();
+
+	if ( cover && quake4Mind.cover_until > gameLocal.time && move.moveCommand == MOVE_NONE ) {
+		const char *hurt = va( "%s_pain", quake4_cover_anim( cover, quake4Mind.cover_side ) );
+		if ( animator.HasAnim( hurt ) ) {
+			idThread::ReturnString( hurt );
+			return;
+		}
+	}
+	idThread::ReturnString( painAnim.Length() ? painAnim.c_str() : "pain" );
 }
 
 void idAI::Event_Quake4Reach( void ) {

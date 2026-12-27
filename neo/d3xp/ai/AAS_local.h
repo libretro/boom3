@@ -93,6 +93,7 @@ public:
 	virtual const idAASSettings *GetSettings( void ) const;
 	virtual int					PointAreaNum( const idVec3 &origin ) const;
 	virtual int					PointReachableAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags ) const;
+	virtual const idList<quake4_cover_t> *GetQuake4Covers( void ) const { return file ? &file->GetQuake4Covers() : NULL; }
 	virtual int					BoundsReachableAreaNum( const idBounds &bounds, const int areaFlags ) const;
 	virtual void				PushPointIntoAreaNum( int areaNum, idVec3 &origin ) const;
 	virtual idVec3				AreaCenter( int areaNum ) const;

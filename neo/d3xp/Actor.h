@@ -311,7 +311,7 @@ private:
 	void			Event_PreventPain( float duration );
 	void			Event_DisablePain( void );
 	void			Event_EnablePain( void );
-	void			Event_GetPainAnim( void );
+	virtual void	Event_GetPainAnim( void );
 	void			Event_StopAnim( int channel, int frames );
 	void			Event_PlayAnim( int channel, const char *name );
 	void			Event_PlayCycle( int channel, const char *name );
