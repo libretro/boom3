@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/Physics_RigidBody.h"
 #include "physics/Force_Constant.h"
 #include "Entity.h"
+#include "quake4_drift.h"
 
 /*
 ===============================================================================
@@ -80,6 +81,12 @@ public :
 	idVec3					quake4From;			// where what is seen of its way begins
 	float					quake4Gain;			// of speed, each second. Not saved, its keys tell
 	void					Quake4Gains( void );
+	quake4_drift_t			quake4Drift;		// from its straight way. Not saved, its keys tell
+	int						quake4Launched;
+	idVec3					quake4Aside;		// what that has added to its velocity
+	void					Quake4Drifts( void );
+	void					Quake4GoStraight( void );
+	idVec3					Quake4AsideAt( int when ) const;
 	void					Quake4Hurts( const char *damageKey );
 	void					Quake4Launches( const char *defKey, const idVec3 &from, const idVec3 &dir );
 

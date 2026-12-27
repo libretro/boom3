@@ -460,6 +460,10 @@ reference frames stay the same.
 - **A notice of an objective lasts five seconds** (`QUAKE4_NOTICE_TIME`):
   levels wait that long before the next. `guis/wristcomm.gui` closes the kind
   that came last only, so the other is closed before one comes up.
+- **Rockets that weave** (`driftOffset`, `driftRange`) go by the time since
+  they were launched (`quake4_drift.c`), which is kept with their keys. What
+  that adds to their velocity is taken off again before anything else looks
+  at it. How the numbers are to be read is a guess from their sizes.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

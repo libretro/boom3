@@ -50,6 +50,7 @@ tools/d3d_shaders/hlsl/
 /tools/quake4_ai/quake4_ai_test
 /tools/quake4_vehicle/quake4_vehicle_test
 /tools/quake4_track/quake4_track_test
+/tools/quake4_drift/quake4_drift_test
 tools/quake4_fx/quake4_fx_test
 /tools/vk_cache/vk_cache_test
 /tools/quake4_debris/quake4_debris_test

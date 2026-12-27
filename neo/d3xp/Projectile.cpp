@@ -93,6 +93,8 @@ idProjectile::idProjectile( void ) {
 	quake4Fly = 0;
 	quake4From.Zero();
 	quake4Gain = 0.0f;
+	quake4Drift.drift_kind = QUAKE4_DRIFT_NONE;
+	quake4Aside.Zero();
 	owner				= NULL;
 	lightDefHandle		= -1;
 	thrust				= 0.0f;
@@ -214,6 +216,10 @@ void idProjectile::Restore( idRestoreGame *savefile ) {
 	savefile->ReadStaticObject( thruster );
 	thruster.SetPhysics( &physicsObj );
 	Quake4Gains();
+	Quake4Drifts();
+	if ( quake4Drift.drift_kind != QUAKE4_DRIFT_NONE && state == LAUNCHED && gameLocal.time > quake4Launched ) {
+		quake4Aside = Quake4AsideAt( gameLocal.time );
+	}
 
 	if ( smokeFly != NULL ) {
 		idVec3 dir;
@@ -505,6 +511,10 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 		// what it does on its way. All of it goes with events, so that a save
 		// needs no more of it
 		Quake4Gains();
+		if ( spawnArgs.GetFloat( "driftOffset" ) > 0.0f || spawnArgs.GetFloat( "driftRange" ) > 0.0f ) {
+			spawnArgs.SetInt( "quake4_launched", gameLocal.time );
+			Quake4Drifts();
+		}
 		if ( spawnArgs.GetString( "def_radius_damage" )[ 0 ] ) {
 			PostEventSec( &EV_Quake4Along, spawnArgs.GetFloat( "damagerate", "0.1" ) );
 		} else if ( spawnArgs.GetString( "def_emit_damage" )[ 0 ] ) {
@@ -534,10 +544,12 @@ void idProjectile::Think( void ) {
 		}
 	}
 
+	Quake4GoStraight();
+
 	if ( quake4Gain != 0.0f && state == LAUNCHED ) {
 		idVec3 way = physicsObj.GetLinearVelocity();
 		const float now = way.Normalize(), end = spawnArgs.GetFloat( "speed_end" );
-		float next = now + quake4Gain * MS2SEC( gameLocal.msec );
+		float next = now + quake4Gain * MS2SEC( gameLocal.msecPrecise );
 
 		if ( quake4Gain > 0.0f ? next > end : next < end ) {
 			next = end;
@@ -545,6 +557,11 @@ void idProjectile::Think( void ) {
 		if ( now > 1.0f ) {
 			physicsObj.SetLinearVelocity( way * next );
 		}
+	}
+
+	if ( quake4Drift.drift_kind != QUAKE4_DRIFT_NONE && state == LAUNCHED ) {
+		quake4Aside = Quake4AsideAt( gameLocal.time );
+		physicsObj.SetLinearVelocity( physicsObj.GetLinearVelocity() + quake4Aside );
 	}
 
 	// run physics
@@ -663,6 +680,11 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 			}
 		}
 		if ( goesOn ) {
+			if ( com_quake4 && quake4Drift.drift_kind != QUAKE4_DRIFT_NONE ) {
+				// from here it goes where it was thrown back to
+				spawnArgs.Delete( "quake4_launched" );
+				Quake4Drifts();
+			}
 			if ( !StartSound( "snd_ricochet", SND_CHANNEL_ITEM, 0, true, NULL ) ) {
 				float len = velocity.Length();
 				if ( len > BOUNCE_SOUND_MIN_VELOCITY ) {
@@ -836,7 +858,59 @@ How much faster it gets, each second
 void idProjectile::Quake4Gains( void ) {
 	const float seconds = com_quake4 ? spawnArgs.GetFloat( "speed_duration" ) : 0.0f;
 
-	quake4Gain = seconds > 0.0f ? ( spawnArgs.GetFloat( "speed_end" ) - spawnArgs.GetFloat( "speed" ) ) / seconds : 0.0f;
+	// it can wait with that until it steers (delaySpeed)
+	quake4Gain = seconds > 0.0f && spawnArgs.GetFloat( "delayspeed" ) <= 0.0f ? ( spawnArgs.GetFloat( "speed_end" ) - spawnArgs.GetFloat( "speed" ) ) / seconds : 0.0f;
+}
+
+/*
+================
+idProjectile::Quake4Drifts
+
+How it leaves its straight way. When it was launched is with its keys, the rest
+follows from that
+================
+*/
+void idProjectile::Quake4Drifts( void ) {
+	quake4Drift.drift_kind = QUAKE4_DRIFT_NONE;
+	quake4Aside.Zero();
+	if ( !com_quake4 || !spawnArgs.FindKey( "quake4_launched" ) ) {
+		return;
+	}
+	quake4Launched = spawnArgs.GetInt( "quake4_launched" );
+	quake4Drift.drift_seed = (unsigned int)quake4Launched * 31u + (unsigned int)entityNumber;
+	quake4Drift.drift_step = spawnArgs.GetFloat( "driftTime" );
+	quake4Drift.drift_speed = spawnArgs.GetFloat( "driftSpeed" );
+	quake4Drift.drift_wait = spawnArgs.GetFloat( "driftDelay" );
+	quake4Drift.drift_turn = 0.0f;
+	if ( spawnArgs.GetFloat( "driftOffset" ) > 0.0f ) {
+		quake4Drift.drift_kind = QUAKE4_DRIFT_WANDER;
+		quake4Drift.drift_reach = spawnArgs.GetFloat( "driftOffset" );
+	} else {
+		const float rate = spawnArgs.GetFloat( "driftRate", "0.1" );
+
+		quake4Drift.drift_kind = QUAKE4_DRIFT_WIND;
+		quake4Drift.drift_reach = spawnArgs.GetFloat( "driftRange" );
+		quake4Drift.drift_turn = rate > 0.0f ? spawnArgs.GetFloat( "driftRotate", "90" ) / rate : 0.0f;
+	}
+}
+
+idVec3 idProjectile::Quake4AsideAt( int when ) const {
+	float side[ 2 ];
+	const idMat3 &axis = physicsObj.GetAxis();
+
+	quake4_drift_velocity( &quake4Drift, MS2SEC( when - quake4Launched ), side );
+	// its model points up, so these two are across its way
+	return axis[ 0 ] * side[ 0 ] + axis[ 1 ] * side[ 1 ];
+}
+
+// Takes what the last frame added to it off again
+void idProjectile::Quake4GoStraight( void ) {
+	if ( quake4Aside != vec3_origin ) {
+		if ( state == LAUNCHED ) {
+			physicsObj.SetLinearVelocity( physicsObj.GetLinearVelocity() - quake4Aside );
+		}
+		quake4Aside.Zero();
+	}
 }
 
 /*
@@ -1865,6 +1939,8 @@ void idGuidedProjectile::Think( void ) {
 	float		frac;
 	int			i;
 
+	Quake4GoStraight();
+
 	idVec3 aimed;
 	const int aims = Quake4Aims( aimed );
 
@@ -1940,6 +2016,18 @@ idGuidedProjectile::Event_Quake4Guides
 */
 void idGuidedProjectile::Event_Quake4Guides( void ) {
 	unGuided = false;
+	if ( spawnArgs.GetFloat( "delayspeed" ) > 0.0f ) {
+		// and from now on it is as fast as it should be
+		idVec3 way;
+
+		Quake4GoStraight();
+		way = physicsObj.GetLinearVelocity();
+		way.Normalize();
+		speed = spawnArgs.GetFloat( "speed" );
+		physicsObj.SetLinearVelocity( way * speed );
+		spawnArgs.Delete( "delayspeed" );
+		Quake4Gains();
+	}
 }
 
 /*
@@ -1982,6 +2070,12 @@ void idGuidedProjectile::Launch( const idVec3 &start, const idVec3 &dir, const i
 	burstVelocity = spawnArgs.GetFloat( "burstVelocity", "1.25" );
 	if ( com_quake4 && spawnArgs.GetFloat( "delayguide" ) > 0.0f ) {
 		unGuided = true;
+		if ( spawnArgs.GetFloat( "delayspeed" ) > 0.0f ) {
+			idVec3 way = physicsObj.GetLinearVelocity();
+
+			way.Normalize();
+			physicsObj.SetLinearVelocity( way * spawnArgs.GetFloat( "delayspeed" ) );
+		}
 		PostEventSec( &EV_Quake4Guides, spawnArgs.GetFloat( "delayguide" ) + spawnArgs.GetFloat( "delayguide_random" ) * gameLocal.random.RandomFloat() );
 	}
 	UpdateVisuals();
