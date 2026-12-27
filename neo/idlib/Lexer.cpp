@@ -227,7 +227,7 @@ void idLexer::Error( const char *str, ... ) {
 	}
 
 	va_start(ap, str);
-	vsprintf(text, str, ap);
+	idStr::vsnPrintf(text, sizeof(text), str, ap);
 	va_end(ap);
 
 	if ( idLexer::flags & LEXFL_NOFATALERRORS ) {
@@ -251,7 +251,7 @@ void idLexer::Warning( const char *str, ... ) {
 	}
 
 	va_start( ap, str );
-	vsprintf( text, str, ap );
+	idStr::vsnPrintf( text, sizeof( text ), str, ap );
 	va_end( ap );
 	idLib::common->Warning( "file %s, line %d: %s", idLexer::filename.c_str(), idLexer::line, text );
 }
@@ -487,6 +487,7 @@ int idLexer::ReadString( idToken *token, int quote ) {
 		// if there is an escape character and escape characters are allowed
 		if (idLexer::Peek() == '\\' && !(idLexer::flags & LEXFL_NOSTRINGESCAPECHARS)) {
 			if ( !idLexer::ReadEscapeCharacter( &ch ) ) {
+				token->data[token->len] = '\0';
 				return 0;
 			}
 			token->AppendDirty( ch );
@@ -520,6 +521,7 @@ int idLexer::ReadString( idToken *token, int quote ) {
 				idLexer::script_p++;
 				if ( !idLexer::ReadWhiteSpace() || ( idLexer::Peek() != quote ) ) {
 					idLexer::Error( "expecting string after '\' terminated line" );
+					token->data[token->len] = '\0';
 					return 0;
 				}
 			}
@@ -536,10 +538,12 @@ int idLexer::ReadString( idToken *token, int quote ) {
 		else {
 			if (idLexer::Peek() == '\0') {
 				idLexer::Error( "missing trailing quote" );
+				token->data[token->len] = '\0';
 				return 0;
 			}
 			if (idLexer::Peek() == '\n') {
 				idLexer::Error( "newline inside string" );
+				token->data[token->len] = '\0';
 				return 0;
 			}
 			token->AppendDirty( idLexer::Read() );
@@ -735,10 +739,12 @@ int idLexer::ReadNumber( idToken *token ) {
 		else if ( dot > 1 ) {
 			if ( !( idLexer::flags & LEXFL_ALLOWIPADDRESSES ) ) {
 				idLexer::Error( "more than one dot in number" );
+				token->data[token->len] = '\0';
 				return 0;
 			}
 			if ( dot != 3 ) {
 				idLexer::Error( "ip address should have three dots" );
+				token->data[token->len] = '\0';
 				return 0;
 			}
 			token->subtype = TT_IPADDRESS;

@@ -85,10 +85,25 @@ void idUserInterfaceManagerLocal::SetSize( float width, float height ) {
 	dc.SetSize( width, height );
 }
 
+// The session has these from its start to its end, whatever their files say of
+// themselves: a damaged one may not say that it is a menu.
+static bool GUI_IsKept( const char *name ) {
+	static const char * const kept[] = {
+		"guis/mainmenu.gui", "guis/demo_mainmenu.gui", "guis/restart.gui", "guis/gameover.gui",
+		"guis/msg.gui", "guis/takeNotes.gui", "guis/takeNotes2.gui", "guis/intro.gui", LINK_GUI_NAME
+	};
+	for ( int i = 0; i < (int)( sizeof( kept ) / sizeof( kept[0] ) ); i++ ) {
+		if ( !idStr::Icmp( name, kept[i] ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void idUserInterfaceManagerLocal::BeginLevelLoad() {
 	int c = guis.Num();
 	for ( int i = 0; i < c; i++ ) {
-		if ( (guis[ i ]->GetDesktop()->GetFlags() & WIN_MENUGUI) == 0 ) {
+		if ( (guis[ i ]->GetDesktop()->GetFlags() & WIN_MENUGUI) == 0 && !GUI_IsKept( guis[ i ]->GetSourceFile() ) ) {
 			guis[ i ]->ClearRefs();
 			/*
 			delete guis[ i ];

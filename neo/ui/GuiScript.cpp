@@ -47,6 +47,9 @@ void Script_Set(idWindow *window, idList<idGSWinVar> *src) {
 	if (dest) {
 		if (idStr::Icmp(*dest, "cmd") == 0) {
 			dest = dynamic_cast<idWinStr*>((*src)[1].var);
+			if (!dest) {
+				return;
+			}
 			int parmCount = src->Num();
 			if (parmCount > 2) {
 				val = dest->c_str();
@@ -165,11 +168,17 @@ Script_ResetTime
 =========================
 */
 void Script_ResetTime(idWindow *window, idList<idGSWinVar> *src) {
+	if (src->Num() < 1) {
+		return;
+	}
 	idWinStr *parm = dynamic_cast<idWinStr*>((*src)[0].var);
 	drawWin_t *win = NULL;
 	if (parm && src->Num() > 1) {
 		win = window->GetGui()->GetDesktop()->FindChildByName(*parm);
 		parm = dynamic_cast<idWinStr*>((*src)[1].var);
+	}
+	if (!parm) {
+		return;
 	}
 	if (win && win->win) {
 		win->win->ResetTime(atoi(*parm));
@@ -225,12 +234,13 @@ void Script_Transition(idWindow *window, idList<idGSWinVar> *src) {
 		int time = atoi(*timeStr);
 		float ac = 0.0f;
 		float dc = 0.0f;
-		if (src->Num() > 4) {
+		if (src->Num() > 5) {
 			idWinStr *acv = dynamic_cast<idWinStr*>((*src)[4].var);
 			idWinStr *dcv = dynamic_cast<idWinStr*>((*src)[5].var);
-			assert(acv && dcv);
-			ac = atof(*acv);
-			dc = atof(*dcv);
+			if (acv && dcv) {
+				ac = atof(*acv);
+				dc = atof(*dcv);
+			}
 		}
 
 		if (vec4) {
@@ -504,6 +514,9 @@ idGuiScriptList::FixupParms
 =========================
 */
 void idGuiScript::FixupParms(idWindow *win) {
+	if (parms.Num() < 1) {
+		return;		// as after an error in it
+	}
 	if (handler == &Script_Set) {
 		bool precacheBackground = false;
 		bool precacheSounds = false;
@@ -524,6 +537,9 @@ void idGuiScript::FixupParms(idWindow *win) {
 		int parmCount = parms.Num();
 		for (int i = 1; i < parmCount; i++) {
 			idWinStr *str = dynamic_cast<idWinStr*>(parms[i].var);
+			if (!str) {
+				continue;
+			}
 			if (idStr::Icmpn(*str, "gui::", 5) == 0) {
 
 				//  always use a string here, no point using a float if it is one
@@ -576,6 +592,7 @@ void idGuiScript::FixupParms(idWindow *win) {
 	} else if (handler == &Script_Transition) {
 		if (parms.Num() < 4) {
 			common->Warning("Window %s in gui %s has a bad transition definition", win->GetName(), win->GetGui()->GetSourceFile());
+			return;
 		}
 		idWinStr *str = dynamic_cast<idWinStr*>(parms[0].var);
 		assert(str);

@@ -3042,7 +3042,8 @@ intptr_t idWindow::ParseTerm( idParser *src,	idWinVar *var, intptr_t component )
 	} else {
 		// ugly but used for post parsing to fixup named vars
 		char *p = new char[token.Length()+1];
-		strcpy(p, token);
+		memcpy(p, token.c_str(), token.Length());
+		p[token.Length()] = '\0';
 		a = (intptr_t)p;
 		b = -2;
 		return EmitOp(a, b, WOP_TYPE_VAR);

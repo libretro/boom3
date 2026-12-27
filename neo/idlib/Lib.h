@@ -157,7 +157,7 @@ class idException {
 public:
 	char error[MAX_STRING_CHARS];
 
-	idException( const char *text = "" ) { strcpy( error, text ); }
+	idException( const char *text = "" ) { snprintf( error, sizeof( error ), "%s", text ); }
 };
 
 // The game cannot go on. Nothing in the engine catches this one: it goes up to
