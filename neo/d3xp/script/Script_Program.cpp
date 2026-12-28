@@ -2000,6 +2000,12 @@ void idProgram::Save( idSaveGame *savefile ) const {
 }
 
 /*
+What Quake 4's classes save. Raised when that changes: a save from before then
+starts its level again, as with other scripts, but for 9, which is read.
+*/
+#define QUAKE4_SAVE_LAYOUT	10
+
+/*
 ================
 idProgram::Restore
 ================
@@ -2032,7 +2038,9 @@ bool idProgram::Restore( idRestoreGame *savefile ) {
 	bool isOldSavegame = savefile->GetBuildNumber() <= 1304;
 	checksum = CalculateChecksum(isOldSavegame);
 
-	if ( saved_checksum != checksum ) {
+	quake4Layout9 = com_quake4 && saved_checksum == ( checksum ^ ( QUAKE4_SAVE_LAYOUT * 0x10001 ) ^ ( 9 * 0x10001 ) );
+
+	if ( saved_checksum != checksum && !quake4Layout9 ) {
 		gameLocal.Warning( "WARNING: Real Script checksum didn't match the one from the savegame!");
 		result = false;
 	}
@@ -2109,9 +2117,7 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 	delete [] statementList;
 
 	if ( com_quake4 ) {
-		// raised when what Quake 4's classes save changes: a save from before
-		// then starts its level again, as with other scripts
-		result ^= 9 * 0x10001;
+		result ^= QUAKE4_SAVE_LAYOUT * 0x10001;
 	}
 
 	return result;
@@ -2262,6 +2268,7 @@ idProgram::idProgram
 ================
 */
 idProgram::idProgram() {
+	quake4Layout9 = false;
 	FreeData();
 }
 

@@ -25,6 +25,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __QUAKE4_AI_H__
 #define __QUAKE4_AI_H__
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -34,7 +36,8 @@ extern "C" {
  * can, and "action_<name>_minrange", _maxrange, _rate and _chance for when.
  * Times are the game's, in ms; nothing here reads a clock. */
 
-#define QUAKE4_AI_ACTIONS	39
+#define QUAKE4_AI_ACTIONS	47
+#define QUAKE4_AI_ACTIONS_9	39		/* as many as saves of layout 9 have */
 
 typedef enum {
 	QUAKE4_AI_MELEE,		/* first, where in reach */
@@ -146,7 +149,7 @@ int quake4_ai_wave_over( int start, int now );
 
 /* No pointers and nothing but int and float: a savegame has it as it is. */
 typedef struct {
-	quake4_ai_action_t	mind_actions[QUAKE4_AI_ACTIONS];
+	quake4_ai_action_t	mind_actions[QUAKE4_AI_ACTIONS_9];
 	unsigned int		mind_seed;
 	int					mind_passive;		/* leaves enemies alone */
 	int					mind_undying;
@@ -194,7 +197,13 @@ typedef struct {
 	int					timer_delay[QUAKE4_AI_KINDS];	/* between any two of a kind, from the end of one on */
 	int					timer_ready[QUAKE4_AI_KINDS];
 	int					action_doing;		/* the last it chose, from 1 on, until it asks again */
+	/* a save of layout 9 ends here */
+	quake4_ai_action_t	mind_more[QUAKE4_AI_ACTIONS - QUAKE4_AI_ACTIONS_9];
 } quake4_ai_mind_t;
+
+#define QUAKE4_AI_MIND_9	( offsetof( quake4_ai_mind_t, mind_more ) )
+
+quake4_ai_action_t *quake4_ai_state( quake4_ai_mind_t *mind, int action );
 
 /* Where a level wants a character to stay: in some distance of a place, or
  * behind a line */

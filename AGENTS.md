@@ -489,6 +489,11 @@ reference frames stay the same.
 - **What hovers has guns and no animation for them** (`<gun>_minShots`,
   `_maxShots`, `_fire_rate`, `joint_<gun>`): `idAI::Event_Quake4Volley` fires
   them one shot at a time while it flies about, `idAI::Quake4Circle` flies.
+- **A new action gets a row where it belongs in `quake4_ai_table`, and a slot
+  after the last one**: a save has them by slot. `idProgram` still takes saves
+  of layout 9, whose minds end at `mind_more`. `failRate` in the defs is how
+  soon it tries again, not a chance. Between blows and evading, the action
+  that could have been done for the longest is next.
 - **Load a save in a session of its own** when what is saved changes. In the
   one that made it, sounds and models it needs are still there: effects were
   restored before the sounds of the save, and only that showed it.

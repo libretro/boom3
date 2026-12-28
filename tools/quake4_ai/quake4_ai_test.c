@@ -287,6 +287,35 @@ int main( void ) {
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 0 ) == find( "strafe" ) );
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 1 ) == find( "jumpBack" ) );
 
+	/* each has a place of its own, and what old saves have is where it was */
+	{
+		int i, j;
+		for ( i = 0; i < QUAKE4_AI_ACTIONS; i++ ) {
+			for ( j = 0; j < i; j++ ) {
+				CHECK( quake4_ai_state( &a, i ) != quake4_ai_state( &a, j ) );
+			}
+		}
+	}
+	CHECK( quake4_ai_state( &a, find( "meleeAttack" ) ) == &a.mind_actions[0] );
+	CHECK( quake4_ai_state( &a, find( "rangedAttack" ) ) == &a.mind_actions[30] );
+	CHECK( quake4_ai_state( &a, find( "angry" ) ) == &a.mind_actions[38] );
+	CHECK( quake4_ai_state( &a, find( "rollAttack" ) ) == &a.mind_more[7] );
+
+	/* rockets that are ready again when they are done leave time for the rest */
+	{
+		int now, does, rockets = 0, blasts = 0;
+
+		quake4_ai_init( &a, 1 );
+		quake4_ai_enable( &a, find( "rocketAttack" ), 0.0f, -1.0f, 2.0f, 0.0f );
+		quake4_ai_enable( &a, find( "heavyBlasterAttack" ), 0.0f, -1.0f, 2.0f, 0.0f );
+		for ( now = 0; now < 60000; now += 3000 ) {
+			does = quake4_ai_choose( &a, now, 500.0f, 1, 0 );
+			rockets += does == find( "rocketAttack" );
+			blasts += does == find( "heavyBlasterAttack" );
+		}
+		CHECK( rockets == 10 && blasts == 10 );
+	}
+
 	/* a volley keeps its other guns still */
 	quake4_ai_init( &a, 1 );
 	a.timer_delay[QUAKE4_AI_RANGED] = 500;

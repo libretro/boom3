@@ -178,6 +178,7 @@ const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
 const idEventDef AI_Quake4Lock( "lockEnemyOrigin" );
 const idEventDef AI_Quake4Chain( "quake4Chain", "dd" );
 const idEventDef AI_Quake4Burst( "quake4Burst", NULL, 'd' );
+const idEventDef AI_Quake4Spew( "<quake4Spew>", "d" );
 const idEventDef AI_Quake4Volley( "<quake4Volley>", "sd" );
 const idEventDef AI_Quake4RechargeShields( "rechargeShields", "f", 'f' );
 const idEventDef AI_Quake4JointCrawl( "jointCrawlEffect", "sf" );
@@ -251,6 +252,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
+	EVENT( AI_Quake4Spew,					idAI::Event_Quake4Spew )
 	EVENT( AI_Quake4Volley,					idAI::Event_Quake4Volley )
 	EVENT( AI_Quake4RechargeShields,		idAI::Event_Quake4RechargeShields )
 	EVENT( AI_Quake4JointCrawl,				idAI::Event_Quake4JointCrawl )
@@ -3206,6 +3208,55 @@ void idAI::Event_Quake4Volley( const char *gun, int left ) {
 
 /*
 =====================
+idAI::Quake4Frame
+
+What its animations ask its script object for, and is done here
+=====================
+*/
+bool idAI::Quake4Frame( const char *what ) {
+	if ( !idStr::Icmp( what, "Frame_BansheeAttack" ) ) {
+		const char *def = spawnArgs.GetString( "def_banshee_damage" );
+		const float range = spawnArgs.GetFloat( "action_bansheeAttack_maxRange", "180" );
+		for ( idEntity *ent = gameLocal.activeEntities.Next(); def[ 0 ] && ent != NULL; ent = ent->activeNode.Next() ) {
+			if ( ent == this || !ent->IsType( idActor::Type ) || static_cast<idActor *>( ent )->team == team || ent->health <= 0 || ent->IsHidden() ) {
+				continue;
+			}
+			idVec3 way = ent->GetPhysics()->GetOrigin() - physicsObj.GetOrigin();
+			if ( way.Normalize() <= range + 32.0f && CanSee( ent, false ) ) {
+				ent->Damage( this, this, way, def, 1.0f, INVALID_JOINT );
+			}
+		}
+		return true;
+	}
+	if ( !idStr::Icmp( what, "Frame_StartVomit" ) ) {
+		// 27 frames of an animation
+		Event_Quake4Spew( (int)( 1.1f / Max( 0.05f, spawnArgs.GetFloat( "attack_vomit_rate", "0.1" ) ) ) );
+		return true;
+	}
+	if ( !idStr::Icmp( what, "Frame_StopVomit" ) ) {
+		CancelEvents( &AI_Quake4Spew );
+		return true;
+	}
+	return !idStr::Icmp( what, "Frame_EndBansheeAttack" ) || !idStr::Icmp( what, "Frame_Peek" );
+}
+
+void idAI::Event_Quake4Spew( int left ) {
+	if ( health <= 0 || AI_DEAD || AI_PAIN || IsHidden() ) {
+		return;
+	}
+	const char *mouth = spawnArgs.GetString( "joint_vomitMuzzle", "origin" );
+	const jointHandle_t joint = animator.GetJointHandle( mouth );
+	if ( gameLocal.quake4Effects && joint != INVALID_JOINT && spawnArgs.GetString( "fx_vomit_muzzle" )[ 0 ] ) {
+		gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( "fx_vomit_muzzle" ), this, joint, vec3_origin, mat3_identity );
+	}
+	Quake4Attack( "vomit", mouth );
+	if ( left > 1 ) {
+		PostEventSec( &AI_Quake4Spew, Max( 0.05f, spawnArgs.GetFloat( "attack_vomit_rate", "0.1" ) ), left - 1 );
+	}
+}
+
+/*
+=====================
 idAI::Quake4Circle
 
 What flies goes around its enemy for a while, now and then, and straight to
@@ -3283,10 +3334,10 @@ void idAI::Quake4ReadActions( void ) {
 	quake4Mind.timer_delay[ QUAKE4_AI_EVADE ] = SEC2MS( spawnArgs.GetFloat( "actionTimer_evade_rate" ) );
 	for ( int i = 0; ( actionName = quake4_ai_action_name( i ) ) != NULL; i++ ) {
 		idStr key = va( "action_%s", actionName );
-		const int ready = quake4Mind.mind_actions[ i ].action_ready;
+		const int ready = quake4_ai_state( &quake4Mind, i )->action_ready;
 		idStr anim = spawnArgs.GetString( key + "_anim" );
 
-		quake4Mind.mind_actions[ i ].action_enabled = 0;
+		quake4_ai_state( &quake4Mind, i )->action_enabled = 0;
 		if ( !idStr::Icmp( Quake4Gun( i ), "bomb" ) ) {
 			key = "action_bombAttack";
 		}
@@ -3310,6 +3361,12 @@ void idAI::Quake4ReadActions( void ) {
 			anim = idStr::Icmp( actionName, "whipAttack" ) ? ( animator.HasAnim( "range_attack" ) ? "range_attack" : "range_attack_top" ) : "attack1b";
 			spawnArgs.Set( key + "_anim", anim );
 		}
+		if ( !idStr::Icmp( actionName, "sprayAttack" ) && !Quake4HasAct( anim ) && animator.HasAnim( "sprayleft_sweep" ) ) {
+			// from one side to the other
+			anim = "sprayleft_sweep";
+			spawnArgs.Set( key + "_anim", anim );
+			spawnArgs.Set( key + "_anim2", "sprayright_sweep" );
+		}
 		if ( !Quake4HasAct( anim ) && !Quake4Gun( i ).Length() ) {
 			continue;
 		}
@@ -3322,8 +3379,8 @@ void idAI::Quake4ReadActions( void ) {
 			// levels say it for this one
 			range = Max( range, spawnArgs.GetFloat( "action_rangedAttack_maxRange" ) );
 		}
-		quake4_ai_enable( &quake4Mind, i, spawnArgs.GetFloat( key + "_minRange" ), range, rate, spawnArgs.GetFloat( key + "_chance" ) );
-		quake4Mind.mind_actions[ i ].action_ready = ready;
+		quake4_ai_enable( &quake4Mind, i, spawnArgs.GetFloat( key + "_minRange" ), range, rate, spawnArgs.GetFloat( key + "_chance", idStr::Icmp( actionName, "rollAttack" ) ? "0" : "0.25" ) );
+		quake4_ai_state( &quake4Mind, i )->action_ready = ready;
 	}
 }
 
@@ -3946,6 +4003,10 @@ void idAI::Event_Quake4Action( void ) {
 	if ( action >= 0 && quake4_ai_action_kind( action ) == QUAKE4_AI_EVADE && idStr::Icmp( quake4_ai_action_name( action ), "angry" ) ) {
 		const char *way = Quake4Evade( action );
 		idThread::ReturnString( way );
+		return;
+	}
+	if ( action >= 0 && !idStr::Icmp( quake4_ai_action_name( action ), "sprayAttack" ) && spawnArgs.GetString( "action_sprayAttack_anim2" )[ 0 ] && gameLocal.random.RandomFloat() < 0.5f ) {
+		idThread::ReturnString( spawnArgs.GetString( "action_sprayAttack_anim2" ) );
 		return;
 	}
 	const idStr gun = action >= 0 ? Quake4Gun( action ) : idStr( "" );

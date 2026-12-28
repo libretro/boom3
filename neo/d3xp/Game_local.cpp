@@ -3347,6 +3347,9 @@ void idGameLocal::CallObjectFrameCommand( idEntity *ent, const char *frameComman
 	if ( !func ) {
 		if ( !ent->IsType( idTestModel::Type ) ) {
 			if ( com_quake4 ) {
+				if ( ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->Quake4Frame( frameCommand ) ) {
+					return;
+				}
 				DPrintf( "Unknown function '%s' called for frame command on entity '%s'\n", frameCommand, ent->name.c_str() );
 				return;
 			}

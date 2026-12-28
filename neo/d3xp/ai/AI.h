@@ -293,6 +293,7 @@ public:
 	void					Quake4Mourned( idEntity *attacker );
 	void					Quake4Stared( void );
 	void					Quake4ReadActions( void );
+	bool					Quake4Frame( const char *what );
 	void					Quake4Lock( void );		// shoots at where its enemy is now, for a while
 	void					Quake4ComeOut( void );
 	void					Quake4WeaponHit( int damage, int location );
@@ -500,6 +501,7 @@ protected:
 	idStr					Quake4Gun( int action ) const;
 	void					Quake4Circle( idVec3 &vel );
 	void					Event_Quake4Volley( const char *gun, int left );
+	void					Event_Quake4Spew( int left );
 	int						Quake4RunKey( const char *keyName );
 	bool					Quake4Falls( void );
 	void					Quake4OutOfThrough( void );

@@ -762,7 +762,15 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	harvestEnt.Restore(savefile);
 
 	if ( com_quake4 ) {
-		savefile->Read( &quake4Mind, sizeof( quake4Mind ) );
+		if ( gameLocal.program.IsQuake4Layout9() ) {
+			// it had fewer things to do then
+			memset( &quake4Mind, 0, sizeof( quake4Mind ) );
+			savefile->Read( &quake4Mind, QUAKE4_AI_MIND_9 );
+			quake4Mind.action_doing = 0;
+			Quake4ReadActions();
+		} else {
+			savefile->Read( &quake4Mind, sizeof( quake4Mind ) );
+		}
 		savefile->ReadString( quake4OrderAnim );
 		savefile->ReadString( quake4CrawlEffect );
 		savefile->ReadString( quake4CalmPrefix );

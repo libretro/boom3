@@ -461,6 +461,7 @@ private:
 	int											filenum;
 
 	int											numVariables;
+	bool										quake4Layout9;
 	byte										variables[ MAX_GLOBALS ];
 	idStaticList<byte,MAX_GLOBALS>				variableDefaults;
 	idStaticList<function_t,MAX_FUNCS>			functions;
@@ -493,6 +494,7 @@ public:
 	// save games
 	void										Save( idSaveGame *savefile ) const;
 	bool										Restore( idRestoreGame *savefile );
+	bool										IsQuake4Layout9( void ) const { return quake4Layout9; }	// what is restored is from before 10
 	int											CalculateChecksum( bool forOldSavegame ) const;		// Used to insure program code has not
 																						//    changed between savegames
 
