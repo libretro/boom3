@@ -1708,7 +1708,7 @@ void idQuake4Effects::Restore( idRestoreGame *savefile ) {
 		savefile->ReadInt( effect.keepUntil );
 		savefile->ReadInt( effect.seenTime );
 		savefile->ReadInt( number );
-		effect.sound = number > 0 ? gameSoundWorld->EmitterForIndex( number ) : NULL;
+		effect.soundIndex = number;
 		savefile->ReadVec3( effect.renderEntity.origin );
 		savefile->ReadMat3( effect.renderEntity.axis );
 		savefile->ReadInt( effect.renderEntity.allowSurfaceInViewID );
@@ -1768,9 +1768,27 @@ void idQuake4Effects::Restore( idRestoreGame *savefile ) {
 		savefile->ReadBool( one.passes );
 		savefile->ReadBool( one.sounded );
 		savefile->ReadInt( index );
-		one.sound = index > 0 ? gameSoundWorld->EmitterForIndex( index ) : NULL;
+		one.sound = NULL;
+		one.soundIndex = index;
 		one.entityHandle = -1;
 		PlaceDebris( one );
+	}
+}
+
+void idQuake4Effects::RestoreSounds( void ) {
+	int i;
+
+	for ( i = 0; i < numUsed; i++ ) {
+		if ( effects[ i ].serial && effects[ i ].soundIndex > 0 ) {
+			effects[ i ].sound = gameSoundWorld->EmitterForIndex( effects[ i ].soundIndex );
+		}
+		effects[ i ].soundIndex = 0;
+	}
+	for ( i = 0; i < QUAKE4_MAX_DEBRIS; i++ ) {
+		if ( debris[ i ].def && debris[ i ].soundIndex > 0 ) {
+			debris[ i ].sound = gameSoundWorld->EmitterForIndex( debris[ i ].soundIndex );
+		}
+		debris[ i ].soundIndex = 0;
 	}
 }
 

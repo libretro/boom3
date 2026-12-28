@@ -131,6 +131,7 @@ typedef struct quake4Effect_s {
 	qhandle_t				entityHandle;
 	qhandle_t				lightHandles[ QUAKE4_MAX_FX_LIGHTS ];
 	idSoundEmitter *		sound;
+	int						soundIndex;		// as a save says it, until there are any
 	renderEntity_t			renderEntity;
 	quake4fx_run_t			run;
 	quake4fx_place_t		places[ QUAKE4_MAX_PLACES ];
@@ -148,6 +149,7 @@ typedef struct quake4Debris_s {
 	bool					sounded;
 	qhandle_t				entityHandle;
 	idSoundEmitter *		sound;
+	int						soundIndex;		// as a save says it, until there are any
 	renderEntity_t			renderEntity;
 } quake4Debris_t;
 
@@ -158,6 +160,8 @@ public:
 	void					Clear( void );
 	void					Save( idSaveGame *savefile ) const;
 	void					Restore( idRestoreGame *savefile );
+	// once the sounds of the save are there
+	void					RestoreSounds( void );
 	void					Think( void );
 
 	static idRenderModel *	Find( const char *name );

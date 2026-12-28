@@ -1982,6 +1982,10 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 
 	savegame.RestoreObjects();
 
+	if ( quake4Effects ) {
+		quake4Effects->RestoreSounds();
+	}
+
 	// RestoreObjects() no longer regenerates render entities/lights itself; it
 	// hands us the exact same entity set it used to iterate. Take a copy (the
 	// idRestoreGame is about to go out of scope) so the caller can spread that
