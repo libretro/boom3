@@ -483,6 +483,9 @@ reference frames stay the same.
   that can do both does so within `aggressiveRange`, the others stand where
   `attackRange` ends. `actionTimer_*_rate` is between any two attacks of a
   kind, from the end of one on: that is what has one run between its shots.
+  A whip only has its own rate. `strafe` is done all through a fight, the
+  other evasions when hit; `idAI::Quake4Evade` picks the side with room, and
+  pushes what flies (`strafe_speed`, `evade_speed`).
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

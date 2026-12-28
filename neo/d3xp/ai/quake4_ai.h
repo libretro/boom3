@@ -190,7 +190,7 @@ typedef struct {
 	int					cover_seen;			/* when it could last shoot from there */
 	int					hide_next;			/* not again before then */
 	int					hide_until;
-	int					rush_said;
+	int					rush_said;			/* a friend: when it asks the one before it what he wants */
 	int					timer_delay[QUAKE4_AI_KINDS];	/* between any two of a kind, from the end of one on */
 	int					timer_ready[QUAKE4_AI_KINDS];
 	int					action_doing;		/* the last it chose, from 1 on, until it asks again */

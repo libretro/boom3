@@ -291,6 +291,7 @@ public:
 	bool					Quake4Says( const char *key, float chance );
 	bool					Quake4OthersSpeak( void ) const;
 	void					Quake4Mourned( idEntity *attacker );
+	void					Quake4Stared( void );
 	void					Quake4ReadActions( void );
 	void					Quake4Lock( void );		// shoots at where its enemy is now, for a while
 	void					Quake4ComeOut( void );
@@ -494,6 +495,8 @@ protected:
 	void					Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animName, bool loop, bool endWithIdle, float blendFrames, float distance );
 	void					Event_Quake4Action( void );
 	bool					Quake4HasAct( const char *animName ) const;
+	bool					Quake4HasRoom( const char *animName, float yaw, float pushSpeed );
+	const char *			Quake4Evade( int action );
 	int						Quake4RunKey( const char *keyName );
 	bool					Quake4Falls( void );
 	void					Quake4OutOfThrough( void );

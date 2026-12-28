@@ -3073,6 +3073,88 @@ bool idAI::Quake4HasAct( const char *animName ) const {
 
 /*
 =====================
+idAI::Quake4HasRoom
+
+Whether an animation that moves it ends where it can stand, and where it is
+allowed to be. One in the air whose animation only leans over gets a push.
+=====================
+*/
+bool idAI::Quake4HasRoom( const char *animName, float yaw, float pushSpeed ) {
+	const idQuake4Tether *tether = static_cast<const idQuake4Tether *>( quake4Tether.GetEntity() );
+	predictedPath_t path;
+	int anim = GetAnim( ANIMCHANNEL_TORSO, animName );
+
+	if ( !anim ) {
+		anim = GetAnim( ANIMCHANNEL_TORSO, va( "%s1", animName ) );
+	}
+	if ( !anim ) {
+		return false;
+	}
+	idVec3 moveVec = animator.TotalMovementDelta( anim ) * idAngles( 0.0f, yaw, 0.0f ).ToMat3() * physicsObj.GetGravityAxis();
+	idVec3 push( 0.0f, 0.0f, 0.0f );
+	if ( moveVec.LengthSqr() < 1.0f ) {
+		if ( move.moveType != MOVETYPE_FLY || pushSpeed <= 0.0f ) {
+			return false;
+		}
+		push = idAngles( 0.0f, yaw + ( idStr::FindText( animName, "right", false ) >= 0 ? -90.0f : 90.0f ), 0.0f ).ToForward() * pushSpeed;
+		moveVec = push * 0.5f;
+	}
+	if ( tether && tether->Out( physicsObj.GetOrigin() ) <= 0.0f && tether->Out( physicsObj.GetOrigin() + moveVec ) > 0.0f ) {
+		return false;
+	}
+	idAI::PredictPath( this, aas, physicsObj.GetOrigin(), moveVec, 1000, 1000, ( move.moveType == MOVETYPE_FLY ) ? SE_BLOCKED : ( SE_ENTER_OBSTACLE | SE_BLOCKED | SE_ENTER_LEDGE_AREA ), path );
+	// up against something at the very end is no harm
+	if ( path.endEvent != 0 && ( path.endEvent != SE_BLOCKED || ( path.endPos - physicsObj.GetOrigin() ).LengthSqr() < Square( 0.75f ) * moveVec.LengthSqr() ) ) {
+		return false;
+	}
+	if ( pushSpeed > 0.0f ) {
+		physicsObj.SetLinearVelocity( physicsObj.GetLinearVelocity() + push );
+	}
+	return true;
+}
+
+/*
+=====================
+idAI::Quake4Evade
+
+The animation to get out of the way with: to the other side where there is no
+room on the one, none where there is no room at all
+=====================
+*/
+const char *idAI::Quake4Evade( int action ) {
+	const idStr key = va( "action_%s", quake4_ai_action_name( action ) );
+	const char *ways[ 3 ];
+	const char *swap;
+	const float pushSpeed = spawnArgs.GetFloat( idStr::Icmp( key, "action_strafe" ) ? "evade_speed" : "strafe_speed" );
+	const float yaw = ( enemy.GetEntity()->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).ToYaw();
+	int i;
+
+	ways[ 0 ] = spawnArgs.GetString( key + "_anim" );
+	ways[ 1 ] = spawnArgs.GetString( key + "_anim2" );
+	ways[ 2 ] = "";
+	if ( !idStr::Icmp( key, "action_evadeLeft" ) ) {
+		ways[ 2 ] = spawnArgs.GetString( "action_evadeRight_anim" );
+	} else if ( !idStr::Icmp( key, "action_sidestepLeft" ) ) {
+		ways[ 2 ] = spawnArgs.GetString( "action_sidestepRight_anim" );
+	}
+	for ( i = 0; i < 2; i++ ) {
+		// either is as good
+		if ( ways[ i + 1 ][ 0 ] && gameLocal.random.RandomFloat() < 0.5f ) {
+			swap = ways[ 0 ];
+			ways[ 0 ] = ways[ i + 1 ];
+			ways[ i + 1 ] = swap;
+		}
+	}
+	for ( i = 0; i < 3; i++ ) {
+		if ( ways[ i ][ 0 ] && Quake4HasRoom( ways[ i ], yaw, pushSpeed ) ) {
+			return ways[ i ];
+		}
+	}
+	return "";
+}
+
+/*
+=====================
 idAI::Quake4ReadActions
 
 What its keys say it can do, also when a script changes one
@@ -3093,7 +3175,16 @@ void idAI::Quake4ReadActions( void ) {
 		if ( !spawnArgs.GetBool( key ) ) {
 			continue;
 		}
-		if ( !anim.Length() && quake4_ai_action_anim( i ) && Quake4HasAct( quake4_ai_action_anim( i ) ) ) {
+		if ( !anim.Length() && quake4_ai_action_kind( i ) == QUAKE4_AI_EVADE ) {
+			// the hover tank has them under their usual names; what has none
+			// flies, and must not shoot instead
+			if ( idStr::Icmp( actionName, "strafe" ) || !Quake4HasAct( "evade_left" ) || !Quake4HasAct( "evade_right" ) ) {
+				continue;
+			}
+			anim = "evade_left";
+			spawnArgs.Set( key + "_anim", anim );
+			spawnArgs.Set( key + "_anim2", "evade_right" );
+		} else if ( !anim.Length() && quake4_ai_action_anim( i ) && Quake4HasAct( quake4_ai_action_anim( i ) ) ) {
 			anim = quake4_ai_action_anim( i );
 			spawnArgs.Set( key + "_anim", anim );
 		} else if ( !anim.Length() ) {
@@ -3567,6 +3658,30 @@ void idAI::Quake4Mourned( idEntity *attacker ) {
 
 /*
 =====================
+idAI::Quake4Stared
+
+A marine asks a player who keeps standing in front of him what he wants
+=====================
+*/
+void idAI::Quake4Stared( void ) {
+	const idPlayer *player = gameLocal.GetLocalPlayer();
+
+	if ( !player || player->team != team || AI_DEAD || enemy.GetEntity() || !spawnArgs.MatchPrefix( "lipsync_canihelpyou" ) ) {
+		return;
+	}
+	idVec3 way = player->GetPhysics()->GetOrigin() - physicsObj.GetOrigin();
+	const float distance = way.Normalize();
+	if ( distance > 96.0f || way * viewAxis[ 0 ] < 0.7f || way * player->viewAxis[ 0 ] > -0.7f
+			|| player->GetPhysics()->GetLinearVelocity().LengthSqr() > Square( 20.0f ) || gameLocal.time < quake4Mind.mind_speak_end ) {
+		quake4Mind.rush_said = Max( quake4Mind.rush_said, gameLocal.time + 5000 );
+	} else if ( gameLocal.time >= quake4Mind.rush_said ) {
+		quake4Mind.rush_said = gameLocal.time + 15000;
+		Quake4Says( "lipsync_canihelpyou", 1.0f );
+	}
+}
+
+/*
+=====================
 idAI::Quake4Speak
 
 A line is a sound of the name of its lip movements, or a key of the def
@@ -3708,6 +3823,11 @@ void idAI::Event_Quake4Action( void ) {
 		Quake4Lock();
 		quake4Mind.lock_until = gameLocal.time + 1500;
 		idThread::ReturnString( Quake4Whip( target->GetPhysics()->GetOrigin() ) );
+		return;
+	}
+	if ( action >= 0 && quake4_ai_action_kind( action ) == QUAKE4_AI_EVADE && idStr::Icmp( quake4_ai_action_name( action ), "angry" ) ) {
+		const char *way = Quake4Evade( action );
+		idThread::ReturnString( way );
 		return;
 	}
 	idThread::ReturnString( action >= 0 ? spawnArgs.GetString( va( "action_%s_anim", quake4_ai_action_name( action ) ) ) : "" );
@@ -3906,7 +4026,16 @@ void idAI::Event_Quake4Reach( void ) {
 
 	if ( stand <= 0.0f && gameLocal.time >= quake4Mind.rush_said && AI_ENEMY_VISIBLE && spawnArgs.GetBool( "tactical_rush" ) ) {
 		quake4Mind.rush_said = gameLocal.time + 8000;
-		Quake4Says( "lipsync_rush", spawnArgs.GetFloat( "announceRate", "0.3" ) );
+		Quake4Says( spawnArgs.MatchPrefix( "lipsync_rush" ) ? "lipsync_rush" : "lipsync_moveup", spawnArgs.GetFloat( "announceRate", "0.3" ) );
+	} else if ( stand > 0.0f && gameLocal.time >= quake4Mind.rush_said && AI_ENEMY_VISIBLE && enemy.GetEntity() ) {
+		// it comes closer, maybe from where its enemy does not look
+		const idActor *foe = enemy.GetEntity();
+		idVec3 way = physicsObj.GetOrigin() - foe->GetPhysics()->GetOrigin();
+		if ( way.Normalize() > stand ) {
+			const bool aside = way * foe->viewAxis[ 0 ] < 0.5f && spawnArgs.MatchPrefix( "lipsync_flank" );
+			quake4Mind.rush_said = gameLocal.time + 8000;
+			Quake4Says( aside ? "lipsync_flank" : "lipsync_moveup", spawnArgs.GetFloat( "announceRate", "0.3" ) );
+		}
 	}
 	idThread::ReturnFloat( stand );
 }

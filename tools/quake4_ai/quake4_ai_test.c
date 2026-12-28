@@ -271,6 +271,22 @@ int main( void ) {
 	CHECK( quake4_ai_choose( &a, 4900, 50.0f, 1, 0 ) == melee );
 	CHECK( quake4_ai_choose( &a, 5100, 500.0f, 1, 0 ) >= 0 );
 
+	/* a whip has its own pace */
+	quake4_ai_init( &a, 1 );
+	a.timer_delay[QUAKE4_AI_RANGED] = 2000;
+	quake4_ai_enable( &a, find( "whipAttack" ), 0.0f, -1.0f, 0.1f, 0.0f );
+	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 0 ) >= 0 );
+	CHECK( quake4_ai_choose( &a, 500, 500.0f, 1, 0 ) >= 0 );
+
+	/* to the side also while nobody hits it, back only then */
+	quake4_ai_init( &a, 1 );
+	quake4_ai_enable( &a, find( "strafe" ), 200.0f, 800.0f, 1.0f, 0.0f );
+	quake4_ai_enable( &a, find( "jumpBack" ), 0.0f, -1.0f, 1.0f, 0.0f );
+	CHECK( quake4_ai_choose( &a, 0, 100.0f, 1, 0 ) == -1 );
+	CHECK( quake4_ai_choose( &a, 0, 500.0f, 0, 0 ) == -1 );
+	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 0 ) == find( "strafe" ) );
+	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 1 ) == find( "jumpBack" ) );
+
 	/* how it fights */
 	CHECK( quake4_ai_stand( 0, 1, 900.0f, 0.0f, 700.0f, 1500.0f ) == 0.0f );
 	CHECK( quake4_ai_stand( 1, 1, 200.0f, 300.0f, 600.0f, 1500.0f ) == 0.0f );

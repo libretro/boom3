@@ -4861,6 +4861,10 @@ idAI::PlayChatter
 =====================
 */
 void idAI::PlayChatter( void ) {
+	if ( com_quake4 ) {
+		Quake4Stared();
+	}
+
 	// check if it's time to play a chat sound
 	if ( AI_DEAD || !chat_snd || ( chat_time > gameLocal.time ) ) {
 		return;
