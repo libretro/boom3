@@ -384,6 +384,13 @@ int quake4_ai_rate( const char *text, int *least, int *most ) {
 	return 1;
 }
 
+int quake4_ai_flinch( int damage, int threshold, int big ) {
+	if ( threshold <= 0 || damage < threshold ) {
+		return 0;
+	}
+	return ( big > 0 && damage >= big ) ? 2 : 1;
+}
+
 int quake4_ai_heal_to( int health, int max_health, int least, int enough, int amount, int asked ) {
 	int healed;
 

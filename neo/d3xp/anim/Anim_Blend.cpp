@@ -936,7 +936,9 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					idLexer line( command.string->c_str(), command.string->Length(), "fx", LEXFL_ALLOWPATHNAMES );
 					if ( line.ReadToken( &key ) ) {
 						line.ReadToken( &joint );
-						ent->Quake4PlayEffect( key, joint, false );
+						if ( !ent->IsType( idAI::Type ) || !static_cast<idAI *>( ent )->Quake4Lost( joint ) ) {
+							ent->Quake4PlayEffect( key, joint, false );
+						}
 					}
 					break;
 				}

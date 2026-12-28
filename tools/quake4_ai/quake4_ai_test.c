@@ -316,6 +316,10 @@ int main( void ) {
 		CHECK( rockets == 10 && blasts == 10 );
 	}
 
+	/* a gladiator, a turret and a grunt */
+	CHECK( quake4_ai_flinch( 9, 10, 90 ) == 0 && quake4_ai_flinch( 10, 10, 90 ) == 1 && quake4_ai_flinch( 90, 10, 90 ) == 2 );
+	CHECK( quake4_ai_flinch( 1000, 0, 0 ) == 0 && quake4_ai_flinch( 1, 1, 0 ) == 1 && quake4_ai_flinch( 1000, 1, 0 ) == 1 );
+
 	/* a volley keeps its other guns still */
 	quake4_ai_init( &a, 1 );
 	a.timer_delay[QUAKE4_AI_RANGED] = 500;

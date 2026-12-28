@@ -178,6 +178,7 @@ const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
 const idEventDef AI_Quake4Lock( "lockEnemyOrigin" );
 const idEventDef AI_Quake4Chain( "quake4Chain", "dd" );
 const idEventDef AI_Quake4Burst( "quake4Burst", NULL, 'd' );
+const idEventDef AI_Quake4Strike( "<quake4Strike>", "ss" );
 const idEventDef AI_Quake4Spew( "<quake4Spew>", "d" );
 const idEventDef AI_Quake4Volley( "<quake4Volley>", "sd" );
 const idEventDef AI_Quake4RechargeShields( "rechargeShields", "f", 'f' );
@@ -252,6 +253,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
+	EVENT( AI_Quake4Strike,					idAI::Event_Quake4Strike )
 	EVENT( AI_Quake4Spew,					idAI::Event_Quake4Spew )
 	EVENT( AI_Quake4Volley,					idAI::Event_Quake4Volley )
 	EVENT( AI_Quake4RechargeShields,		idAI::Event_Quake4RechargeShields )
@@ -3358,7 +3360,7 @@ void idAI::Quake4ReadActions( void ) {
 			spawnArgs.Set( key + "_anim", anim );
 		} else if ( !anim.Length() ) {
 			// one of a turret's guns, or one of several
-			anim = idStr::Icmp( actionName, "whipAttack" ) ? ( animator.HasAnim( "range_attack" ) ? "range_attack" : "range_attack_top" ) : "attack1b";
+			anim = idStr::Icmp( actionName, "whipAttack" ) ? ( animator.HasAnim( "range_attack" ) ? "range_attack" : "range_attack_top" ) : ( animator.HasAnim( "attack_all_whips" ) ? "attack_all_whips" : "attack1b" );
 			spawnArgs.Set( key + "_anim", anim );
 		}
 		if ( !idStr::Icmp( actionName, "sprayAttack" ) && !Quake4HasAct( anim ) && animator.HasAnim( "sprayleft_sweep" ) ) {
@@ -3439,6 +3441,190 @@ const char *idAI::Quake4Whip( const idVec3 &where ) const {
 		}
 	}
 	return name;
+}
+
+/*
+=====================
+idAI::Quake4Pain
+
+Whether a hit is enough to make it drop what it does. All of a shotgun's are
+one, and it is left alone for a while after.
+=====================
+*/
+bool idAI::Quake4Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location ) {
+	if ( quake4HitTime != gameLocal.time ) {
+		quake4HitTime = gameLocal.time;
+		quake4HitSum = 0;
+	}
+	quake4HitSum += damage;
+
+	const int flinch = spawnArgs.GetBool( "nopain" ) ? 0 : quake4_ai_flinch( quake4HitSum, spawnArgs.GetInt( "painThreshold", "1" ), spawnArgs.GetInt( "painThresholdBig" ) );
+	if ( !flinch || ( quake4Mind.action_doing > 0
+			&& spawnArgs.GetBool( va( "action_%s_nopain", quake4_ai_action_name( quake4Mind.action_doing - 1 ) ) ) ) ) {
+		return false;
+	}
+	if ( !idActor::Pain( inflictor, attacker, quake4HitSum, dir, location ) ) {
+		return false;
+	}
+	if ( flinch == 2 && animator.HasAnim( "pain_big" ) ) {
+		painAnim = "pain_big";
+	}
+	const float pause = spawnArgs.GetFloat( "actionTimer_pain_rate" );
+	if ( pause > 0.0f ) {
+		// from the end of it on
+		const int anim = GetAnim( ANIMCHANNEL_TORSO, painAnim );
+		painTime = gameLocal.time + ( anim ? animator.AnimLength( anim ) : 0 ) + SEC2MS( pause );
+	}
+	return true;
+}
+
+/*
+=====================
+idAI::Quake4PartHit
+
+The arms, legs and tanks of a harvester come off by themselves. What is left of
+each stays with its keys. It has animations for walking without one of its
+legs, but not two. True where it is to stumble over that.
+=====================
+*/
+bool idAI::Quake4PartHit( int damage, int location ) {
+	const char *zone = GetDamageGroup( location );
+
+	if ( health <= 0 || !zone[ 0 ] ) {
+		return false;
+	}
+	for ( int i = 0; ; i++ ) {
+		const idStr where = spawnArgs.GetString( va( "part_%d_location", i ) );
+		if ( !where.Length() ) {
+			return false;
+		}
+		const bool leg = !where.Icmpn( "leg", 3 );
+		const int left = spawnArgs.GetInt( va( "part_%d_health", i ) );
+		if ( where.Icmp( zone ) || left <= 0 || ( leg && animPrefix.Length() ) ) {
+			continue;
+		}
+		spawnArgs.SetInt( va( "part_%d_health", i ), left - damage );
+		if ( left > damage ) {
+			return false;
+		}
+
+		const bool right = where.Find( "right" ) >= 0;
+		const char *kind = leg ? "leg" : ( !where.Icmpn( "arm", 3 ) ? "arm" : "tank" );
+		const idStr surface = spawnArgs.GetString( va( "part_%d_surf", i ) );
+		const jointHandle_t joint = animator.GetJointHandle( spawnArgs.GetString( va( "part_%d_joint", i ) ) );
+		// and what of it can be hit
+		ShowMeshes( surface + " " + surface + "_collision", false );
+		if ( joint != INVALID_JOINT ) {
+			gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( va( "fx_destroy_part_%s", kind ) ), this, joint, vec3_origin, mat3_identity );
+			gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( va( "fx_destroy_part_trail_%s", kind ) ), this, joint, vec3_origin, mat3_identity, true );
+		}
+		if ( leg ) {
+			const bool front = where.Find( "front" ) >= 0;
+			animPrefix = front ? ( right ? "dmg_frt" : "dmg_flt" ) : ( right ? "dmg_brt" : "dmg_blt" );
+			// the leg itself has the number of its surface
+			const char *piece = spawnArgs.GetString( va( "def_leg_part%c", surface.Length() ? surface[ surface.Length() - 1 ] : '0' ) );
+			idVec3 origin;
+			idMat3 axis;
+			if ( piece[ 0 ] && joint != INVALID_JOINT && GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
+				idDict args;
+				idEntity *ent = NULL;
+				args.Set( "classname", piece );
+				args.SetVector( "origin", origin );
+				args.SetMatrix( "rotation", viewAxis );
+				if ( gameLocal.SpawnEntityDef( args, &ent ) && ent ) {
+					ent->GetPhysics()->SetLinearVelocity( viewAxis[ 1 ] * ( right ? -150.0f : 150.0f ) + idVec3( 0.0f, 0.0f, 150.0f ) );
+				}
+			}
+		} else if ( !where.Icmpn( "arm", 3 ) ) {
+			spawnArgs.Set( va( "quake4_lost_%s", spawnArgs.GetString( right ? "joint_muzzle_right_arm" : "joint_muzzle_left_arm" ) ), "1" );
+			if ( Quake4Lost( spawnArgs.GetString( "joint_muzzle_right_arm" ) ) && Quake4Lost( spawnArgs.GetString( "joint_muzzle_left_arm" ) ) ) {
+				spawnArgs.Set( "action_rangedAttack", "0" );
+				spawnArgs.Set( "action_sprayAttack", "0" );
+			}
+		} else {
+			spawnArgs.Set( right ? "quake4_lost_r_hopper_muzzle_flash" : "quake4_lost_l_hopper_muzzle_flash", "1" );
+			if ( Quake4Lost( "r_hopper_muzzle_flash" ) && Quake4Lost( "l_hopper_muzzle_flash" ) ) {
+				spawnArgs.Set( "action_rocketAttack", "0" );
+			}
+		}
+		Quake4ReadActions();
+		EndAttack();
+		if ( leg ) {
+			painAnim = "damaged";
+		}
+		return leg;
+	}
+}
+
+/*
+=====================
+idAI::Quake4Aside
+
+What is as big as a harvester is slow to turn, and has something for each side
+=====================
+*/
+const char *idAI::Quake4Aside( int action ) {
+	const char *what = quake4_ai_action_name( action );
+	const idVec3 at = ( enemy.GetEntity()->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ) * viewAxis.Transpose();
+	const float side = idMath::AngleNormalize180( RAD2DEG( idMath::ATan( at.y, at.x ) ) );	// left is above 0
+	static const char * const whips[ 3 ] = { "joint_whip_left", "joint_whip_right", "joint_whip_center" };
+
+	if ( !idStr::Icmp( what, "whipAttack" ) ) {
+		const int one = side > 45.0f ? 0 : ( side < -45.0f ? 1 : ( gameLocal.random.RandomFloat() < 0.5f ? 2 : 3 ) );
+		for ( int i = 0; i < 3; i++ ) {
+			if ( one == i || one == 3 ) {
+				// they are furthest out in the 16th frame
+				PostEventSec( &AI_Quake4Strike, 16.0f / 24.0f, "whip", spawnArgs.GetString( whips[ i ] ) );
+			}
+		}
+		return one == 0 ? "attack_left_whip" : ( one == 1 ? "attack_right_whip" : ( one == 2 ? "attack_front_whip" : "attack_all_whips" ) );
+	}
+	if ( !idStr::Icmp( what, "rocketAttack" ) ) {
+		PostEventSec( &AI_Quake4Strike, 0.3f, "rocket", "l_hopper_muzzle_flash" );
+		PostEventSec( &AI_Quake4Strike, 0.8f, "rocket", "r_hopper_muzzle_flash" );
+		return spawnArgs.GetString( "action_rocketAttack_anim" );
+	}
+	if ( !idStr::Icmp( what, "rangedAttack" ) ) {
+		const char *way = side > 20.0f ? "fire_left" : ( side < -20.0f ? "fire_right" : "fire_forward" );
+		return Quake4HasAct( way ) ? way : spawnArgs.GetString( "action_rangedAttack_anim" );
+	}
+	if ( !idStr::Icmp( what, "meleeAttack" ) ) {
+		const bool right = animPrefix.Icmp( "dmg_frt" ) && ( side < 0.0f || !animPrefix.Icmp( "dmg_flt" ) );
+		if ( idMath::Fabs( side ) > 40.0f && right == ( side < 0.0f ) ) {
+			return right ? "attack_rleg_fw_rt" : "attack_lleg_fw_lt";
+		}
+		if ( gameLocal.random.RandomFloat() < 0.5f ) {
+			return right ? "attack_rleg_fw" : "attack_lleg_fw";
+		}
+		return right ? "attack_rleg_fw2" : "attack_lleg_fw2";
+	}
+	return spawnArgs.GetString( va( "action_%s_anim", what ) );
+}
+
+void idAI::Event_Quake4Strike( const char *attack, const char *jointName ) {
+	const idStr what = attack;
+	const idStr from = jointName;
+	const jointHandle_t joint = animator.GetJointHandle( from );
+	idVec3 origin;
+	idMat3 axis;
+
+	if ( health <= 0 || AI_DEAD || IsHidden() || Quake4Lost( from ) || joint == INVALID_JOINT ) {
+		return;
+	}
+	if ( what != "whip" ) {
+		Quake4PlayEffect( "fx_rocket_muzzleflash", from, false );
+		Quake4Attack( what, from );
+		return;
+	}
+	const idDict *def = gameLocal.FindEntityDefDict( spawnArgs.GetString( "def_attack_whip" ), false );
+	if ( def && GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
+		trace_t ground;
+		gameLocal.RadiusDamage( origin, this, this, this, this, def->GetString( "def_splash_damage" ) );
+		gameLocal.clip.TracePoint( ground, origin + idVec3( 0.0f, 0.0f, 64.0f ), origin - idVec3( 0.0f, 0.0f, 128.0f ), CONTENTS_SOLID, this );
+		if ( ground.fraction < 1.0f && def->GetString( "fx_impact" )[ 0 ] ) {
+			gameLocal.quake4Effects->Play( def->GetString( "fx_impact" ), ground.endpos, ground.c.normal.ToMat3() );
+		}
+	}
 }
 
 /*
@@ -3614,7 +3800,7 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName, bool aim
 	idEntity *ent;
 	idVec3 muzzle, dir;
 	idMat3 axis = viewAxis;
-	if ( !def || ( health <= 0 ) ) {
+	if ( !def || ( health <= 0 ) || Quake4Lost( jointName ) ) {
 		return;
 	}
 	if ( !jointName[ 0 ] ) {
@@ -3623,6 +3809,18 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName, bool aim
 	}
 
 	idDict args = *def;
+	idVec3 along( 0.0f, 0.0f, 0.0f );
+	if ( spawnArgs.GetBool( va( "attack_%s_traceToNextJoint", attackName ) ) ) {
+		// a claw: from this joint to the one after it, and no further
+		const jointHandle_t from = animator.GetJointHandle( jointName );
+		const jointHandle_t next = from != INVALID_JOINT ? animator.GetFirstChild( from ) : INVALID_JOINT;
+		idVec3 begin, end;
+		idMat3 unused;
+		if ( next != INVALID_JOINT && GetJointWorldTransform( from, gameLocal.time, begin, unused ) && GetJointWorldTransform( next, gameLocal.time, end, unused ) ) {
+			along = end - begin;
+			args.SetFloat( "range", along.Normalize() + 16.0f );
+		}
+	}
 	if ( !args.GetString( "spawnclass" )[ 0 ] || !idStr::Icmp( args.GetString( "spawnclass" ), "rvHitScan" ) ) {
 		idProjectile::MakeHitscan( args );
 	}
@@ -3678,6 +3876,23 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName, bool aim
 		}
 		dir = chest - muzzle;
 		dir.Normalize();
+	}
+	if ( along != vec3_origin ) {
+		// as wide as it is: a body that it comes down on is hit, wherever the
+		// middle of the claw goes
+		const idBounds wide = idBounds( vec3_origin ).Expand( 0.5f * args.GetFloat( "trace_size" ) );
+		trace_t claw;
+		dir = along;
+		gameLocal.clip.TraceBounds( claw, muzzle, muzzle + dir * args.GetFloat( "range" ), wide, MASK_SHOT_BOUNDINGBOX, this );
+		idEntity *struck = claw.fraction < 1.0f ? gameLocal.entities[ claw.c.entityNum ] : NULL;
+		if ( struck && struck->IsType( idActor::Type ) && struck->fl.takedamage ) {
+			struck->Damage( this, this, viewAxis[ 0 ], args.GetString( "def_damage" ), 1.0f, INVALID_JOINT );
+			if ( args.GetString( "fx_impact_flesh" )[ 0 ] ) {
+				gameLocal.quake4Effects->Play( args.GetString( "fx_impact_flesh" ), claw.endpos, claw.c.normal.ToMat3() );
+			}
+			lastAttackTime = gameLocal.time;
+			return;
+		}
 	}
 	// how many degrees it can be off by
 	const float off = idMath::Sin( DEG2RAD( spawnArgs.GetFloat( va( "attack_%s_accuracy", attackName ), "2" )
@@ -3987,11 +4202,29 @@ void idAI::Event_Quake4Action( void ) {
 		// between the two of them, not their centers
 		const float range = ( target->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast()
 			- 0.5f * ( target->GetPhysics()->GetBounds()[ 1 ].x + physicsObj.GetBounds()[ 1 ].x );
-		action = quake4_ai_choose( &quake4Mind, gameLocal.time, range, AI_ENEMY_VISIBLE, AI_DAMAGE );
+		if ( quake4Burst > 0 && AI_ENEMY_VISIBLE && !AI_PAIN && quake4_ai_state( &quake4Mind, quake4BurstAction )->action_enabled ) {
+			// goes on with its burst
+			quake4Burst--;
+			action = quake4BurstAction;
+			quake4Mind.action_doing = action + 1;
+		} else {
+			action = quake4_ai_choose( &quake4Mind, gameLocal.time, range, AI_ENEMY_VISIBLE, AI_DAMAGE );
+			quake4Burst = 0;
+			const int most = spawnArgs.GetInt( "maxShots" );
+			if ( action >= 0 && most > 1 && !idStr::Icmp( quake4_ai_action_name( action ), "rangedAttack" ) && spawnArgs.GetString( "use_aas" )[ 0 ] ) {
+				const int least = Max( 1, spawnArgs.GetInt( "minShots" ) );
+				quake4Burst = least + gameLocal.random.RandomInt( Max( 0, most - least ) + 1 ) - 1;
+				quake4BurstAction = action;
+			}
+		}
 		AI_DAMAGE = false;
 	}
 	if ( action >= 0 ) {
 		quake4Mind.tether_act = gameLocal.time;
+	}
+	if ( action >= 0 && animator.HasAnim( "attack_all_whips" ) ) {
+		idThread::ReturnString( Quake4Aside( action ) );
+		return;
 	}
 	if ( action >= 0 && !idStr::Icmp( quake4_ai_action_name( action ), "whipAttack" ) ) {
 		// where it is now: whoever goes on is not hit

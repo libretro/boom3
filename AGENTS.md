@@ -489,6 +489,14 @@ reference frames stay the same.
 - **What hovers has guns and no animation for them** (`<gun>_minShots`,
   `_maxShots`, `_fire_rate`, `joint_<gun>`): `idAI::Event_Quake4Volley` fires
   them one shot at a time while it flies about, `idAI::Quake4Circle` flies.
+- **A hit only stops them from `painThreshold` on** (`quake4_ai_flinch`), and
+  not again until `actionTimer_pain_rate` after that. All hits of one frame
+  count together.
+- **What a harvester has lost is in its spawn args** (`part_N_health`,
+  `quake4_lost_<joint>`), its hidden surfaces and its `animPrefix`, all of
+  which a save already holds: nothing new for the save format. Its
+  animations are without the frames that fire, so `Quake4Aside` posts
+  those of its whips and rockets.
 - **A new action gets a row where it belongs in `quake4_ai_table`, and a slot
   after the last one**: a save has them by slot. `idProgram` still takes saves
   of layout 9, whose minds end at `mind_more`. `failRate` in the defs is how

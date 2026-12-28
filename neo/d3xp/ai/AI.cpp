@@ -291,6 +291,10 @@ idAI::idAI
 idAI::idAI() {
 	quake4Hunts = false;
 	quake4_ai_init( &quake4Mind, 0 );
+	quake4HitTime		= -1;
+	quake4HitSum		= 0;
+	quake4Burst			= 0;
+	quake4BurstAction	= 0;
 	aas					= NULL;
 	travelFlags			= TFL_WALK|TFL_AIR;
 
@@ -3354,10 +3358,19 @@ idAI::Pain
 bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location ) {
 	idActor	*actor;
 
-	AI_PAIN = idActor::Pain( inflictor, attacker, damage, dir, location );
+	if ( com_quake4 ) {
+		if ( Quake4Pain( inflictor, attacker, damage, dir, location ) ) {
+			AI_PAIN = true;
+		}
+	} else {
+		AI_PAIN = idActor::Pain( inflictor, attacker, damage, dir, location );
+	}
 	AI_DAMAGE = true;
 	if ( com_quake4 && location >= 0 ) {
 		Quake4WeaponHit( damage, location );
+		if ( Quake4PartHit( damage, location ) ) {
+			AI_PAIN = true;
+		}
 	}
 
 	// force a blink

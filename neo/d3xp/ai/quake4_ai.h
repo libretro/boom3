@@ -224,6 +224,11 @@ typedef struct {
 /* How far a place is out of it, or how far it is in as a negative number */
 float quake4_ai_tether_out( const quake4_ai_tether_t *tether, const float *place );
 
+/* How it takes a hit: 0 goes on with what it does, 1 flinches, 2 more so. The
+ * thresholds are its def's: 1 is any hit and 0 none; big is 0 where it has no
+ * such one. */
+int quake4_ai_flinch( int damage, int threshold, int big );
+
 /* What a medic makes of the health of who it looks after: that same health
  * where it does nothing. asked is that it was told to, and does not wait
  * for it to be bad. */
