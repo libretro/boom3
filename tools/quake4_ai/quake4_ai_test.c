@@ -287,6 +287,17 @@ int main( void ) {
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 0 ) == find( "strafe" ) );
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 1 ) == find( "jumpBack" ) );
 
+	/* a volley keeps its other guns still */
+	quake4_ai_init( &a, 1 );
+	a.timer_delay[QUAKE4_AI_RANGED] = 500;
+	quake4_ai_enable( &a, find( "mgunAttack" ), 0.0f, -1.0f, 0.1f, 0.0f );
+	quake4_ai_enable( &a, find( "missileAttack" ), 0.0f, -1.0f, 0.1f, 0.0f );
+	quake4_ai_volley( &a, find( "mgunAttack" ), 0, 2000 );
+	CHECK( quake4_ai_choose( &a, 1900, 500.0f, 1, 0 ) == -1 );
+	CHECK( quake4_ai_choose( &a, 2100, 500.0f, 1, 0 ) == find( "missileAttack" ) );
+	CHECK( quake4_ai_circle( 0, 0, 4000 ) != 0 && quake4_ai_circle( 1900, 0, 4000 ) == quake4_ai_circle( 0, 0, 4000 ) );
+	CHECK( quake4_ai_circle( 2100, 0, 4000 ) == 0 && quake4_ai_circle( 500, 3, 0 ) == 0 );
+
 	/* how it fights */
 	CHECK( quake4_ai_stand( 0, 1, 900.0f, 0.0f, 700.0f, 1500.0f ) == 0.0f );
 	CHECK( quake4_ai_stand( 1, 1, 200.0f, 300.0f, 600.0f, 1500.0f ) == 0.0f );

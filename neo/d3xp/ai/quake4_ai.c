@@ -176,6 +176,33 @@ int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_se
 	return -1;
 }
 
+void quake4_ai_volley( quake4_ai_mind_t *mind, int action, int now, int length ) {
+	const quake4_ai_kind_t did = quake4_ai_table[action].kind;
+	int i;
+
+	for ( i = QUAKE4_AI_SPECIAL; i <= QUAKE4_AI_RANGED; i++ ) {
+		const int ready = now + length + ( i == (int)did ? mind->timer_delay[i] : 0 );
+		if ( mind->timer_ready[i] < ready ) {
+			mind->timer_ready[i] = ready;
+		}
+	}
+	mind->action_doing = 0;
+}
+
+int quake4_ai_circle( int now, int who, int pace ) {
+	unsigned int turn;
+
+	if ( pace <= 0 || now < 0 ) {
+		return 0;
+	}
+	now += ( who & 15 ) * ( pace >> 4 );
+	if ( now % pace >= pace / 2 ) {
+		return 0;
+	}
+	turn = (unsigned int)( now / pace ) * 2654435761U + (unsigned int)who;
+	return ( ( turn >> 13 ) & 1U ) ? 1 : -1;
+}
+
 float quake4_ai_reach( const quake4_ai_mind_t *mind ) {
 	float reach = 0.0f;
 	int i;

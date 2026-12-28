@@ -486,6 +486,14 @@ reference frames stay the same.
   A whip only has its own rate. `strafe` is done all through a fight, the
   other evasions when hit; `idAI::Quake4Evade` picks the side with room, and
   pushes what flies (`strafe_speed`, `evade_speed`).
+- **What hovers has guns and no animation for them** (`<gun>_minShots`,
+  `_maxShots`, `_fire_rate`, `joint_<gun>`): `idAI::Event_Quake4Volley` fires
+  them one shot at a time while it flies about, `idAI::Quake4Circle` flies.
+- **Load a save in a session of its own** when what is saved changes. In the
+  one that made it, sounds and models it needs are still there: effects were
+  restored before the sounds of the save, and only that showed it.
+- **Levels that are come to twice** are not to be loaded without saying which
+  time it is (`devmap "game/process1" first`): it cannot be finished then.
 - **The game's defs say what their keys are for**, in `editor_var` lines.
   Compare those that levels use with those the source reads before a key is
   taken to do nothing.

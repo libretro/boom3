@@ -3195,6 +3195,10 @@ void idAI::FlyMove( void ) {
 
 		AdjustFlySpeed( vel );
 
+		if ( com_quake4 ) {
+			Quake4Circle( vel );
+		}
+
 		physicsObj.SetLinearVelocity( vel );
 	}
 

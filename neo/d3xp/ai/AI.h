@@ -285,7 +285,7 @@ public:
 	void					Save( idSaveGame *savefile ) const;
 	void					Restore( idRestoreGame *savefile );
 
-	void					Quake4Attack( const char *attackName, const char *jointName );
+	void					Quake4Attack( const char *attackName, const char *jointName, bool aims = false );
 	void					Quake4Speak( const char *speech );
 	const char *			Quake4Line( const char *key ) const;
 	bool					Quake4Says( const char *key, float chance );
@@ -497,6 +497,9 @@ protected:
 	bool					Quake4HasAct( const char *animName ) const;
 	bool					Quake4HasRoom( const char *animName, float yaw, float pushSpeed );
 	const char *			Quake4Evade( int action );
+	idStr					Quake4Gun( int action ) const;
+	void					Quake4Circle( idVec3 &vel );
+	void					Event_Quake4Volley( const char *gun, int left );
 	int						Quake4RunKey( const char *keyName );
 	bool					Quake4Falls( void );
 	void					Quake4OutOfThrough( void );

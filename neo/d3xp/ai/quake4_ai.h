@@ -258,6 +258,12 @@ int quake4_ai_hides( int seen, int helpless, int health, int max_health );
 /* The name the defs have for an action, or NULL past the last */
 const char *quake4_ai_action_name( int action );
 quake4_ai_kind_t quake4_ai_action_kind( int action );
+/* a gun it fires for some time while it does something else: no other one
+ * before that is over */
+void quake4_ai_volley( quake4_ai_mind_t *mind, int action, int now, int length );
+/* which way one goes around its enemy: 1 left, -1 right, 0 not now. Some of
+ * the time, of pace milliseconds, and not two of them at once. */
+int quake4_ai_circle( int now, int who, int pace );
 /* and the animation of one that the defs say none for, or NULL */
 const char *quake4_ai_action_anim( int action );
 

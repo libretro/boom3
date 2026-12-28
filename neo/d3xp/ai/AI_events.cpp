@@ -178,6 +178,7 @@ const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
 const idEventDef AI_Quake4Lock( "lockEnemyOrigin" );
 const idEventDef AI_Quake4Chain( "quake4Chain", "dd" );
 const idEventDef AI_Quake4Burst( "quake4Burst", NULL, 'd' );
+const idEventDef AI_Quake4Volley( "<quake4Volley>", "sd" );
 const idEventDef AI_Quake4RechargeShields( "rechargeShields", "f", 'f' );
 const idEventDef AI_Quake4JointCrawl( "jointCrawlEffect", "sf" );
 const idEventDef AI_Quake4Reach( "quake4Reach", NULL, 'f' );
@@ -250,6 +251,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
+	EVENT( AI_Quake4Volley,					idAI::Event_Quake4Volley )
 	EVENT( AI_Quake4RechargeShields,		idAI::Event_Quake4RechargeShields )
 	EVENT( AI_Quake4JointCrawl,				idAI::Event_Quake4JointCrawl )
 	EVENT( AI_Quake4Reach,						idAI::Event_Quake4Reach )
@@ -3155,6 +3157,119 @@ const char *idAI::Quake4Evade( int action ) {
 
 /*
 =====================
+idAI::Quake4Gun
+
+The gun of an action that is no animation: it fires it while it flies about.
+Bombs are its grenades.
+=====================
+*/
+idStr idAI::Quake4Gun( int action ) const {
+	idStr gun = quake4_ai_action_name( action );
+
+	if ( quake4_ai_action_kind( action ) != QUAKE4_AI_RANGED && quake4_ai_action_kind( action ) != QUAKE4_AI_SPECIAL ) {
+		return "";
+	}
+	gun.StripTrailing( "Attack" );
+	if ( gun == "grenade" && !spawnArgs.GetBool( "action_grenadeAttack" ) ) {
+		gun = "bomb";
+	}
+	if ( spawnArgs.GetInt( gun + "_maxShots" ) <= 0 || !spawnArgs.GetString( va( "def_attack_%s", gun.c_str() ) )[ 0 ] ) {
+		return "";
+	}
+	return gun;
+}
+
+/*
+=====================
+idAI::Event_Quake4Volley
+
+One shot of those, and the next one later
+=====================
+*/
+void idAI::Event_Quake4Volley( const char *gun, int left ) {
+	const idStr what = gun;
+	const int joints = spawnArgs.GetInt( va( "num_%s_joints", gun ) );
+
+	if ( health <= 0 || AI_DEAD || IsHidden() || !enemy.GetEntity() || quake4Mind.order_active ) {
+		return;
+	}
+	if ( AI_ENEMY_VISIBLE ) {
+		// from one barrel after the other
+		const idStr joint = spawnArgs.GetString( joints > 0 ? va( "joint_%s%d", what.c_str(), left % joints + 1 ) : va( "joint_%s", what.c_str() ), "origin" );
+		Quake4Attack( what, joint, true );
+		StartSound( va( "snd_%s_fire", what.c_str() ), SND_CHANNEL_WEAPON, 0, false, NULL );
+	}
+	if ( left > 1 ) {
+		PostEventSec( &AI_Quake4Volley, Max( 0.05f, spawnArgs.GetFloat( what + "_fire_rate", "0.2" ) ), what.c_str(), left - 1 );
+	}
+}
+
+/*
+=====================
+idAI::Quake4Circle
+
+What flies goes around its enemy for a while, now and then, and straight to
+where it last saw him where it has no other way
+=====================
+*/
+void idAI::Quake4Circle( idVec3 &vel ) {
+	const idActor *foe = enemy.GetEntity();
+
+	if ( !foe || move.moveCommand >= NUM_NONMOVING_COMMANDS || quake4Mind.order_active || quake4Mind.move_none
+			|| !spawnArgs.GetBool( "action_circleStrafe" ) ) {
+		return;
+	}
+	const idQuake4Tether *tether = static_cast<const idQuake4Tether *>( quake4Tether.GetEntity() );
+	const float near_goal = 1.0f - idMath::Exp( -3.0f * MS2SEC( gameLocal.msecPrecise ) );
+	if ( !AI_ENEMY_VISIBLE ) {
+		idVec3 there = lastVisibleEnemyPos + idVec3( 0.0f, 0.0f, spawnArgs.GetFloat( "fly_offset", "64" ) ) - physicsObj.GetOrigin();
+		const float far_off = there.Normalize();
+		const float pace = Min( fly_speed * 0.6f, far_off * 2.0f );
+		// over what is in the way
+		for ( int i = 0; i < 2; i++, there.Set( 0.0f, 0.0f, 1.0f ) ) {
+			trace_t tr;
+			const idVec3 place = physicsObj.GetOrigin() + there * Min( far_off, 160.0f );
+			if ( far_off < 32.0f || ( tether && tether->Out( place ) > 0.0f ) ) {
+				continue;
+			}
+			gameLocal.clip.Translation( tr, physicsObj.GetOrigin(), place, physicsObj.GetClipModel(), mat3_identity, MASK_MONSTERSOLID, this );
+			if ( tr.fraction == 1.0f ) {
+				vel += ( there * pace - vel ) * near_goal;
+				return;
+			}
+		}
+		return;
+	}
+	const int way = quake4_ai_circle( gameLocal.time, entityNumber, SEC2MS( spawnArgs.GetFloat( "action_circleStrafe_rate", "4" ) ) );
+	idVec3 to = foe->GetPhysics()->GetOrigin() - physicsObj.GetOrigin();
+	const float distance = to.LengthFast();
+	if ( !way || distance < spawnArgs.GetFloat( "action_circleStrafe_minRange" ) || distance > spawnArgs.GetFloat( "action_circleStrafe_maxRange", "1000" ) ) {
+		return;
+	}
+	to.z = 0.0f;
+	if ( to.Normalize() < 16.0f ) {
+		return;
+	}
+	const float speed = spawnArgs.GetFloat( "circle_strafe_speed", va( "%f", fly_speed ) );
+	idVec3 aside( -to.y * way, to.x * way, 0.0f );
+	for ( int i = 0; i < 2; i++, aside = -aside ) {
+		trace_t tr;
+		const idVec3 place = physicsObj.GetOrigin() + aside * Max( 48.0f, speed * 0.4f );
+		if ( tether && tether->Out( place ) > 0.0f ) {
+			continue;
+		}
+		gameLocal.clip.Translation( tr, physicsObj.GetOrigin(), place, physicsObj.GetClipModel(), mat3_identity, MASK_MONSTERSOLID, this );
+		if ( tr.fraction < 1.0f ) {
+			continue;
+		}
+		vel.x += ( aside.x * speed - vel.x ) * near_goal;
+		vel.y += ( aside.y * speed - vel.y ) * near_goal;
+		return;
+	}
+}
+
+/*
+=====================
 idAI::Quake4ReadActions
 
 What its keys say it can do, also when a script changes one
@@ -3167,11 +3282,14 @@ void idAI::Quake4ReadActions( void ) {
 	quake4Mind.timer_delay[ QUAKE4_AI_RANGED ] = SEC2MS( spawnArgs.GetFloat( "actionTimer_rangedAttack_rate" ) );
 	quake4Mind.timer_delay[ QUAKE4_AI_EVADE ] = SEC2MS( spawnArgs.GetFloat( "actionTimer_evade_rate" ) );
 	for ( int i = 0; ( actionName = quake4_ai_action_name( i ) ) != NULL; i++ ) {
-		const idStr key = va( "action_%s", actionName );
+		idStr key = va( "action_%s", actionName );
 		const int ready = quake4Mind.mind_actions[ i ].action_ready;
 		idStr anim = spawnArgs.GetString( key + "_anim" );
 
 		quake4Mind.mind_actions[ i ].action_enabled = 0;
+		if ( !idStr::Icmp( Quake4Gun( i ), "bomb" ) ) {
+			key = "action_bombAttack";
+		}
 		if ( !spawnArgs.GetBool( key ) ) {
 			continue;
 		}
@@ -3192,7 +3310,7 @@ void idAI::Quake4ReadActions( void ) {
 			anim = idStr::Icmp( actionName, "whipAttack" ) ? ( animator.HasAnim( "range_attack" ) ? "range_attack" : "range_attack_top" ) : "attack1b";
 			spawnArgs.Set( key + "_anim", anim );
 		}
-		if ( !Quake4HasAct( anim ) ) {
+		if ( !Quake4HasAct( anim ) && !Quake4Gun( i ).Length() ) {
 			continue;
 		}
 		float rate = spawnArgs.GetFloat( key + "_rate" );
@@ -3433,7 +3551,7 @@ idAI::Quake4Attack
 One shot or blow of an attack: "def_attack_<name>" says what it is
 =====================
 */
-void idAI::Quake4Attack( const char *attackName, const char *jointName ) {
+void idAI::Quake4Attack( const char *attackName, const char *jointName, bool aims ) {
 	const char *defName = spawnArgs.GetString( va( "def_attack_%s", attackName ) );
 	const idDict *def = defName[ 0 ] ? gameLocal.FindEntityDefDict( defName, false ) : NULL;
 	idEntity *ent;
@@ -3495,7 +3613,7 @@ void idAI::Quake4Attack( const char *attackName, const char *jointName ) {
 
 	idActor *target = enemy.GetEntity();
 	dir = axis[ 0 ];
-	if ( target && !spawnArgs.GetBool( va( "attack_%s_lockToJoint", attackName ) ) ) {
+	if ( target && ( aims || !spawnArgs.GetBool( va( "attack_%s_lockToJoint", attackName ) ) ) ) {
 		idVec3 chest, eyes;
 		target->GetAIAimTargets( AI_ENEMY_VISIBLE ? target->GetPhysics()->GetOrigin() : lastVisibleEnemyPos, chest, eyes );
 		if ( gameLocal.time < quake4Mind.lock_until ) {
@@ -3828,6 +3946,15 @@ void idAI::Event_Quake4Action( void ) {
 	if ( action >= 0 && quake4_ai_action_kind( action ) == QUAKE4_AI_EVADE && idStr::Icmp( quake4_ai_action_name( action ), "angry" ) ) {
 		const char *way = Quake4Evade( action );
 		idThread::ReturnString( way );
+		return;
+	}
+	const idStr gun = action >= 0 ? Quake4Gun( action ) : idStr( "" );
+	if ( gun.Length() && !Quake4HasAct( spawnArgs.GetString( va( "action_%s_anim", quake4_ai_action_name( action ) ) ) ) ) {
+		const int least = Max( 1, spawnArgs.GetInt( gun + "_minShots" ) );
+		const int shots = least + gameLocal.random.RandomInt( Max( 0, spawnArgs.GetInt( gun + "_maxShots" ) - least ) + 1 );
+		quake4_ai_volley( &quake4Mind, action, gameLocal.time, SEC2MS( shots * spawnArgs.GetFloat( gun + "_fire_rate", "0.2" ) ) );
+		Event_Quake4Volley( gun, shots );
+		idThread::ReturnString( "" );
 		return;
 	}
 	idThread::ReturnString( action >= 0 ? spawnArgs.GetString( va( "action_%s_anim", quake4_ai_action_name( action ) ) ) : "" );
@@ -4304,6 +4431,9 @@ void idAI::Quake4SetPassive( bool passive ) {
 	quake4Mind.mind_passive = passive;
 	if ( passive ) {
 		ClearEnemy();
+	} else if ( com_quake4 && health > 0 && !IsHidden() && !enemy.GetEntity() ) {
+		// who its level says was not to be gone for before
+		Quake4Woken();
 	}
 }
 
@@ -4691,7 +4821,7 @@ void idAI::Event_BecomePassive( float ignoreEnemies ) {
 }
 
 void idAI::Event_BecomeAggressive( void ) {
-	quake4Mind.mind_passive = 0;
+	Quake4SetPassive( false );
 }
 
 void idAI::Event_SetUndying( float yes ) {
