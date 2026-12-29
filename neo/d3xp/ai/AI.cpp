@@ -293,6 +293,7 @@ idAI::idAI() {
 	quake4_ai_init( &quake4Mind, 0 );
 	quake4HitTime		= -1;
 	quake4HitSum		= 0;
+	quake4SeenTime		= 0;
 	quake4Burst			= 0;
 	quake4BurstAction	= 0;
 	aas					= NULL;
@@ -3359,6 +3360,9 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 	idActor	*actor;
 
 	if ( com_quake4 ) {
+		if ( Quake4Split( inflictor, attacker, damage, dir, location ) ) {
+			return true;
+		}
 		if ( Quake4Pain( inflictor, attacker, damage, dir, location ) ) {
 			AI_PAIN = true;
 		}
@@ -4060,6 +4064,9 @@ void idAI::SetEnemy( idActor *newEnemy ) {
 		if ( newEnemy->health <= 0 ) {
 			EnemyDead();
 			return;
+		}
+		if ( com_quake4 && calm ) {
+			quake4SeenTime = gameLocal.time + SEC2MS( spawnArgs.GetFloat( "attackSightDelay" ) );
 		}
 		if ( com_quake4 && calm && gameLocal.time >= quake4Mind.mind_speak_end + 5000 ) {
 			if ( spawnArgs.FindKey( "lipsync_sight" ) ) {

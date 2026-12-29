@@ -241,7 +241,12 @@ bool idAnimState::AnimDone( int blendFrames ) const {
 	if ( animDoneTime < 0 ) {
 		// playing a cycle
 		return false;
-	} else if ( animDoneTime - FRAME2MS( blendFrames ) <= gameLocal.time ) {
+	}
+	if ( com_quake4 && blendFrames > 0 && animator->CurrentAnim( channel )->PlayLength() <= 2 * FRAME2MS( blendFrames ) ) {
+		// one shot of a burst: the time for the blend would leave nothing of it
+		blendFrames = 0;
+	}
+	if ( animDoneTime - FRAME2MS( blendFrames ) <= gameLocal.time ) {
 		return true;
 	} else {
 		return false;
@@ -2158,6 +2163,20 @@ int idActor::GetAnim( int channel, const char *animname ) {
 	}
 
 	anim = animatorPtr->GetAnim( animname );
+	if ( !anim && com_quake4 ) {
+		// how it begins and how it ends, by the names that the hover tank has
+		// for them
+		idStr part = animname;
+		if ( !part.Icmp( "rocket_range_attack_start" ) ) {
+			anim = animatorPtr->GetAnim( "blaster_to_rocket" );
+		} else if ( !part.Icmp( "rocket_range_attack_end" ) ) {
+			anim = animatorPtr->GetAnim( "rocket_to_blaster" );
+		} else if ( part.StripTrailingOnce( "_start" ) ) {
+			anim = animatorPtr->GetAnim( part + "_preshoot" );
+		} else if ( part.StripTrailingOnce( "_end" ) ) {
+			anim = animatorPtr->GetAnim( part + "_postshoot" );
+		}
+	}
 
 	return anim;
 }
@@ -2781,6 +2800,10 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 	case ANIMCHANNEL_TORSO :
 		torsoAnim.idleAnim = false;
 		torsoAnim.PlayAnim( anim );
+		if ( com_quake4 && idStr( animname ).StripTrailingOnce( "_fire" ) && GetAnim( channel, va( "%.*s_preshoot", idStr::Length( animname ) - 5, animname ) ) ) {
+			// one shot of a gun that it has raised for more than that
+			animator.CurrentAnim( channel )->SetCycleCount( 4 );
+		}
 		flags = torsoAnim.GetAnimFlags();
 		if ( !flags.prevent_idle_override ) {
 			if ( headAnim.IsIdle() ) {

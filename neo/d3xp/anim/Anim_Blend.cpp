@@ -1462,6 +1462,7 @@ void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int _animNum, int c
 	} else {
 		starttime = currentTime;
 	}
+	rate				= _anim->Quake4Rate();
 
 	// set up blend
 	blendEndValue		= 1.0f;
@@ -1494,7 +1495,8 @@ void idAnimBlend::PlayAnim( const idDeclModelDef *modelDef, int _animNum, int cu
 
 	animNum				= _animNum;
 	starttime			= currentTime;
-	endtime				= starttime + _anim->Length();
+	rate				= _anim->Quake4Rate();
+	endtime				= starttime + ( rate == 1.0f ? _anim->Length() : (int)( _anim->Length() / rate ) );
 	cycle				= 1;
 	animWeights[ 0 ]	= 1.0f;
 
@@ -2638,7 +2640,9 @@ bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims ) {
 				flags.ai_no_turn = true;
 			} else if ( token == "anim_turn" ) {
 				flags.anim_turn = true;
-			} else if ( com_quake4 && ( token == "rate" || token == "ai_no_look" || token == "ai_look_head_only" || token == "sync_cycle" ) ) {
+			} else if ( com_quake4 && token == "rate" ) {
+				flags.quake4_rate = src.ParseFloat();
+			} else if ( com_quake4 && ( token == "ai_no_look" || token == "ai_look_head_only" || token == "sync_cycle" ) ) {
 				// not made use of yet
 				src.SkipRestOfLine();
 			} else if ( com_quake4 && token == "frame" ) {
@@ -3682,7 +3686,7 @@ void idAnimator::SetQuake4Rate( float rate ) {
 	quake4Rate = rate > 0.01f ? rate : 1.0f;
 	for ( int i = 0; i < ANIM_NumAnimChannels; i++ ) {
 		if ( channels[ i ][ 0 ].AnimNum() ) {
-			channels[ i ][ 0 ].SetPlaybackRate( gameLocal.time, quake4Rate );
+			channels[ i ][ 0 ].SetPlaybackRate( gameLocal.time, quake4Rate * modelDef->GetAnim( channels[ i ][ 0 ].AnimNum() )->Quake4Rate() );
 		}
 	}
 }
@@ -3704,7 +3708,7 @@ void idAnimator::CycleAnim( int channelNum, int animNum, int currentTime, int bl
 	PushAnims( channelNum, currentTime, blendTime );
 	channels[ channelNum ][ 0 ].CycleAnim( modelDef, animNum, currentTime, blendTime );
 	if ( quake4Rate != 1.0f ) {
-		channels[ channelNum ][ 0 ].SetPlaybackRate( currentTime, quake4Rate );
+		channels[ channelNum ][ 0 ].SetPlaybackRate( currentTime, quake4Rate * modelDef->GetAnim( animNum )->Quake4Rate() );
 	}
 	if ( entity ) {
 		entity->BecomeActive( TH_ANIMATE );
@@ -3728,7 +3732,7 @@ void idAnimator::PlayAnim( int channelNum, int animNum, int currentTime, int ble
 	PushAnims( channelNum, currentTime, blendTime );
 	channels[ channelNum ][ 0 ].PlayAnim( modelDef, animNum, currentTime, blendTime );
 	if ( quake4Rate != 1.0f ) {
-		channels[ channelNum ][ 0 ].SetPlaybackRate( currentTime, quake4Rate );
+		channels[ channelNum ][ 0 ].SetPlaybackRate( currentTime, quake4Rate * modelDef->GetAnim( animNum )->Quake4Rate() );
 	}
 	if ( entity ) {
 		entity->BecomeActive( TH_ANIMATE );
@@ -4855,7 +4859,9 @@ idAnimator::AnimLength
 int	idAnimator::AnimLength( int animNum ) const {
 	const idAnim *anim = GetAnim( animNum );
 	if ( anim ) {
-		return anim->Length();
+		// how long it takes, not how long it was made
+		const float rate = anim->Quake4Rate();
+		return rate == 1.0f ? anim->Length() : (int)( anim->Length() / rate );
 	} else {
 		return 0;
 	}

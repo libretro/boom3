@@ -3074,7 +3074,8 @@ void idAI::Quake4Init( void ) {
 
 // an attack is an animation, one of several, or one that has a begin and an end
 bool idAI::Quake4HasAct( const char *animName ) const {
-	return animator.HasAnim( animName ) || animator.HasAnim( va( "%s1", animName ) ) || animator.HasAnim( va( "%s_start", animName ) );
+	return animator.HasAnim( animName ) || animator.HasAnim( va( "%s1", animName ) ) || animator.HasAnim( va( "%s_start", animName ) )
+		|| animator.HasAnim( va( "%s_preshoot", animName ) );
 }
 
 /*
@@ -3098,10 +3099,10 @@ bool idAI::Quake4HasRoom( const char *animName, float yaw, float pushSpeed ) {
 	}
 	idVec3 moveVec = animator.TotalMovementDelta( anim ) * idAngles( 0.0f, yaw, 0.0f ).ToMat3() * physicsObj.GetGravityAxis();
 	idVec3 push( 0.0f, 0.0f, 0.0f );
-	if ( moveVec.LengthSqr() < 1.0f ) {
-		if ( move.moveType != MOVETYPE_FLY || pushSpeed <= 0.0f ) {
-			return false;
-		}
+	if ( moveVec.LengthSqr() < 1.0f && ( move.moveType != MOVETYPE_FLY || pushSpeed <= 0.0f ) ) {
+		return false;
+	}
+	if ( move.moveType == MOVETYPE_FLY && pushSpeed > 0.0f ) {
 		push = idAngles( 0.0f, yaw + ( idStr::FindText( animName, "right", false ) >= 0 ? -90.0f : 90.0f ), 0.0f ).ToForward() * pushSpeed;
 		moveVec = push * 0.5f;
 	}
@@ -3131,7 +3132,7 @@ const char *idAI::Quake4Evade( int action ) {
 	const idStr key = va( "action_%s", quake4_ai_action_name( action ) );
 	const char *ways[ 3 ];
 	const char *swap;
-	const float pushSpeed = spawnArgs.GetFloat( idStr::Icmp( key, "action_strafe" ) ? "evade_speed" : "strafe_speed" );
+	const float pushSpeed = spawnArgs.GetFloat( idStr::Icmp( key, "action_strafe" ) ? "evade_speed" : "strafe_speed", idStr::Icmp( key, "action_strafe" ) ? "0" : spawnArgs.GetString( "strafeSpeed", "0" ) );
 	const float yaw = ( enemy.GetEntity()->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).ToYaw();
 	int i;
 
@@ -3358,6 +3359,13 @@ void idAI::Quake4ReadActions( void ) {
 		} else if ( !anim.Length() && quake4_ai_action_anim( i ) && Quake4HasAct( quake4_ai_action_anim( i ) ) ) {
 			anim = quake4_ai_action_anim( i );
 			spawnArgs.Set( key + "_anim", anim );
+		} else if ( !anim.Length() && !idStr::Icmp( actionName, "blasterAttack" ) && Quake4HasAct( "blaster_1" ) ) {
+			anim = "blaster_1";
+			spawnArgs.Set( key + "_anim", anim );
+			spawnArgs.Set( key + "_anim2", Quake4HasAct( "blaster_2" ) ? "blaster_2" : "" );
+		} else if ( !anim.Length() && !idStr::Icmp( actionName, "rocketAttack" ) && animator.HasAnim( "rocket_range_attack" ) ) {
+			anim = "rocket_range_attack";
+			spawnArgs.Set( key + "_anim", anim );
 		} else if ( !anim.Length() ) {
 			// one of a turret's guns, or one of several
 			anim = idStr::Icmp( actionName, "whipAttack" ) ? ( animator.HasAnim( "range_attack" ) ? "range_attack" : "range_attack_top" ) : ( animator.HasAnim( "attack_all_whips" ) ? "attack_all_whips" : "attack1b" );
@@ -3474,6 +3482,68 @@ bool idAI::Quake4Pain( idEntity *inflictor, idEntity *attacker, int damage, cons
 		// from the end of it on
 		const int anim = GetAnim( ANIMCHANNEL_TORSO, painAnim );
 		painTime = gameLocal.time + ( anim ? animator.AnimLength( anim ) : 0 ) + SEC2MS( pause );
+	}
+	return true;
+}
+
+/*
+=====================
+idAI::Quake4Split
+
+Some come apart at the waist before they are dead: the legs fall over and are
+the one that was killed, the rest of it goes on as somebody else
+=====================
+*/
+bool idAI::Quake4Split( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location ) {
+	const int least = spawnArgs.GetInt( "split_health" );
+	const char *torso = spawnArgs.GetString( "def_torso" );
+	const char *legs = spawnArgs.GetString( "ragdoll_legs" );
+
+	if ( least <= 0 || health <= 0 || health > least || AI_DEAD || !torso[ 0 ] || !legs[ 0 ] || !idStr::Icmp( torso, GetEntityDefName() )
+			|| af.IsActive() || IsHidden() || quake4Mind.mind_undying || quake4Mind.order_active ) {
+		return false;
+	}
+
+	idActor *foe = enemy.GetEntity();
+	idEntity *ent = NULL;
+	idDict args;
+	if ( !foe && attacker && attacker->IsType( idActor::Type ) && ( ReactionTo( attacker ) & ATTACK_ON_DAMAGE ) ) {
+		foe = static_cast<idActor *>( attacker );
+	}
+	args.Set( "classname", torso );
+	args.SetVector( "origin", physicsObj.GetOrigin() );
+	args.SetFloat( "angle", viewAxis[ 0 ].ToYaw() );
+	args.SetInt( "team", team );
+
+	// what is left standing
+	spawnArgs.Set( "ragdoll", legs );
+	// from nothing, as a save loads it: parts that both have would stay in the
+	// order of the whole body, and a save is read in that of the legs
+	idPhysics_AF *figure = af.GetPhysics();
+	for ( int i = figure->GetNumConstraints() - 1; i >= 0; i-- ) {
+		figure->DeleteConstraint( i );
+	}
+	for ( int i = figure->GetNumBodies() - 1; i >= 0; i-- ) {
+		figure->DeleteBody( i );
+	}
+	LoadAF();
+	SetSkin( declManager->FindSkin( spawnArgs.GetString( "skin_legs" ), false ) );
+	const jointHandle_t waist = animator.GetJointHandle( "waist" );
+	if ( waist != INVALID_JOINT ) {
+		gameLocal.quake4Effects->PlayBound( spawnArgs.GetString( "fx_bloody_explosion" ), this, waist, vec3_origin, mat3_identity );
+	}
+	idEntity *tether = quake4Tether.GetEntity();
+	health = 0;
+	Killed( inflictor, attacker, damage, dir, location );
+
+	if ( gameLocal.SpawnEntityDef( args, &ent ) && ent && ent->IsType( idAI::Type ) ) {
+		idAI *rest = static_cast<idAI *>( ent );
+		if ( tether ) {
+			rest->Quake4SetTether( tether );
+		}
+		if ( foe && foe->health > 0 ) {
+			rest->SetEnemy( foe );
+		}
 	}
 	return true;
 }
@@ -4198,7 +4268,7 @@ void idAI::Event_Quake4Action( void ) {
 		// something now and then
 		target = NULL;
 	}
-	if ( target && !quake4Mind.mind_boss.boss_pattern && !IsHidden() ) {
+	if ( target && !quake4Mind.mind_boss.boss_pattern && !IsHidden() && gameLocal.time >= quake4SeenTime ) {
 		// between the two of them, not their centers
 		const float range = ( target->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast()
 			- 0.5f * ( target->GetPhysics()->GetBounds()[ 1 ].x + physicsObj.GetBounds()[ 1 ].x );
@@ -4238,9 +4308,12 @@ void idAI::Event_Quake4Action( void ) {
 		idThread::ReturnString( way );
 		return;
 	}
-	if ( action >= 0 && !idStr::Icmp( quake4_ai_action_name( action ), "sprayAttack" ) && spawnArgs.GetString( "action_sprayAttack_anim2" )[ 0 ] && gameLocal.random.RandomFloat() < 0.5f ) {
-		idThread::ReturnString( spawnArgs.GetString( "action_sprayAttack_anim2" ) );
-		return;
+	if ( action >= 0 && ( !idStr::Icmp( quake4_ai_action_name( action ), "sprayAttack" ) || !idStr::Icmp( quake4_ai_action_name( action ), "blasterAttack" ) ) ) {
+		const char *other = spawnArgs.GetString( va( "action_%s_anim2", quake4_ai_action_name( action ) ) );
+		if ( other[ 0 ] && gameLocal.random.RandomFloat() < 0.5f ) {
+			idThread::ReturnString( other );
+			return;
+		}
 	}
 	const idStr gun = action >= 0 ? Quake4Gun( action ) : idStr( "" );
 	if ( gun.Length() && !Quake4HasAct( spawnArgs.GetString( va( "action_%s_anim", quake4_ai_action_name( action ) ) ) ) ) {

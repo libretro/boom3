@@ -492,6 +492,13 @@ reference frames stay the same.
 - **A hit only stops them from `painThreshold` on** (`quake4_ai_flinch`), and
   not again until `actionTimer_pain_rate` after that. All hits of one frame
   count together.
+- **An animation has its own speed** (`rate` in the defs, `idAnim::Quake4Rate`).
+  `idAnimator::AnimLength` is how long it takes with that, `idAnim::Length`
+  how long it was made. One as short as a shot of a burst is played to its
+  end, whatever blend a script asks for (`idAnimState::AnimDone`).
+- **Load another ragdoll into an emptied figure** (`idAI::Quake4Split`).
+  `idAF::Load` keeps bodies and constraints of the same name where they are,
+  and a save is read in the order of a fresh one.
 - **What a harvester has lost is in its spawn args** (`part_N_health`,
   `quake4_lost_<joint>`), its hidden surfaces and its `animPrefix`, all of
   which a save already holds: nothing new for the save format. Its

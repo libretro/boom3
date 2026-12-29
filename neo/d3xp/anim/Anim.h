@@ -195,6 +195,7 @@ typedef struct {
 	bool					prevent_idle_override		: 1;
 	bool					random_cycle_start			: 1;
 	bool					ai_no_turn					: 1;
+	float					quake4_rate;		// how fast it is, 0 as it was made
 	bool					anim_turn					: 1;
 } animFlags_t;
 
@@ -319,6 +320,7 @@ public:
 	const idMD5Anim				*MD5Anim( int num ) const;
 	const idDeclModelDef		*ModelDef( void ) const;
 	int							Length( void ) const;
+	float						Quake4Rate( void ) const { return flags.quake4_rate > 0.0f ? flags.quake4_rate : 1.0f; }
 	int							NumFrames( void ) const;
 	int							NumAnims( void ) const;
 	const idVec3				&TotalMovementDelta( void ) const;
