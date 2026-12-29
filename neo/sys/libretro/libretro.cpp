@@ -4787,6 +4787,20 @@ static void disc_unload(void)
 
 static bool load_game(const char *content);
 
+/* What the game that is in an installer is unpacked to: "<system>/boom3" */
+static void installer_keep(void)
+{
+	const char *system_dir = NULL;
+	char dir[1024];
+
+	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_dir) || !system_dir || !*system_dir) {
+		Disc_SetKeep(NULL);
+		return;
+	}
+	fill_pathname_join(dir, system_dir, "boom3", sizeof(dir));
+	Disc_SetKeep(path_mkdir(dir) ? dir : NULL);
+}
+
 bool retro_load_game(const struct retro_game_info *info)
 {
 	struct retro_vfs_interface_info vfs = { 3, NULL };
@@ -4796,6 +4810,8 @@ bool retro_load_game(const struct retro_game_info *info)
 		return false;
 	if (!Disc_IsImage(info->path))
 		return load_game(info->path);
+	if (strlen(info->path) > 4 && !idStr::Icmp(info->path + strlen(info->path) - 4, ".exe"))
+		installer_keep();
 	/* the image is opened as vfs_hybrid.c opens the paks */
 	frontend = strstr(info->path, "://") != NULL;
 #if defined(ANDROID) || defined(__ANDROID__)
@@ -11530,7 +11546,7 @@ void retro_get_system_info(struct retro_system_info *info)
       "|rar"
 #endif
 #ifdef HAVE_7ZIP
-      "|7z"
+      "|7z|exe"
 #endif
       ;
 }

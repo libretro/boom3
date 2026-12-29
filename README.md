@@ -41,8 +41,10 @@ itself, the game writes there as it did.
 ### Discs and archives
 
 A game can also be played from the images of its discs, or out of an
-archive, with nothing unpacked to the disk: `.iso`, `.img`, `.bin`, `.cue`,
-`.ccd`, `.m3u`, `.zip`, `.rar` (split ones too) and `.7z`.
+archive or an installer: `.iso`, `.img`, `.bin`, `.cue`,
+`.ccd`, `.m3u`, `.zip`, `.rar` (split ones too), `.7z`, and the `.exe` of an
+installer that was made with Inno Setup 5 or 6. But for the last, nothing is
+unpacked to the disk.
 
 - **Load one image; the others are found beside it.** Doom 3 is on three CDs
   and Quake 4 on four: give the images names that differ in the number alone,
@@ -59,6 +61,10 @@ archive, with nothing unpacked to the disk: `.iso`, `.img`, `.bin`, `.cue`,
 - The packs of a plain image, and those stored in a `.zip` as they are, are
   read in place, as installed ones are. A compressed archive takes longer to
   load, and what is compressed in a `.rar` or `.7z` is held in memory.
+- **An installer** may have the most of it in `-1.bin` and so on: keep those
+  beside its `.exe`. What the game needs of it is unpacked the first time,
+  which takes a while, and stays in `boom3` in the frontend's system
+  directory. To delete that is safe, and then it is unpacked again.
 - Not read: `.chd` images and solid `.rar` archives.
 
 ## Requirements

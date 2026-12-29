@@ -19,7 +19,8 @@
  * opened for it, so that several threads can read at once and none waits for
  * another. What a ZIP or a cabinet has packed is never unpacked whole: it is
  * gone through once, noting where it can be gone on from. A RAR's or a 7z's is
- * in memory, as those can only be unpacked from their beginning.
+ * in memory, as those can only be unpacked from their beginning; and an
+ * installer's (inno.c), if there is nowhere to keep it.
  *
  * Every number here is from a file that may be damaged or made to harm, and
  * is held against the size of what it points into. */
@@ -48,6 +49,9 @@
 
 #include "disc.h"
 #include "disc_games.h"
+#ifdef HAVE_7ZIP
+#include "inno.h"
+#endif
 
 typedef struct retro_vfs_file_handle vfile_t;
 
@@ -130,7 +134,7 @@ typedef struct
 	int disc;
 } dfile_t;
 
-typedef enum { ARCHIVE_NONE, ARCHIVE_ZIP, ARCHIVE_RAR, ARCHIVE_7Z } archive_t;
+typedef enum { ARCHIVE_NONE, ARCHIVE_ZIP, ARCHIVE_RAR, ARCHIVE_7Z, ARCHIVE_INNO } archive_t;
 
 static struct retro_vfs_interface inner, outer;
 static struct retro_vfs_interface_info frontends, outer_info;
@@ -145,7 +149,18 @@ static reader_t loader;			/* what is read while a game is loaded */
 static int fresh;			/* the files from here on are the disc's that is gone through */
 
 /* The discs of a game that is on several, each with its archive if it is in one */
-static struct { archive_t archive; void *reader; int source; int first; } discs[MAX_DISCS];
+typedef struct
+{
+	archive_t archive;
+	void *reader;
+	int source, first;
+#ifdef HAVE_7ZIP
+	int slices[INNO_SLICES];	/* of an installer, */
+	char installer[NAME_ROOM];	/* and what it is called */
+#endif
+} disc_t;
+
+static disc_t discs[MAX_DISCS];
 static int numdiscs;
 #define DISC_NOW	discs[numdiscs - 1]
 
@@ -154,9 +169,11 @@ static char beside[1024];		/* the directory of the image */
 static bool beside_game, beside_with;	/* it has a directory of the game's */
 static int mounted_game;
 static char home[1024];			/* where what is written goes */
+static char keep[1024];			/* where what is unpacked from an installer stays */
 static bool home_beside;		/* and that is the game's directory beside the image */
 
 static char said[512];
+static char absent[NAME_ROOM];		/* a part of an installer that is not there */
 
 static int64_t Reader_Read(reader_t *r, int n, void *out, int64_t at, int64_t size);
 #define Source_Read(n, out, at, size) Reader_Read(&loader, n, out, at, size)
@@ -174,6 +191,8 @@ static void Put32(uint8_t *p, uint32_t v)
 
 static void Disc_Say(const char *what, const char *name)
 {
+	if (absent[0])
+		what = absent;
 	snprintf(said, sizeof(said), "%s: %s", path_basename(name), what);
 	if (disc_log)
 		disc_log(RETRO_LOG_WARN, DISC_CORE ": %s: %s\n", name, what);
@@ -1598,6 +1617,143 @@ static bool Seven_List(void)
 	}
 	return true;
 }
+
+static bool Inno_ReadAt(void *of, int slice, void *out, int64_t at, int64_t size)
+{
+	disc_t *d = (disc_t *)of;
+
+	return Source_Read(slice < 0 ? d->source : d->slices[slice], out, at, size) == size;
+}
+
+/* What did not fit in the .exe: "setup-1.bin" and on, beside "setup.exe" */
+static int64_t Inno_Slice(void *of, int slice)
+{
+	disc_t *d = (disc_t *)of;
+	const char *path = sources[d->source].path;
+	char name[2048];
+	int n;
+
+	if (!path || slice >= INNO_SLICES || strlen(path) + 8 > sizeof(name))
+		return -1;
+	snprintf(name, sizeof(name), "%.*s-%d.bin", (int)strlen(path) - 4, path, slice + 1);
+	n = Source_Open(name);
+	if (n < 0)
+	{
+		snprintf(absent, sizeof(absent), "%s has to be beside it", path_basename(name));
+		return -1;
+	}
+	d->slices[slice] = n;
+	return sources[n].size;
+}
+
+/* An installer */
+static bool Inno_List(void)
+{
+	inno_in_t in = { Inno_ReadAt, Inno_Slice, NULL };
+	inno_t *a;
+	char name[NAME_ROOM];
+	int i;
+	dfile_t *f;
+
+	in.of = &DISC_NOW;
+	a = Inno_Open(&in, sources[DISC_NOW.source].size);
+	if (!a)
+		return false;
+	DISC_NOW.reader = a;
+	DISC_NOW.archive = ARCHIVE_INNO;
+	for (i = 0 ; i < Inno_Count(a) ; i++)
+	{
+		/* (none that would be kept anywhere else) */
+		if (Inno_Size(a, i) > 0x7fffffff || strlen(Inno_Name(a, i)) >= sizeof(name) - 4
+			|| strstr(Inno_Name(a, i), "..") || strchr(Inno_Name(a, i), ':'))
+			continue;
+		snprintf(name, sizeof(name), "in/%s", Inno_Name(a, i));
+		f = File_Add(name, -1, 0, Inno_Size(a, i));
+		if (!f)
+			break;
+		f->index = (uint32_t)i;
+	}
+	return true;
+}
+#endif
+
+#ifdef HAVE_7ZIP
+/* The directories of a path, from its byte at on */
+static void Keep_Dirs(char *path, size_t at)
+{
+	char *p;
+
+	for (p = path + at ; (p = strchr(p, '/')) != NULL ; p++)
+	{
+		*p = 0;
+		inner.mkdir(path);
+		*p = '/';
+	}
+}
+
+/* A file of an installer. To unpack it takes long, and nothing in it can be
+ * read before all of it is: it is done once. (It is written under another
+ * name, so that one that has its name is whole. Where it cannot be written, it
+ * is in memory.) */
+typedef struct { uint8_t *memory; vfile_t *file; } unpacked_t;
+
+static bool Inno_Out(void *of, const uint8_t *data, size_t size)
+{
+	unpacked_t *u = (unpacked_t *)of;
+	int64_t n;
+
+	if (u->memory)
+	{
+		memcpy(u->memory, data, size);
+		u->memory += size;
+		return true;
+	}
+	for ( ; size ; data += n, size -= (size_t)n)
+		if ((n = inner.write(u->file, data, size)) <= 0)
+			return false;
+	return true;
+}
+
+static int Kept_Source(dfile_t *f)
+{
+	inno_t *a = (inno_t *)discs[f->disc].reader;
+	char path[sizeof(keep) + NAME_ROOM * 2 + 8], part[sizeof(path) + 8];
+	uint8_t *memory;
+	unpacked_t to = { NULL, NULL };
+	bool whole;
+	int source;
+
+	if (keep[0])
+	{
+		snprintf(path, sizeof(path), "%s/%s/%s", keep, discs[f->disc].installer, f->name + 3);
+		if ((source = Source_Open(path)) >= 0 && sources[source].size == f->size)
+			return source;
+		Keep_Dirs(path, strlen(keep) + 1);
+		snprintf(part, sizeof(part), "%s.part", path);
+		to.file = inner.open(part, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+	}
+	if (to.file)
+	{
+		whole = Inno_Extract(a, (int)f->index, Inno_Out, &to);
+		if (inner.close(to.file))
+			whole = false;
+		if (whole)
+		{
+			inner.remove(path);
+			if (!inner.rename(part, path) && (source = Source_Open(path)) >= 0)
+				return source;
+		}
+		inner.remove(part);
+		to.file = NULL;
+	}
+	to.memory = memory = (uint8_t *)malloc((size_t)f->size + 1);
+	if (!memory || !Inno_Extract(a, (int)f->index, Inno_Out, &to))
+	{
+		free(memory);
+		return -1;
+	}
+	return Source_Memory(memory, f->size);
+}
 #endif
 
 /* The source of a file that is with the archive still; -1: it is damaged.
@@ -1654,6 +1810,9 @@ static int File_Source(dfile_t *f)
 				}
 				n = Source_Memory(memory, f->size);
 			}
+			break;
+		case ARCHIVE_INNO:
+			n = Kept_Source(f);
 			break;
 #endif
 		default:
@@ -2473,7 +2632,7 @@ bool Disc_IsImage(const char *path)
 		, "rar"
 #endif
 #ifdef HAVE_7ZIP
-		, "7z"
+		, "7z", "exe"
 #endif
 	};
 	const char *end = strrchr(path, '#');
@@ -2496,6 +2655,8 @@ const char *Disc_Pack(void) { return pack; }
 const char *Disc_Beside(void) { return beside; }
 const char *Disc_Problem(void) { return said; }
 struct retro_vfs_interface *Disc_Files(void) { return &outer; }
+
+void Disc_SetKeep(const char *path) { strlcpy(keep, path ? path : "", sizeof(keep)); }
 
 void Disc_SetHome(const char *path)
 {
@@ -2602,6 +2763,8 @@ static void Archives_Close(void)
 #ifdef HAVE_7ZIP
 		if (discs[i].archive == ARCHIVE_7Z)
 			r7z_archive_close((r7z_archive_t *)discs[i].reader);
+		if (discs[i].archive == ARCHIVE_INNO)
+			Inno_Close((inno_t *)discs[i].reader);
 #endif
 		discs[i].reader = NULL;
 		discs[i].archive = ARCHIVE_NONE;
@@ -2763,6 +2926,12 @@ static bool Disc_List(const char *path)
 		DISC_NOW.archive = ARCHIVE_7Z;
 		ok = Seven_List();
 	}
+	else if (!memcmp(head, "MZ", 2))
+	{
+		strlcpy(DISC_NOW.installer, path_basename(path), sizeof(DISC_NOW.installer));
+		path_remove_extension(DISC_NOW.installer);
+		ok = Inno_List();
+	}
 #endif
 	else
 		return Iso_List(n, 0, SECTOR);
@@ -2886,7 +3055,7 @@ bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *fronten
 
 	Disc_Unmount();
 	disc_log = log;
-	said[0] = 0;
+	said[0] = absent[0] = 0;
 	Disc_Inner(frontend);
 	strlcpy(image, path, sizeof(image));
 	ask[0] = 0;
