@@ -178,6 +178,7 @@ const idEventDef AI_Quake4Action( "quake4Action", NULL, 's' );
 const idEventDef AI_Quake4Lock( "lockEnemyOrigin" );
 const idEventDef AI_Quake4Chain( "quake4Chain", "dd" );
 const idEventDef AI_Quake4Burst( "quake4Burst", NULL, 'd' );
+const idEventDef AI_Quake4PhaseIn( "<quake4PhaseIn>" );
 const idEventDef AI_Quake4Strike( "<quake4Strike>", "ss" );
 const idEventDef AI_Quake4Spew( "<quake4Spew>", "d" );
 const idEventDef AI_Quake4Volley( "<quake4Volley>", "sd" );
@@ -253,6 +254,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
+	EVENT( AI_Quake4PhaseIn,				idAI::Event_Quake4PhaseIn )
 	EVENT( AI_Quake4Strike,					idAI::Event_Quake4Strike )
 	EVENT( AI_Quake4Spew,					idAI::Event_Quake4Spew )
 	EVENT( AI_Quake4Volley,					idAI::Event_Quake4Volley )
@@ -3211,6 +3213,123 @@ void idAI::Event_Quake4Volley( const char *gun, int left ) {
 
 /*
 =====================
+idAI::Quake4Blast
+
+A blade that comes down on the ground, and what runs along that from there:
+as many as leave no gap where it is made to reach
+=====================
+*/
+void idAI::Quake4Blast( bool bursts ) {
+	const jointHandle_t joint = animator.GetJointHandle( "end_spike" );
+	const idDict *def = gameLocal.FindEntityDefDict( spawnArgs.GetString( "def_attack_spike" ), false );
+	trace_t ground;
+	idVec3 place;
+	idMat3 axis;
+
+	if ( health <= 0 || AI_DEAD || IsHidden() || joint == INVALID_JOINT || !GetJointWorldTransform( joint, gameLocal.time, place, axis ) ) {
+		return;
+	}
+	place.z = physicsObj.GetOrigin().z;
+	gameLocal.clip.TracePoint( ground, place + idVec3( 0.0f, 0.0f, 32.0f ), place - idVec3( 0.0f, 0.0f, 64.0f ), CONTENTS_SOLID, this );
+	if ( !bursts ) {
+		if ( ground.fraction < 1.0f && spawnArgs.GetString( "fx_ground_impact" )[ 0 ] ) {
+			gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_ground_impact" ), ground.endpos, ground.c.normal.ToMat3() );
+		}
+		return;
+	}
+	if ( !def ) {
+		return;
+	}
+	const float yaw = viewAxis[ 0 ].ToYaw();
+	// not each other's obstacles
+	idDict args = *def;
+	args.SetBool( "no_contents", true );
+	for ( int i = -4; i <= 4; i++ ) {
+		const idVec3 dir = idAngles( 0.0f, yaw + i * 10.0f, 0.0f ).ToForward();
+		idEntity *ent = NULL;
+		gameLocal.SpawnEntityDef( args, &ent, false );
+		if ( !ent || !ent->IsType( idProjectile::Type ) ) {
+			delete ent;
+			return;
+		}
+		idProjectile *shot = static_cast<idProjectile *>( ent );
+		const idVec3 from = ground.endpos + idVec3( 0.0f, 0.0f, 20.0f );
+		shot->Create( this, from, dir );
+		shot->Launch( from, dir, vec3_origin );
+	}
+	lastAttackTime = gameLocal.time;
+}
+
+/*
+=====================
+idAI::Quake4PhaseOut
+
+Is gone for a moment, and back somewhere around its enemy: where it can stand,
+get to him from, and is allowed to be, or else where it was
+=====================
+*/
+void idAI::Quake4PhaseOut( void ) {
+	if ( health <= 0 || AI_DEAD || IsHidden() || quake4Mind.order_active || !enemy.GetEntity() || GetBindMaster() ) {
+		return;
+	}
+	gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_phase" ), physicsObj.GetAbsBounds().GetCenter(), mat3_identity );
+	Hide();
+	PostEventSec( &AI_Quake4PhaseIn, 0.75f );
+}
+
+void idAI::Event_Quake4PhaseIn( void ) {
+	const idActor *foe = enemy.GetEntity();
+	const idQuake4Tether *tether = static_cast<const idQuake4Tether *>( quake4Tether.GetEntity() );
+	const idBounds &bounds = physicsObj.GetBounds();
+
+	if ( health <= 0 || AI_DEAD || !IsHidden() ) {
+		return;
+	}
+	if ( foe && aas ) {
+		const idVec3 him = foe->GetPhysics()->GetOrigin();
+		const int hisArea = PointReachableAreaNum( him );
+		for ( int i = 0; i < 12 && hisArea; i++ ) {
+			const idVec3 way = idAngles( 0.0f, gameLocal.random.RandomFloat() * 360.0f, 0.0f ).ToForward();
+			idVec3 place = him + way * ( 160.0f + 200.0f * gameLocal.random.RandomFloat() );
+			idReachability *reach;
+			trace_t tr;
+			int travel;
+			const int area = PointReachableAreaNum( place );
+
+			if ( !area ) {
+				continue;
+			}
+			aas->PushPointIntoAreaNum( area, place );
+			place.z += CM_CLIP_EPSILON;
+			if ( ( place - him ).LengthSqr() < Square( 128.0f ) || ( tether && tether->Out( place ) > 0.0f )
+					|| ( area != hisArea && !aas->RouteToGoalArea( area, place, hisArea, travelFlags, travel, &reach ) ) ) {
+				continue;
+			}
+			gameLocal.clip.TraceBounds( tr, place, place, bounds, MASK_MONSTERSOLID, this );
+			if ( tr.fraction < 1.0f ) {
+				continue;
+			}
+			// not behind a wall
+			gameLocal.clip.TracePoint( tr, place + idVec3( 0.0f, 0.0f, 48.0f ), him + idVec3( 0.0f, 0.0f, 48.0f ), CONTENTS_SOLID, foe );
+			if ( tr.fraction < 1.0f ) {
+				continue;
+			}
+			physicsObj.SetOrigin( place );
+			physicsObj.SetLinearVelocity( vec3_origin );
+			break;
+		}
+		TurnToward( him );
+		current_yaw = ideal_yaw;
+		viewAxis = idAngles( 0.0f, current_yaw, 0.0f ).ToMat3();
+	}
+	Show();
+	UpdateVisuals();
+	gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_phase" ), physicsObj.GetAbsBounds().GetCenter(), mat3_identity );
+	StartSound( "snd_button", SND_CHANNEL_BODY, 0, false, NULL );
+}
+
+/*
+=====================
 idAI::Quake4Frame
 
 What its animations ask its script object for, and is done here
@@ -3231,6 +3350,14 @@ bool idAI::Quake4Frame( const char *what ) {
 		}
 		return true;
 	}
+	if ( !idStr::Icmp( what, "Frame_ChargeGroundImpact" ) || !idStr::Icmp( what, "Frame_DoBlastAttack" ) ) {
+		Quake4Blast( !idStr::Icmp( what, "Frame_DoBlastAttack" ) );
+		return true;
+	}
+	if ( !idStr::Icmp( what, "Frame_PhaseOut" ) ) {
+		Quake4PhaseOut();
+		return true;
+	}
 	if ( !idStr::Icmp( what, "Frame_StartVomit" ) ) {
 		// 27 frames of an animation
 		Event_Quake4Spew( (int)( 1.1f / Max( 0.05f, spawnArgs.GetFloat( "attack_vomit_rate", "0.1" ) ) ) );
@@ -3240,7 +3367,7 @@ bool idAI::Quake4Frame( const char *what ) {
 		CancelEvents( &AI_Quake4Spew );
 		return true;
 	}
-	return !idStr::Icmp( what, "Frame_EndBansheeAttack" ) || !idStr::Icmp( what, "Frame_Peek" );
+	return !idStr::Icmp( what, "Frame_EndBansheeAttack" ) || !idStr::Icmp( what, "Frame_Peek" ) || !idStr::Icmp( what, "Frame_PhaseIn" );
 }
 
 void idAI::Event_Quake4Spew( int left ) {
@@ -3363,6 +3490,12 @@ void idAI::Quake4ReadActions( void ) {
 			anim = "blaster_1";
 			spawnArgs.Set( key + "_anim", anim );
 			spawnArgs.Set( key + "_anim2", Quake4HasAct( "blaster_2" ) ? "blaster_2" : "" );
+		} else if ( !anim.Length() && !idStr::Icmp( actionName, "chargeAttack" ) && animator.HasAnim( "ground_strike" ) ) {
+			anim = "ground_strike";
+			spawnArgs.Set( key + "_anim", anim );
+		} else if ( !idStr::Icmp( actionName, "jumpBack" ) && !Quake4HasAct( anim ) && animator.HasAnim( "backoff" ) ) {
+			anim = "backoff";
+			spawnArgs.Set( key + "_anim", anim );
 		} else if ( !anim.Length() && !idStr::Icmp( actionName, "rocketAttack" ) && animator.HasAnim( "rocket_range_attack" ) ) {
 			anim = "rocket_range_attack";
 			spawnArgs.Set( key + "_anim", anim );

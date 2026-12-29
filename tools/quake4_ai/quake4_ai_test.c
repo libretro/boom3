@@ -286,6 +286,13 @@ int main( void ) {
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 0, 0 ) == -1 );
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 0 ) == find( "strafe" ) );
 	CHECK( quake4_ai_choose( &a, 0, 500.0f, 1, 1 ) == find( "jumpBack" ) );
+	/* also where it could strike, but only if it was hurt */
+	quake4_ai_init( &a, 1 );
+	quake4_ai_enable( &a, find( "jumpBack" ), 0.0f, 80.0f, 4.0f, 0.0f );
+	quake4_ai_enable( &a, find( "meleeAttack" ), 0.0f, 100.0f, 0.0f, 0.0f );
+	CHECK( quake4_ai_choose( &a, 0, 50.0f, 1, 0 ) == find( "meleeAttack" ) );
+	CHECK( quake4_ai_choose( &a, 100, 50.0f, 1, 1 ) == find( "jumpBack" ) );
+	CHECK( quake4_ai_choose( &a, 400, 50.0f, 1, 1 ) == find( "meleeAttack" ) );
 
 	/* each has a place of its own, and what old saves have is where it was */
 	{

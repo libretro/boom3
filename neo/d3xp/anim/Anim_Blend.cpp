@@ -516,6 +516,15 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 		fc.type = FC_QUAKE4_ATTACK;
 		fc.string = new idStr();
 		src.ReadRestOfLine( *fc.string );
+	} else if ( com_quake4 && ( token == "attachment_show" || token == "attachment_hide" ) ) {
+		// something it holds, by its def
+		fc.type = FC_QUAKE4_ATTACHMENT;
+		fc.string = new idStr( token == "attachment_show" ? "+" : "-" );
+		if( !src.ReadTokenOnLine( &token ) ) {
+			delete fc.string;
+			return "Unexpected end of line";
+		}
+		fc.string->Append( token );
 	} else if ( com_quake4 && ( token == "speak" || token == "speak_random" ) ) {
 		if( !src.ReadTokenOnLine( &token ) ) {
 			return "Unexpected end of line";
@@ -939,6 +948,12 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 						if ( !ent->IsType( idAI::Type ) || !static_cast<idAI *>( ent )->Quake4Lost( joint ) ) {
 							ent->Quake4PlayEffect( key, joint, false );
 						}
+					}
+					break;
+				}
+				case FC_QUAKE4_ATTACHMENT: {
+					if ( ent->IsType( idActor::Type ) ) {
+						static_cast<idActor *>( ent )->Quake4Holds( command.string->c_str() + 1, ( *command.string )[ 0 ] == '+' );
 					}
 					break;
 				}

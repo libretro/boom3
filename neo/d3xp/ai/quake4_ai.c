@@ -42,6 +42,8 @@ typedef struct {
 } quake4_ai_table_t;
 
 /* In the order they are thought of. */
+#define QUAKE4_AI_SLOT_JUMP_BACK	31
+
 static const quake4_ai_table_t quake4_ai_table[QUAKE4_AI_ACTIONS] = {
 	{ "meleeAttack",		QUAKE4_AI_MELEE,	0.2f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 0 },
 	{ "elbowAttack",		QUAKE4_AI_MELEE,	1.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 1 },
@@ -82,7 +84,7 @@ static const quake4_ai_table_t quake4_ai_table[QUAKE4_AI_ACTIONS] = {
 	{ "crouchRangedAttack",	QUAKE4_AI_RANGED,	2.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 45 },
 	{ "rangedAttack",		QUAKE4_AI_RANGED,	1.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 30 },
 	{ "rollAttack",			QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 1, 46 },
-	{ "jumpBack",			QUAKE4_AI_EVADE,	4.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 31 },
+	{ "jumpBack",			QUAKE4_AI_EVADE,	4.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, QUAKE4_AI_SLOT_JUMP_BACK },
 	{ "evadeLeft",			QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 32 },
 	{ "evadeRight",			QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 0, 33 },
 	{ "strafe",				QUAKE4_AI_EVADE,	3.0f, QUAKE4_AI_ANYWHERE, NULL, 0, 1, 34 },
@@ -184,12 +186,17 @@ int quake4_ai_choose( quake4_ai_mind_t *mind, int now, float range, int enemy_se
 
 		/* A blow first and getting out of the way last. Of what is between
 		 * them it is the one that could have been done for the longest, or
-		 * the first would leave no time for the others. */
+		 * the first would leave no time for the others. Only a jump back is
+		 * for when it is close enough for a blow. */
 		for ( i = 0; i < QUAKE4_AI_ACTIONS; i++ ) {
 			const quake4_ai_kind_t kind = quake4_ai_table[i].kind;
 
 			if ( !quake4_ai_can( mind, i, now, range, enemy_seen, hurt ) ) {
 				continue;
+			}
+			if ( quake4_ai_table[i].slot == QUAKE4_AI_SLOT_JUMP_BACK ) {
+				best = i;
+				break;
 			}
 			if ( best < 0 ) {
 				best = i;

@@ -136,6 +136,7 @@ public:
 
 	virtual void			Hide( void );
 	virtual void			Show( void );
+	void					Quake4Holds( const char *what, bool holds );
 	virtual int				GetDefaultSurfaceType( void ) const;
 	virtual void			ProjectOverlay( const idVec3 &origin, const idVec3 &dir, float size, const char *material );
 

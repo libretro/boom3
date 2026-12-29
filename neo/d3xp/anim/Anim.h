@@ -172,6 +172,7 @@ typedef enum {
 	FC_QUAKE4_ATTACK,			// ai_attack, ai_attack_melee
 	FC_QUAKE4_SPEAK,
 	FC_QUAKE4_FX,
+	FC_QUAKE4_ATTACHMENT,		// attachment_show, attachment_hide
 } frameCommandType_t;
 
 typedef struct {

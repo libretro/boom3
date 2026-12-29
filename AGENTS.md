@@ -499,6 +499,10 @@ reference frames stay the same.
 - **Load another ragdoll into an emptied figure** (`idAI::Quake4Split`).
   `idAF::Load` keeps bodies and constraints of the same name where they are,
   and a save is read in the order of a fresh one.
+- **What an animation asks for by name** (`object_call`) that the script
+  object does not have goes to `idAI::Quake4Frame`. A name that is not there
+  either does nothing and says nothing: look for those first when an enemy
+  seems to leave something out.
 - **What a harvester has lost is in its spawn args** (`part_N_health`,
   `quake4_lost_<joint>`), its hidden surfaces and its `animPrefix`, all of
   which a save already holds: nothing new for the save format. Its

@@ -579,6 +579,10 @@ void idActor::Spawn( void ) {
 			gameLocal.Error( "Couldn't spawn '%s' to attach to entity '%s'", kv->GetValue().c_str(), name.c_str() );
 		} else {
 			Attach( ent );
+			if ( com_quake4 && spawnArgs.FindKey( "minMarineHeal" ) ) {
+				// what medics and techs use comes out for that
+				Quake4Holds( kv->GetValue(), false );
+			}
 		}
 		kv = spawnArgs.MatchPrefix( "def_attach", kv );
 	}
@@ -1079,7 +1083,9 @@ void idActor::Show( void ) {
 	for( ent = GetNextTeamEntity(); ent != NULL; ent = next ) {
 		next = ent->GetNextTeamEntity();
 		if ( ent->GetBindMaster() == this ) {
-			ent->Show();
+			if ( !com_quake4 || !ent->spawnArgs.GetBool( "quake4_put_away" ) ) {
+				ent->Show();
+			}
 			if ( ent->IsType( idLight::Type ) ) {
 				if(!spawnArgs.GetBool("lights_off", "0"))
 					static_cast<idLight *>( ent )->On();
@@ -1087,6 +1093,28 @@ void idActor::Show( void ) {
 		}
 	}
 	LinkCombat();
+}
+
+/*
+================
+idActor::Quake4Holds
+
+Takes something in its hand, or puts it away. It stays away when the rest of
+it is shown.
+================
+*/
+void idActor::Quake4Holds( const char *what, bool holds ) {
+	for ( idEntity *ent = GetNextTeamEntity(); ent != NULL; ent = ent->GetNextTeamEntity() ) {
+		if ( ent->GetBindMaster() != this || idStr::Icmp( ent->GetEntityDefName(), what ) ) {
+			continue;
+		}
+		ent->spawnArgs.SetBool( "quake4_put_away", !holds );
+		if ( !holds ) {
+			ent->Hide();
+		} else if ( !IsHidden() ) {
+			ent->Show();
+		}
+	}
 }
 
 /*
@@ -2164,13 +2192,15 @@ int idActor::GetAnim( int channel, const char *animname ) {
 
 	anim = animatorPtr->GetAnim( animname );
 	if ( !anim && com_quake4 ) {
-		// how it begins and how it ends, by the names that the hover tank has
-		// for them
+		// how it begins and how it ends, by the names that some have for
+		// them
 		idStr part = animname;
 		if ( !part.Icmp( "rocket_range_attack_start" ) ) {
 			anim = animatorPtr->GetAnim( "blaster_to_rocket" );
 		} else if ( !part.Icmp( "rocket_range_attack_end" ) ) {
 			anim = animatorPtr->GetAnim( "rocket_to_blaster" );
+		} else if ( !part.Icmp( "ground_strike_end" ) ) {
+			anim = animatorPtr->GetAnim( "ground_strike_recover" );
 		} else if ( part.StripTrailingOnce( "_start" ) ) {
 			anim = animatorPtr->GetAnim( part + "_preshoot" );
 		} else if ( part.StripTrailingOnce( "_end" ) ) {
@@ -2774,6 +2804,11 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 			gameLocal.DPrintf( "missing '%s' animation on '%s' (%s)\n", animname, name.c_str(), GetEntityDefName() );
 		}
 		idThread::ReturnInt( 0 );
+		return;
+	}
+	if ( com_quake4 && channel == ANIMCHANNEL_TORSO && !idStr::Icmp( animname, "medic_treating_player" ) && animator.CurrentAnim( channel )->AnimNum() == anim ) {
+		// is slow enough to do it once
+		idThread::ReturnInt( 1 );
 		return;
 	}
 
