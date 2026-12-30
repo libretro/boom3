@@ -37,10 +37,15 @@
 #include "metal_internal.h"
 #include "air/air_index.h"
 
-/* Of libdispatch.  Its header has this only where the compiler has
- * blocks.  Without a destructor the data is copied. */
-extern id dispatch_data_create(const void *buffer, size_t size, void *queue,
-      void *destructor);
+/* dispatch_data_create, of libdispatch.  Its header has this only where
+ * the compiler has blocks, and with types of its own, and others of the
+ * system's may include it: here it has another name.  Without a
+ * destructor the data is copied. */
+#define MTL_STATE_STR2(s) #s
+#define MTL_STATE_STR(s)  MTL_STATE_STR2(s)
+extern id mtl_state_data_create(const void *buffer, size_t size, void *queue,
+      void *destructor)
+      __asm__(MTL_STATE_STR(__USER_LABEL_PREFIX__) "dispatch_data_create");
 
 /* the engine's state bits (tr_local.h), mirrored as vk_pipeline.c mirrors
  * them: the C backends cannot include the engine's C++ headers */
@@ -154,7 +159,7 @@ of the AIR for the GPU, it makes with the pipeline state.
 static id mtl_function(const unsigned char *air, unsigned bytes, const char *name)
 {
    id error = NULL, function = NULL;
-   id data  = dispatch_data_create(air, bytes, NULL, NULL);
+   id data  = mtl_state_data_create(air, bytes, NULL, NULL);
    id lib   = MTL_CALL(id, (id, SEL, id, id *))(mtl.device,
          MTL_SEL("newLibraryWithData:error:"), data, &error);
 
