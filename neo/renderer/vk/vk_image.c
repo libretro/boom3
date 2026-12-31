@@ -109,6 +109,18 @@ VkSampler vkb_sampler(enum vkb_filter filter, enum vkb_wrap wrap, int anisotropy
 
 /* --- textures ------------------------------------------------------------------ */
 
+/* The next name for a view and its sampler.  Either thread makes images. */
+static int vkb_view_serial_next(void)
+{
+   return retro_atomic_fetch_add_int(&vkb.viewSerials, 1) + 1;
+}
+
+/* Read before the view and the sampler it names: they are written first. */
+int vkb_view_serial(const vkb_image_t *im)
+{
+   return retro_atomic_load_acquire_int(&im->viewSerial);
+}
+
 int vkb_images_init(void)
 {
    memset(vkb.images, 0, sizeof(vkb.images));
@@ -164,6 +176,7 @@ const vkb_image_t *vkb_image_get(unsigned image)
       const vkb_target_t *t = vkb.sceneTarget ? vkb.sceneTarget : &vkb.scene;
       im->image   = t->color;
       im->view    = t->colorView;
+      retro_atomic_store_relaxed_int(&im->viewSerial, t->colorSerial);
       im->width   = t->width;
       im->height  = t->height;
       im->levels  = 1;
@@ -176,6 +189,7 @@ const vkb_image_t *vkb_image_get(unsigned image)
       const vkb_target_t *t = vkb.target ? vkb.target : &vkb.scene;
       im->image   = t->depth;
       im->view    = t->depthView;
+      retro_atomic_store_relaxed_int(&im->viewSerial, t->depthSerial);
       im->width   = t->width;
       im->height  = t->height;
       im->levels  = 1;
@@ -188,6 +202,7 @@ const vkb_image_t *vkb_image_get(unsigned image)
       const vkb_target_t *t = vkb.sceneTarget ? vkb.sceneTarget : &vkb.scene;
       im->image   = t->depth;
       im->view    = t->depthView;
+      retro_atomic_store_relaxed_int(&im->viewSerial, t->depthSerial);
       im->width   = t->width;
       im->height  = t->height;
       im->levels  = 1;
@@ -313,6 +328,7 @@ unsigned vkb_image_create(unsigned width, unsigned height, int levels, int cube,
       return 0;
    }
    im->sampler = vkb_sampler(filter, wrap, anisotropy, im->levels > 1);
+   retro_atomic_store_release_int(&im->viewSerial, vkb_view_serial_next());
    return id;
 }
 
@@ -341,6 +357,7 @@ unsigned vkb_image_create_target(unsigned width, unsigned height, enum vkb_forma
    }
    im->sampler = vkb_sampler(format == VKB_FORMAT_DEPTH ? VKB_FILTER_NEAREST : VKB_FILTER_LINEAR_NOMIP,
          VKB_WRAP_CLAMP, 0, 0);
+   retro_atomic_store_release_int(&im->viewSerial, vkb_view_serial_next());
    return id;
 }
 
@@ -351,6 +368,7 @@ void vkb_image_filter(unsigned image, enum vkb_filter filter, enum vkb_wrap wrap
       return;
    im = &vkb.images[image];
    im->sampler = vkb_sampler(filter, wrap, anisotropy, im->levels > 1);
+   retro_atomic_store_release_int(&im->viewSerial, vkb_view_serial_next());
 }
 
 /* An image goes when the frames that may sample it are off the GPU: the
@@ -740,6 +758,8 @@ int vkb_target_create(vkb_target_t *t, unsigned width, unsigned height, enum vkb
    t->depth     = depth.image;
    t->depthView = depth.view;
    t->depthMem  = depth.mem;
+   t->colorSerial = vkb_view_serial_next();
+   t->depthSerial = vkb_view_serial_next();
    t->width       = width;
    t->height      = height;
    t->format      = (unsigned char)format;

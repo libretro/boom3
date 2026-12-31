@@ -3,8 +3,8 @@
  *
  * The per-draw block is written into the ring and bound by dynamic
  * offset; the descriptor set carries the view block, the draw block and
- * the draw's textures, and a set is only written when the textures
- * change from the last draw's.  Pipeline, buffers and dynamic state are
+ * the draw's textures, and is written the first time those textures are
+ * drawn with together, then kept.  Pipeline, buffers and dynamic state are
  * bound only on a change.
  */
 #include <string.h>
@@ -38,9 +38,6 @@ void vkb_set_view(const vkb_view_block_t *view)
    vkb.boundSet   = VK_NULL_HANDLE;    /* the set carries the view offset */
 }
 
-/* A descriptor set for the draw's textures, or the previous draw's when
- * they match.  The uniform bindings point at the ring; their offsets are
- * dynamic. */
 /* An image uploaded during the frame, for this draw - loaded on demand,
  * or a cinematic's frame: its upload is queued for the next frame's
  * start, which is too late.  The render pass closes for the copies and
@@ -63,6 +60,22 @@ static void vkb_uploads_mid_frame(const vkb_draw_t *draw)
    vkb_enter_render_pass();
 }
 
+/* where the textures' set is in the slot's table, or would go */
+static vkb_set_entry_t *vkb_set_find(vkb_frame_t *f, const unsigned *key)
+{
+   unsigned i, h = 2166136261u;
+   for (i = 0; i < VKB_MAX_TEXTURE_UNITS + 1; i++)
+      h = (h ^ key[i]) * 16777619u;
+   h ^= h >> 15;
+   for (h &= VKB_SETS_SLOTS - 1; f->sets[h].set; h = (h + 1) & (VKB_SETS_SLOTS - 1))
+      if (!memcmp(f->sets[h].key, key, sizeof(f->sets[h].key)))
+         break;
+   return &f->sets[h];
+}
+
+/* A descriptor set for the draw's textures: the previous draw's when they
+ * match, else the one the frame's slot keeps for them, else a new one.
+ * The uniform bindings point at the ring; their offsets are dynamic. */
 static VkDescriptorSet vkb_descriptor_set(const vkb_draw_t *draw)
 {
    VkDescriptorSetAllocateInfo ai;
@@ -70,6 +83,9 @@ static VkDescriptorSet vkb_descriptor_set(const vkb_draw_t *draw)
    VkWriteDescriptorSet writes[2 + VKB_MAX_TEXTURE_UNITS + 1];
    VkDescriptorBufferInfo buffers[2];
    VkDescriptorImageInfo images[VKB_MAX_TEXTURE_UNITS + 1];
+   vkb_frame_t *f = &vkb.frames[vkb.frameIndex];
+   vkb_set_entry_t *kept;
+   unsigned key[VKB_MAX_TEXTURE_UNITS + 1];
    unsigned i, same = 1, count = 2 + VKB_MAX_TEXTURE_UNITS;
 
    /* the image table's slots this frame draws are the render thread's
@@ -88,15 +104,60 @@ static VkDescriptorSet vkb_descriptor_set(const vkb_draw_t *draw)
       return vkb.boundSet;
    }
 
+   vkb.boundSet = VK_NULL_HANDLE;
+   for (i = 0; i < VKB_MAX_TEXTURE_UNITS; i++)
+   {
+      /* an unbound unit samples the first bound image, so every binding
+       * the layout declares holds something */
+      const vkb_image_t *im = draw->image[i] ? vkb_image_get(draw->image[i]) : NULL;
+      vkb.boundImages[i]   = draw->image[i];
+      vkb.boundSamplers[i] = im ? (unsigned)(size_t)im->sampler : 0;
+      if (!im || !im->view)
+      {
+         unsigned j;
+         for (j = 0; j < VKB_MAX_TEXTURE_UNITS && (!im || !im->view); j++)
+            im = draw->image[j] ? vkb_image_get(draw->image[j]) : NULL;
+      }
+      if (!im || !im->view)
+         im = vkb_image_get(vkb.whiteImage);
+      if (!im || !im->view)
+         return VK_NULL_HANDLE;
+      key[i]                = (unsigned)vkb_view_serial(im);
+      images[i].sampler     = im->sampler;
+      images[i].imageView   = im->view;
+      images[i].imageLayout = im == vkb_image_get(vkb_image_target_depth_ref())
+            || im == vkb_image_get(vkb_image_scene_depth_ref())
+         ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+   }
+   /* the in-place pass's own pixel */
+   key[VKB_MAX_TEXTURE_UNITS] = 0;
+   if (draw->inputImage)
+   {
+      const vkb_image_t *im = vkb_image_get(draw->inputImage);
+      if (im && im->view)
+      {
+         key[VKB_MAX_TEXTURE_UNITS]                = (unsigned)vkb_view_serial(im);
+         images[VKB_MAX_TEXTURE_UNITS].sampler     = VK_NULL_HANDLE;
+         images[VKB_MAX_TEXTURE_UNITS].imageView   = im->view;
+         images[VKB_MAX_TEXTURE_UNITS].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+      }
+   }
+   vkb.boundInput = draw->inputImage;
+   kept = vkb_set_find(f, key);
+   if (kept->set)
+   {
+      vkb.boundSet = kept->set;
+      return kept->set;
+   }
+
    memset(&ai, 0, sizeof(ai));
    ai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-   ai.descriptorPool     = vkb.frames[vkb.frameIndex].descriptors;
+   ai.descriptorPool     = f->descriptors;
    ai.descriptorSetCount = 1;
    ai.pSetLayouts        = &vkb.setLayout;
    if (vk.vkAllocateDescriptorSets(vkb.device, &ai, &set) != VK_SUCCESS)
-   {
       return VK_NULL_HANDLE;
-   }
+   f->setsMade++;
 
    memset(writes, 0, sizeof(writes));
    buffers[0].buffer = vkb.ring;
@@ -116,55 +177,30 @@ static VkDescriptorSet vkb_descriptor_set(const vkb_draw_t *draw)
    }
    for (i = 0; i < VKB_MAX_TEXTURE_UNITS; i++)
    {
-      /* an unbound unit samples the first bound image, so every binding
-       * the layout declares holds something */
-      const vkb_image_t *im = draw->image[i] ? vkb_image_get(draw->image[i]) : NULL;
-      if (!im || !im->view)
-      {
-         unsigned j;
-         for (j = 0; j < VKB_MAX_TEXTURE_UNITS && (!im || !im->view); j++)
-            im = draw->image[j] ? vkb_image_get(draw->image[j]) : NULL;
-      }
-      if (!im || !im->view)
-         im = vkb_image_get(vkb.whiteImage);
-      if (!im || !im->view)
-      {
-            return VK_NULL_HANDLE;
-      }
-      images[i].sampler     = im->sampler;
-      images[i].imageView   = im->view;
-      images[i].imageLayout = im == vkb_image_get(vkb_image_target_depth_ref())
-            || im == vkb_image_get(vkb_image_scene_depth_ref())
-         ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
       writes[2 + i].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       writes[2 + i].dstSet          = set;
       writes[2 + i].dstBinding      = 2 + i;
       writes[2 + i].descriptorCount = 1;
       writes[2 + i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
       writes[2 + i].pImageInfo      = &images[i];
-      vkb.boundImages[i]   = draw->image[i];
-      vkb.boundSamplers[i] = (unsigned)(size_t)im->sampler;
    }
-   /* the in-place pass's own pixel */
-   if (draw->inputImage)
+   if (key[VKB_MAX_TEXTURE_UNITS])
    {
-      const vkb_image_t *im = vkb_image_get(draw->inputImage);
-      if (im && im->view)
-      {
-         images[VKB_MAX_TEXTURE_UNITS].sampler     = VK_NULL_HANDLE;
-         images[VKB_MAX_TEXTURE_UNITS].imageView   = im->view;
-         images[VKB_MAX_TEXTURE_UNITS].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-         writes[count].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-         writes[count].dstSet          = set;
-         writes[count].dstBinding      = VKB_BINDING_INPUT;
-         writes[count].descriptorCount = 1;
-         writes[count].descriptorType  = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-         writes[count].pImageInfo      = &images[VKB_MAX_TEXTURE_UNITS];
-         count++;
-      }
+      writes[count].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[count].dstSet          = set;
+      writes[count].dstBinding      = VKB_BINDING_INPUT;
+      writes[count].descriptorCount = 1;
+      writes[count].descriptorType  = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+      writes[count].pImageInfo      = &images[VKB_MAX_TEXTURE_UNITS];
+      count++;
    }
-   vkb.boundInput = draw->inputImage;
    vk.vkUpdateDescriptorSets(vkb.device, count, writes, 0, NULL);
+   if (f->setsKept < VKB_SETS_KEPT_MAX)
+   {
+      kept->set = set;
+      memcpy(kept->key, key, sizeof(kept->key));
+      f->setsKept++;
+   }
    vkb.boundSet = set;
    return set;
 }

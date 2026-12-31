@@ -284,6 +284,13 @@ static int vkb_shadow_buffer(VkBuffer *buffer, vkb_mem_t *mem, VkDeviceSize *hav
    return 1;
 }
 
+/* a set is the buffers and not where in them: volumes of the same share it */
+static int vkb_shadow_same_buffers(const vkb_shadow_volume_t *a, const vkb_shadow_volume_t *b)
+{
+   return a->vertexBuffer == b->vertexBuffer && a->indexBuffer == b->indexBuffer
+      && a->silBuffer == b->silBuffer && a->planeBuffer == b->planeBuffer;
+}
+
 static VkDescriptorSet vkb_shadow_set(vkb_frame_t *f, const vkb_shadow_job_t *job)
 {
    VkDescriptorSetAllocateInfo ai;
@@ -308,11 +315,12 @@ static VkDescriptorSet vkb_shadow_set(vkb_frame_t *f, const vkb_shadow_job_t *jo
    }
    memset(&ai, 0, sizeof(ai));
    ai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-   ai.descriptorPool     = f->descriptors;
+   ai.descriptorPool     = f->shadowDescriptors;
    ai.descriptorSetCount = 1;
    ai.pSetLayouts        = &vkb.shadowSetLayout;
    if (vk.vkAllocateDescriptorSets(vkb.device, &ai, &set) != VK_SUCCESS)
       return VK_NULL_HANDLE;
+   f->shadowSetsMade++;
    memset(writes, 0, sizeof(writes));
    for (i = 0; i < VKB_SHADOW_BINDINGS; i++)
    {
@@ -429,7 +437,12 @@ void vkb_shadows_record(VkCommandBuffer cmd)
       job->parmOffset = offset;
       indexes += (VkDeviceSize)( numFaces + v->numSilEdges ) * 6;
       faces   += numFaces;
-      sets[i] = vkb_shadow_set(f, job);
+      sets[i] = VK_NULL_HANDLE;
+      for (p = i; p > 0 && i - p < 8 && !sets[i]; p--)
+         if (vkb_shadow_same_buffers(&f->shadowJobs[p - 1].volume, v))
+            sets[i] = sets[p - 1];
+      if (!sets[i])
+         sets[i] = vkb_shadow_set(f, job);
       if (!sets[i])
          break;
    }
@@ -444,7 +457,8 @@ void vkb_shadows_record(VkCommandBuffer cmd)
    vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vkb.shadowCaps);
    for (i = 0; i < built; i++)
    {
-      vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vkb.shadowLayout, 0, 1, &sets[i], 0, NULL);
+      if (!i || sets[i] != sets[i - 1])
+         vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vkb.shadowLayout, 0, 1, &sets[i], 0, NULL);
       vkb_shadow_push(cmd, &f->shadowJobs[i]);
       vk.vkCmdDispatch(cmd, ( f->shadowJobs[i].volume.numIndexes / 3 + VKB_SHADOW_GROUP - 1 ) / VKB_SHADOW_GROUP, 1, 1);
    }
@@ -453,7 +467,8 @@ void vkb_shadows_record(VkCommandBuffer cmd)
    vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vkb.shadowSil);
    for (i = 0; i < built; i++)
    {
-      vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vkb.shadowLayout, 0, 1, &sets[i], 0, NULL);
+      if (!i || sets[i] != sets[i - 1])
+         vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vkb.shadowLayout, 0, 1, &sets[i], 0, NULL);
       vkb_shadow_push(cmd, &f->shadowJobs[i]);
       vk.vkCmdDispatch(cmd, ( f->shadowJobs[i].volume.numSilEdges + VKB_SHADOW_GROUP - 1 ) / VKB_SHADOW_GROUP, 1, 1);
    }

@@ -202,6 +202,7 @@ typedef struct vkb_image
    unsigned sideDepth;         /* the depth image framebuffer has as a side target */
    unsigned char inTransfer;   /* during a flush: already moved to transfer */
    retro_atomic_int_t uploadPending; /* an upload queued for the next flush; both threads set and clear it */
+   retro_atomic_int_t viewSerial;    /* names the view and its sampler: no other, before or after, has it */
 } vkb_image_t;
 
 /* an upload waiting for a command buffer: its bytes sit in the staging
@@ -270,6 +271,22 @@ typedef struct vkb_capture
    char name[256];
 } vkb_capture_t;
 
+/* The sets a slot has made for draws, found again by what they hold: a
+ * scene samples the same textures frame after frame, and a set made once
+ * is bound until the table is emptied.  A key is the images' serials, so
+ * a set whose image has gone is never found; it stays in the pool until
+ * then.  Open addressing; a set past VKB_SETS_KEPT_MAX is the frame's
+ * own. */
+#define VKB_SETS_MAX 16384        /* a slot's pool: kept, and a frame's own */
+#define VKB_SETS_SLOTS 16384      /* a power of two */
+#define VKB_SETS_KEPT_MAX 12288
+#define VKB_SETS_KEPT_CLEAR 8192  /* more than this at a frame's start: emptied */
+typedef struct vkb_set_entry
+{
+   VkDescriptorSet set;           /* null: the slot is empty */
+   unsigned key[VKB_MAX_TEXTURE_UNITS + 1];   /* the units' serials, the input attachment's */
+} vkb_set_entry_t;
+
 typedef struct vkb_frame
 {
    VkCommandPool pool;
@@ -278,7 +295,12 @@ typedef struct vkb_frame
    unsigned cmdUsed;           /* taken this frame */
    VkFence fence;
    VkSemaphore done;           /* signalled when the frame's rendering is done */
-   VkDescriptorPool descriptors;
+   VkDescriptorPool descriptors;       /* the draws' sets */
+   VkDescriptorPool shadowDescriptors; /* the shadow build's, made anew each frame */
+   vkb_set_entry_t *sets;              /* VKB_SETS_SLOTS of them */
+   unsigned setsMade;                  /* out of descriptors since it was reset */
+   unsigned setsKept;
+   unsigned shadowSetsMade;
    unsigned ringUsed;
    unsigned char submitted;
    /* the shadow volumes the frame builds, and where */
@@ -339,6 +361,8 @@ typedef struct vkb_render_target
    vkb_mem_t colorMem;
    VkImage depth;
    VkImageView depthView;
+   int colorSerial;            /* the views' viewSerial */
+   int depthSerial;
    vkb_mem_t depthMem;
    VkFramebuffer framebuffer;
    VkRenderPass renderPass;
@@ -407,6 +431,7 @@ typedef struct vkb_state
 
    vkb_image_t images[VKB_MAX_IMAGES];
    unsigned whiteImage;         /* what an unbound unit samples */
+   retro_atomic_int_t viewSerials; /* the last one given out */
 
    vkb_upload_set_t uploads[VKB_SIDE_COUNT];   /* by side; the main side's move to the render side at the handoff */
    unsigned ownerViolations;    /* a side touched what the other owned; meant to stay 0 */
@@ -495,6 +520,7 @@ void vkb_staging_reserve(void);
 void vkb_transfer_now(void);
 
 /* vk_image.c */
+int vkb_view_serial(const vkb_image_t *im);
 VkFormat vkb_vk_format(enum vkb_format format);
 VkRenderPass vkb_post_render_pass(enum vkb_format colorFormat);
 VkRenderPass vkb_inplace_render_pass(enum vkb_format colorFormat);

@@ -3,6 +3,7 @@
  * and the frame cycle - begin, draws, end and the handover of the frame
  * image through the libretro Vulkan interface.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "vk_internal.h"
@@ -413,19 +414,27 @@ static int vkb_frames_init(void)
          return 0;
 
       sizes[0].type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-      sizes[0].descriptorCount = 2 * 16384;
+      sizes[0].descriptorCount = 2 * VKB_SETS_MAX;
       sizes[1].type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-      sizes[1].descriptorCount = VKB_MAX_TEXTURE_UNITS * 16384;
+      sizes[1].descriptorCount = VKB_MAX_TEXTURE_UNITS * VKB_SETS_MAX;
       sizes[2].type            = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-      sizes[2].descriptorCount = 64;
+      sizes[2].descriptorCount = VKB_SETS_MAX;   /* every set has the layout's one, written or not */
       sizes[3].type            = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;    /* the shadow build's */
       sizes[3].descriptorCount = 7 * 4096;
       memset(&dpi, 0, sizeof(dpi));
       dpi.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-      dpi.maxSets       = 16384;
-      dpi.poolSizeCount = 4;
+      dpi.maxSets       = VKB_SETS_MAX;
+      dpi.poolSizeCount = 3;
       dpi.pPoolSizes    = sizes;
       if (vk.vkCreateDescriptorPool(vkb.device, &dpi, NULL, &f->descriptors) != VK_SUCCESS)
+         return 0;
+      dpi.maxSets       = 4096;
+      dpi.poolSizeCount = 1;
+      dpi.pPoolSizes    = &sizes[3];
+      if (vk.vkCreateDescriptorPool(vkb.device, &dpi, NULL, &f->shadowDescriptors) != VK_SUCCESS)
+         return 0;
+      f->sets = (vkb_set_entry_t *)calloc(VKB_SETS_SLOTS, sizeof(*f->sets));
+      if (!f->sets)
          return 0;
    }
    return 1;
@@ -440,6 +449,10 @@ static void vkb_frames_shutdown(void)
       vkb_captures_release(f);
       if (f->descriptors)
          vk.vkDestroyDescriptorPool(vkb.device, f->descriptors, NULL);
+      if (f->shadowDescriptors)
+         vk.vkDestroyDescriptorPool(vkb.device, f->shadowDescriptors, NULL);
+      free(f->sets);
+      f->sets = NULL;
       if (f->done)
          vk.vkDestroySemaphore(vkb.device, f->done, NULL);
       if (f->fence)
@@ -550,7 +563,18 @@ static void vkb_acquire_slot(unsigned slot)
       f->submitted = 0;
    }
    vk.vkResetCommandPool(vkb.device, f->pool, 0);
-   vk.vkResetDescriptorPool(vkb.device, f->descriptors, 0);
+   if (f->setsMade > VKB_SETS_KEPT_CLEAR)
+   {
+      vk.vkResetDescriptorPool(vkb.device, f->descriptors, 0);
+      memset(f->sets, 0, VKB_SETS_SLOTS * sizeof(*f->sets));
+      f->setsMade = 0;
+      f->setsKept = 0;
+   }
+   if (f->shadowSetsMade)
+   {
+      vk.vkResetDescriptorPool(vkb.device, f->shadowDescriptors, 0);
+      f->shadowSetsMade = 0;
+   }
    f->ringUsed = 0;
    vkb_shadows_frame_reset(f);
    /* what its last frame read back is in host memory now */
