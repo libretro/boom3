@@ -1177,6 +1177,12 @@ bool idAI::PredictPath( const idEntity *ent, const idAAS *aas, const idVec3 &sta
 	path.endTime = 0;
 	path.blockingEntity = NULL;
 
+	if ( frameTime == 0 ) {
+		// less than a millisecond ahead, as a monster asks that leaps
+		// from right in front of its enemy: that is where it is now
+		return false;
+	}
+
 	curStart = start;
 	curVelocity = velocity;
 
