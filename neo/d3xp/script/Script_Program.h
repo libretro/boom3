@@ -466,7 +466,10 @@ private:
 
 	int											numVariables;
 	bool										quake4Layout9;
-	byte										variables[ MAX_GLOBALS ];
+	union {
+		byte									variables[ MAX_GLOBALS ];
+		double									variablesAligned;	// they are read as floats and ints where they are
+	};
 	idStaticList<byte,MAX_GLOBALS>				variableDefaults;
 	idStaticList<function_t,MAX_FUNCS>			functions;
 	idStaticList<statement_t,MAX_STATEMENTS>	statements;
