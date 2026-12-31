@@ -38,7 +38,8 @@
  * time than that, and where it was, sampled every quarter of a
  * millisecond: the innermost frames of the core as offsets into it, for
  * addr2line.  A software rasterizer draws on threads of its own, so this
- * is what the core itself costs.
+ * is what the core itself costs: what the host does with a frame, and what
+ * the sampling takes, are left out, and a thread that waits is not sampled.
  *
  * Nothing compiles on the draw path: the core reports at unload how many
  * pipelines it made at a draw rather than ahead of it, and the host exits
@@ -710,16 +711,10 @@ static double slow_ms;
 static void *slow_stack[SLOW_SAMPLES][SLOW_DEPTH];
 static int slow_len[SLOW_SAMPLES];
 static volatile int slow_count;
-
-static void slow_sample(int sig)
-{
-   (void)sig;
-   if (slow_count < SLOW_SAMPLES)
-   {
-      slow_len[slow_count] = backtrace(slow_stack[slow_count], SLOW_DEPTH);
-      slow_count++;
-   }
-}
+static timer_t slow_timer;
+static int slow_timed;           /* there is one */
+static double slow_last;         /* the last sample's end, in processor time */
+static double slow_other;        /* the frame's time that is not the core's */
 
 static double slow_now(void)
 {
@@ -728,12 +723,46 @@ static double slow_now(void)
    return t.tv_sec * 1000.0 + t.tv_nsec / 1000000.0;
 }
 
+static void slow_sample(int sig)
+{
+   double now = slow_now();
+   (void)sig;
+   /* a wait goes on through many of these and has run for none of them */
+   if (now - slow_last > 0.1 && slow_count < SLOW_SAMPLES)
+   {
+      slow_len[slow_count] = backtrace(slow_stack[slow_count], SLOW_DEPTH);
+      slow_count++;
+   }
+   slow_last   = slow_now();
+   slow_other += slow_last - now;
+}
+
+static void slow_every(long nsec)
+{
+   struct itimerspec every;
+   if (!slow_timed)
+      return;
+   memset(&every, 0, sizeof(every));
+   every.it_interval.tv_nsec = every.it_value.tv_nsec = nsec;
+   timer_settime(slow_timer, 0, &every, NULL);
+}
+
+/* The frame read back and hashed is the host's work and not the core's. */
+static void slow_video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
+{
+   double began;
+   slow_every(0);
+   began = slow_now();
+   video_refresh(data, w, h, pitch);
+   slow_last   = slow_now();
+   slow_other += slow_last - began;
+   slow_every(250000);
+}
+
 static void slow_start(void)
 {
    struct sigaction sa;
    struct sigevent ev;
-   struct itimerspec every;
-   timer_t timer;
    void *warm[2];
    backtrace(warm, 2);
    memset(&sa, 0, sizeof(sa));
@@ -744,10 +773,13 @@ static void slow_start(void)
    ev.sigev_notify = SIGEV_THREAD_ID;
    ev.sigev_signo  = SIGPROF;
    ev._sigev_un._tid = (int)syscall(SYS_gettid);
-   memset(&every, 0, sizeof(every));
-   every.it_interval.tv_nsec = every.it_value.tv_nsec = 250000;
-   if (!timer_create(CLOCK_MONOTONIC, &ev, &timer))
-      timer_settime(timer, 0, &every, NULL);
+   if (timer_create(CLOCK_MONOTONIC, &ev, &slow_timer))
+   {
+      fprintf(stderr, "vk_host: no timer for slow=\n");
+      return;
+   }
+   slow_timed = 1;
+   slow_every(250000);
 }
 
 static void slow_tell(int frame, double ms)
@@ -1114,7 +1146,7 @@ int main(int argc, char **argv)
    *(void **)&r_deinit = dlsym(so, "retro_deinit");
 
    set_env(env_cb);
-   set_vid(video_refresh);
+   set_vid(slow_ms > 0.0 ? slow_video_refresh : video_refresh);
    set_as(audio_sample);
    set_ab(audio_batch);
    set_ip(input_poll);
@@ -1176,10 +1208,15 @@ int main(int argc, char **argv)
           * on a software rasterizer, what the frame cost to draw */
          clock_t before = frame_times ? clock() : 0;
          double began = slow_ms > 0.0 ? slow_now() : 0.0;
+         slow_other = 0.0;
          slow_count = 0;
          r_run();
-         if (slow_ms > 0.0 && slow_now() - began > slow_ms)
-            slow_tell(frame_index, slow_now() - began);
+         if (slow_ms > 0.0)
+         {
+            double took = slow_now() - began - slow_other;
+            if (took > slow_ms)
+               slow_tell(frame_index, took);
+         }
          if (frame_times)
             printf("cost %d %.1f ms\n", frame_index,
                   (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
