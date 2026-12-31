@@ -65,11 +65,16 @@ typedef void (*gl_fbtex_t)(unsigned, unsigned, unsigned, GLuint_t, int);
 typedef unsigned (*gl_check_t)(unsigned);
 typedef void (*gl_read_t)(int, int, int, int, unsigned, unsigned, void *);
 typedef void (*gl_pixelstore_t)(unsigned, int);
-typedef void (*gl_finish_t)(void);
+typedef void *(*gl_fence_t)(unsigned, unsigned);
+typedef unsigned (*gl_waitsync_t)(void *, unsigned, khronos_uint64_t);
+typedef void (*gl_deletesync_t)(void *);
 
 static gl_gen_t        pGenFramebuffers, pGenRenderbuffers, pGenTextures;
 static gl_bind_t       pBindTexture;
 static gl_teximage_t   pTexImage2D;
+static gl_fence_t      pFenceSync;
+static gl_waitsync_t   pClientWaitSync;
+static gl_deletesync_t pDeleteSync;
 static gl_texparam_t   pTexParameteri;
 static gl_fbtex_t      pFramebufferTexture2D;
 static gl_bind_t       pBindFramebuffer, pBindRenderbuffer;
@@ -211,12 +216,31 @@ static void write_ppm(unsigned w, unsigned h)
    fclose(f);
 }
 
+/* A frontend shows its frames, and so the core is never more than two
+ * ahead of the drawing.  Without this a software renderer is handed
+ * hundreds of them, and the core stands still for seconds when something
+ * waits for them all. */
+static void show_frame(void)
+{
+   static void *shown[2];
+   void **fence = &shown[presented & 1];
+   if (!pFenceSync || !pClientWaitSync || !pDeleteSync)
+      return;
+   if (*fence)
+   {
+      pClientWaitSync(*fence, 1 /* GL_SYNC_FLUSH_COMMANDS_BIT */, ~(khronos_uint64_t)0);
+      pDeleteSync(*fence);
+   }
+   *fence = pFenceSync(0x9117 /* GL_SYNC_GPU_COMMANDS_COMPLETE */, 0);
+}
+
 static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 {
    char hash[17];
    (void)pitch;
    if (data != RETRO_HW_FRAME_BUFFER_VALID)
       return;
+   show_frame();
    presented++;
    frame_w = w;
    frame_h = h;
@@ -502,6 +526,9 @@ static int make_framebuffer(void)
    pTexParameteri = (gl_texparam_t)eglGetProcAddress("glTexParameteri");
    pFramebufferTexture2D = (gl_fbtex_t)eglGetProcAddress("glFramebufferTexture2D");
    pPixelStorei = (gl_pixelstore_t)eglGetProcAddress("glPixelStorei");
+   pFenceSync = (gl_fence_t)eglGetProcAddress("glFenceSync");
+   pClientWaitSync = (gl_waitsync_t)eglGetProcAddress("glClientWaitSync");
+   pDeleteSync = (gl_deletesync_t)eglGetProcAddress("glDeleteSync");
    if (!pGenFramebuffers || !pReadPixels)
       return 0;
    pGenFramebuffers(1, &fbo);
