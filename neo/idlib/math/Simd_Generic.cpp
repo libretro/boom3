@@ -538,10 +538,22 @@ idSIMD_Generic::MinMax
 ============
 */
 void VPCALL idSIMD_Generic::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int count ) {
+#if defined(SIMD_POINTCULL_SSE2) || defined(SIMD_POINTCULL_NEON)
+	simdVec3_t lo = SIMD_VEC3_SPLAT( idMath::INFINITY );
+	simdVec3_t hi = SIMD_VEC3_SPLAT( -idMath::INFINITY );
+	for ( int i = 0; i < count; i++ ) {
+		const simdVec3_t v = SIMD_VEC3_LOAD( src[i].xyz.ToFloatPtr() );
+		lo = SIMD_VEC3_MIN( v, lo );
+		hi = SIMD_VEC3_MAX( v, hi );
+	}
+	SIMD_VEC3_STORE( min.ToFloatPtr(), lo );
+	SIMD_VEC3_STORE( max.ToFloatPtr(), hi );
+#else
 	min[0] = min[1] = min[2] = idMath::INFINITY; max[0] = max[1] = max[2] = -idMath::INFINITY;
 #define OPER(X) const idVec3 &v = src[(X)].xyz; if ( v[0] < min[0] ) { min[0] = v[0]; } if ( v[0] > max[0] ) { max[0] = v[0]; } if ( v[1] < min[1] ) { min[1] = v[1]; } if ( v[1] > max[1] ) { max[1] = v[1]; } if ( v[2] < min[2] ) { min[2] = v[2]; } if ( v[2] > max[2] ) { max[2] = v[2]; }
 	UNROLL1(OPER)
 #undef OPER
+#endif
 }
 
 /*
@@ -550,10 +562,22 @@ idSIMD_Generic::MinMax
 ============
 */
 void VPCALL idSIMD_Generic::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int *indexes, const int count ) {
+#if defined(SIMD_POINTCULL_SSE2) || defined(SIMD_POINTCULL_NEON)
+	simdVec3_t lo = SIMD_VEC3_SPLAT( idMath::INFINITY );
+	simdVec3_t hi = SIMD_VEC3_SPLAT( -idMath::INFINITY );
+	for ( int i = 0; i < count; i++ ) {
+		const simdVec3_t v = SIMD_VEC3_LOAD( src[indexes[i]].xyz.ToFloatPtr() );
+		lo = SIMD_VEC3_MIN( v, lo );
+		hi = SIMD_VEC3_MAX( v, hi );
+	}
+	SIMD_VEC3_STORE( min.ToFloatPtr(), lo );
+	SIMD_VEC3_STORE( max.ToFloatPtr(), hi );
+#else
 	min[0] = min[1] = min[2] = idMath::INFINITY; max[0] = max[1] = max[2] = -idMath::INFINITY;
 #define OPER(X) const idVec3 &v = src[indexes[(X)]].xyz; if ( v[0] < min[0] ) { min[0] = v[0]; } if ( v[0] > max[0] ) { max[0] = v[0]; } if ( v[1] < min[1] ) { min[1] = v[1]; } if ( v[1] > max[1] ) { max[1] = v[1]; } if ( v[2] < min[2] ) { min[2] = v[2]; } if ( v[2] > max[2] ) { max[2] = v[2]; }
 	UNROLL1(OPER)
 #undef OPER
+#endif
 }
 
 /*

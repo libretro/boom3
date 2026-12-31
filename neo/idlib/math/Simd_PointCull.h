@@ -235,4 +235,35 @@ ID_INLINE float32x4_t SIMD_SHADOW_W1( void ) {
 
 #endif
 
+#if defined(SIMD_POINTCULL_SSE2)
+
+/* An idVec3 in a register. A load reads the float after it too, which an
+ * idDrawVert has; a store writes the three. MIN and MAX are "a when it is
+ * less (more), else b", as the scalar loops have it. */
+typedef __m128 simdVec3_t;
+#define SIMD_VEC3_SPLAT( f )	_mm_set1_ps( f )
+#define SIMD_VEC3_LOAD( p )		_mm_loadu_ps( p )
+#define SIMD_VEC3_MIN( a, b )	_mm_min_ps( ( a ), ( b ) )
+#define SIMD_VEC3_MAX( a, b )	_mm_max_ps( ( a ), ( b ) )
+
+static ID_INLINE void SIMD_VEC3_STORE( float *p, simdVec3_t v ) {
+	_mm_storel_pi( (__m64 *)p, v );
+	_mm_store_ss( p + 2, _mm_movehl_ps( v, v ) );
+}
+
+#elif defined(SIMD_POINTCULL_NEON)
+
+typedef float32x4_t simdVec3_t;
+#define SIMD_VEC3_SPLAT( f )	vdupq_n_f32( f )
+#define SIMD_VEC3_LOAD( p )		vld1q_f32( p )
+#define SIMD_VEC3_MIN( a, b )	vbslq_f32( vcltq_f32( ( a ), ( b ) ), ( a ), ( b ) )
+#define SIMD_VEC3_MAX( a, b )	vbslq_f32( vcgtq_f32( ( a ), ( b ) ), ( a ), ( b ) )
+
+static ID_INLINE void SIMD_VEC3_STORE( float *p, simdVec3_t v ) {
+	vst1_f32( p, vget_low_f32( v ) );
+	vst1q_lane_f32( p + 2, v, 2 );
+}
+
+#endif
+
 #endif /* !__SIMD_POINTCULL_H__ */

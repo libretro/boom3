@@ -1205,10 +1205,12 @@ bool idVertexCache::ArenaAlloc( vertCache_t *block, const void *data, int size, 
 	if ( indexBuffer ) {
 		const glIndex_t *src = (const glIndex_t *)data;
 		const int count = size / (int)sizeof( glIndex_t );
-		shortIndexes = ( size % (int)sizeof( glIndex_t ) ) == 0;
-		for ( i = 0; i < count && shortIndexes; i++ ) {
-			shortIndexes = (unsigned int)src[i] <= 0xffffu;
+		unsigned int all = 0;
+		// the bits of all of them, with no way out: that is a vector's loop
+		for ( i = 0; i < count; i++ ) {
+			all |= (unsigned int)src[i];
 		}
+		shortIndexes = ( size % (int)sizeof( glIndex_t ) ) == 0 && all <= 0xffffu;
 		bytes = shortIndexes ? count * (int)sizeof( unsigned short ) : size;
 		bytes = ( bytes + 3 ) & ~3;
 		align = 4;
@@ -1275,10 +1277,12 @@ bool idVertexCache::VulkanAlloc( vertCache_t *block, const void *data, int size,
 		const glIndex_t *src = (const glIndex_t *)data;
 		const int count = size / (int)sizeof( glIndex_t );
 		int i;
-		shortIndexes = ( size % (int)sizeof( glIndex_t ) ) == 0;
-		for ( i = 0; i < count && shortIndexes; i++ ) {
-			shortIndexes = (unsigned int)src[i] <= 0xffffu;
+		unsigned int all = 0;
+		// the bits of all of them, with no way out: that is a vector's loop
+		for ( i = 0; i < count; i++ ) {
+			all |= (unsigned int)src[i];
 		}
+		shortIndexes = ( size % (int)sizeof( glIndex_t ) ) == 0 && all <= 0xffffu;
 		if ( shortIndexes ) {
 			bytes = count * (int)sizeof( unsigned short );
 		}
