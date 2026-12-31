@@ -3,10 +3,10 @@
  *
  * A draw is a pipeline state, two constant blocks, a table of textures, a
  * table of samplers and its geometry.  The blocks are addresses in the
- * frame's ring; the textures' views are copied into the frame's run of the
- * shader-visible heap when the set differs from the last draw's; a set of
- * samplers is written into the sampler heap the first time it is seen and
- * found there after.  Each is put on the list only when it is not what the
+ * frame's ring; the textures' views are copied into the slot's run of the
+ * shader-visible heap the first time they are drawn with together, and a
+ * set of samplers into the sampler heap the first time it is seen, and
+ * both are found there after.  Each is put on the list only when it is not what the
  * list already has.
  *
  * C89, and MSVC builds it.
@@ -24,7 +24,7 @@ typedef struct dx12_draw_state
    /* what the open list has, so a draw sets only what differs */
    ID3D12PipelineState      *pipeline;
    unsigned                  stencilRef;
-   unsigned                  images[DX12_TABLE_SRVS];
+   unsigned                  views[DX12_TABLE_SRVS];
    unsigned char             haveTable;
    unsigned                  samplerTable;
    unsigned                  vertexBuffer;
@@ -86,6 +86,28 @@ void d3d12_set_view(const vkb_view_block_t *view)
 
 /*
 ================
+dx12_table_find
+
+Where the views' table is among the slot's, or would go.
+================
+*/
+static dx12_table_entry_t *dx12_table_find(dx12_frame_slot_t *slot, const unsigned *views)
+{
+   unsigned i, h = 2166136261u;
+
+   for (i = 0; i < DX12_TABLE_SRVS; i++)
+      h = (h ^ views[i]) * 16777619u;
+   h ^= h >> 15;
+   for (h &= DX12_TABLE_SLOTS - 1; slot->tables[h].table; h = (h + 1) & (DX12_TABLE_SLOTS - 1))
+   {
+      if (!memcmp(slot->tables[h].key, views, sizeof(slot->tables[h].key)))
+         break;
+   }
+   return &slot->tables[h];
+}
+
+/*
+================
 dx12_bind_textures
 
 The images a draw samples, as a descriptor table at t2, and their samplers
@@ -96,6 +118,7 @@ already and is left there.
 */
 static int dx12_bind_textures(const vkb_draw_t *draw)
 {
+   unsigned views[DX12_TABLE_SRVS];
    dx12_frame_slot_t *slot = &dx12.frames[dx12.frameIndex];
    unsigned ids[DX12_TABLE_SRVS];
    unsigned char samplers[DX12_MAX_TEXTURES];
@@ -114,29 +137,39 @@ static int dx12_bind_textures(const vkb_draw_t *draw)
       else if (!(im->state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)
             || (im->state & ~(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_DEPTH_READ)))
          d3d12_image_state(dx12.list, im, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+      views[i] = im ? im->viewSerial : 0;
       if (i < DX12_MAX_TEXTURES)
          samplers[i] = im ? im->sampler : 0;
    }
 
-   if (!dx12_draws.haveTable || memcmp(ids, dx12_draws.images, sizeof(ids)))
+   if (!dx12_draws.haveTable || memcmp(views, dx12_draws.views, sizeof(views)))
    {
+      dx12_table_entry_t *kept = dx12_table_find(slot, views);
       UINT base;
 
-      if (slot->tablesUsed >= DX12_FRAME_TABLES)
-         return 0;
-      base = (UINT)(dx12.frameIndex * DX12_FRAME_TABLES + slot->tablesUsed) * DX12_TABLE_SRVS;
-      slot->tablesUsed++;
-      for (i = 0; i < DX12_TABLE_SRVS; i++)
-         ID3D12Device_CopyDescriptorsSimple(dx12.device, 1,
-               d3d12_heap_cpu(dx12.tableHeap, base + i, dx12.srvSize),
-               d3d12_image_srv(ids[i]), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+      if (!kept->table)
+      {
+         if (slot->tablesUsed >= DX12_FRAME_TABLES)
+            return 0;
+         base = (UINT)(dx12.frameIndex * DX12_FRAME_TABLES + slot->tablesUsed) * DX12_TABLE_SRVS;
+         for (i = 0; i < DX12_TABLE_SRVS; i++)
+            ID3D12Device_CopyDescriptorsSimple(dx12.device, 1,
+                  d3d12_heap_cpu(dx12.tableHeap, base + i, dx12.srvSize),
+                  d3d12_image_srv(ids[i]), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+         memcpy(kept->key, views, sizeof(kept->key));
+         kept->table = ++slot->tablesUsed;
+      }
+      base = (UINT)(dx12.frameIndex * DX12_FRAME_TABLES + kept->table - 1) * DX12_TABLE_SRVS;
       ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(dx12.list, 2,
             d3d12_heap_gpu(dx12.tableHeap, base, dx12.srvSize));
-      memcpy(dx12_draws.images, ids, sizeof(ids));
+      memcpy(dx12_draws.views, views, sizeof(views));
       dx12_draws.haveTable = 1;
    }
 
-   /* the sampler set: found, or written once */
+   /* the sampler set: the last draw's, found, or written once */
+   table = dx12_draws.samplerTable;
+   if (table != DX12_NOTHING && !memcmp(dx12_draws.samplerKeys[table], samplers, sizeof(samplers)))
+      return 1;
    for (table = 0; table < dx12_draws.samplerTables; table++)
    {
       if (!memcmp(dx12_draws.samplerKeys[table], samplers, sizeof(samplers)))

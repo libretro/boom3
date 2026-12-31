@@ -11,6 +11,7 @@
  * C89, and MSVC builds it.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "d3d12_internal.h"
@@ -365,6 +366,10 @@ static int dx12_device_objects(void)
       if (FAILED(ID3D12Device_CreateCommandAllocator(dx12.device, D3D12_COMMAND_LIST_TYPE_DIRECT,
             &dx12_iid_allocator, (void **)&dx12.frames[i].allocator)))
          return 0;
+      dx12.frames[i].tables = (dx12_table_entry_t *)calloc(DX12_TABLE_SLOTS,
+            sizeof(*dx12.frames[i].tables));
+      if (!dx12.frames[i].tables)
+         return 0;
    }
    /* created open; closed until a frame resets it */
    if (FAILED(ID3D12Device_CreateCommandList(dx12.device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -493,6 +498,7 @@ void d3d12_shutdown(void)
    {
       if (dx12.frames[i].allocator)
          ID3D12CommandAllocator_Release(dx12.frames[i].allocator);
+      free(dx12.frames[i].tables);
    }
    if (dx12.fence)
       ID3D12Fence_Release(dx12.fence);

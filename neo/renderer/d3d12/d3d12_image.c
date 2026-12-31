@@ -295,6 +295,9 @@ static int dx12_image_levels(unsigned width, unsigned height, int levels)
    return n;
 }
 
+/* the last serial given to a view; it goes on over a device's end */
+static retro_atomic_int_t dx12_view_serials;
+
 static void dx12_image_make_srv(unsigned id)
 {
    dx12_image_t *im = &dx12_images[id];
@@ -316,6 +319,7 @@ static void dx12_image_make_srv(unsigned id)
    }
    ID3D12Device_CreateShaderResourceView(dx12.device, im->resource, &desc,
          d3d12_heap_cpu(dx12.imageHeap, id, dx12.srvSize));
+   im->viewSerial = (unsigned)retro_atomic_fetch_add_int(&dx12_view_serials, 1) + 1;
 }
 
 /*

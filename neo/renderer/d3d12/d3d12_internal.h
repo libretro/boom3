@@ -43,9 +43,14 @@
 #define DX12_TABLE_SRVS   7
 #define DX12_REGISTER0    2
 
-/* descriptor tables a frame can write: one per draw whose images differ
- * from the last draw's */
+/* The descriptor tables of a frame's slot.  A scene samples the same
+ * images frame after frame, so a table written once is kept and found
+ * again by the views in it, and none is written over while the slot is in
+ * flight: all of them are given up at once, when a frame would begin with
+ * more than DX12_TABLES_CLEAR. */
 #define DX12_FRAME_TABLES 16384
+#define DX12_TABLES_CLEAR 8192
+#define DX12_TABLE_SLOTS  32768   /* where they are looked up: a power of two, never full */
 /* the sampler heap is 2048 descriptors at most, which D3D12 fixes */
 #define DX12_SAMPLER_TABLES (2048 / DX12_MAX_TEXTURES)
 
@@ -61,6 +66,12 @@ typedef struct dx12_format
    unsigned char block;        /* block compressed */
 } dx12_format_t;
 
+typedef struct dx12_table_entry
+{
+   unsigned key[DX12_TABLE_SRVS];   /* the views' serials, 0 for the null view */
+   unsigned table;                  /* the table's number and 1; 0 is an empty slot */
+} dx12_table_entry_t;
+
 typedef struct dx12_image
 {
    ID3D12Resource       *resource;
@@ -73,6 +84,7 @@ typedef struct dx12_image
    unsigned char         target;     /* made by d3d12_image_create_target */
    unsigned char         used;
    unsigned char         sampler;    /* index into the sampler cache */
+   unsigned              viewSerial; /* names the view: no other, before or after, has it */
    unsigned              rtv;        /* slot in the target view heap, a colour target's */
    unsigned              dsv;        /* a depth target's: writable, and dsv + 1 read-only */
 } dx12_image_t;
@@ -85,6 +97,7 @@ typedef struct dx12_frame_slot
    unsigned char          *ringMap;
    D3D12_GPU_VIRTUAL_ADDRESS ringVA;
    retro_atomic_int_t      ringUsed;    /* both sides take from one ring when no other slot is free */
+   dx12_table_entry_t     *tables;      /* DX12_TABLE_SLOTS of them */
    unsigned                tablesUsed;
    UINT64                  fenceValue;  /* the queue has finished it past this */
 } dx12_frame_slot_t;

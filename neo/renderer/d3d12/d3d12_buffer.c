@@ -263,7 +263,11 @@ void d3d12_frame_handoff(void)
       {
          dx12.allocIndex = n;
          retro_atomic_store_release_int(&dx12.frames[n].ringUsed, 0);
-         dx12.frames[n].tablesUsed = 0;
+         if (dx12.frames[n].tablesUsed > DX12_TABLES_CLEAR)
+         {
+            memset(dx12.frames[n].tables, 0, DX12_TABLE_SLOTS * sizeof(*dx12.frames[n].tables));
+            dx12.frames[n].tablesUsed = 0;
+         }
          d3d12_shadows_handoff();
          return;
       }
