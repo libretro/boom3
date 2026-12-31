@@ -33,11 +33,13 @@ If you have questions concerning this license or the applicable additional terms
 // libretro-common integer sinc resampler: used to resample PCM samples to
 // 44.1kHz once at load time (instead of the per-block duplicating upsampler
 // in the mixer). Include before snd_local.h / idlib string macros.
+#include <audio/audio_resampler.h>
 #include <audio/sinc_resampler_int16.h>
 #include <features/features_cpu.h>
 
 #include "sound/snd_local.h"
 #include "sound/wav_job.h"
+#include "sound/ogg_job.h"
 
 static idDynamicBlockAlloc<byte, 1<<20, 1<<10>	soundCacheAllocator;
 
@@ -55,6 +57,11 @@ idSoundCache::idSoundCache() {
 	levelLoadPending.SetGranularity( 256 );
 	levelLoadCursor = 0;
 	levelLoadStarted = 0;
+	levelLoops.SetGranularity( 64 );
+	levelLoopCursor = 0;
+	levelLoopStarted = 0;
+	levelLoopsFound = false;
+	amplitudeCursor = 0;
 }
 
 /*
@@ -66,6 +73,28 @@ static void *rsLoadTables;
 
 // jobs for the work pool that were given up while a thread was at them
 static wavjob_t *orphanLoads;
+static oggjob_t *orphanLoops;
+
+/*
+===================
+FreeLoopJob
+
+With the file, if the sample left it that
+===================
+*/
+static void FreeLoopJob( oggjob_t *job ) {
+	if ( job->held && job->heldBorrowed ) {
+		fileSystem->ReleaseFileView( job->held );
+	} else if ( job->held ) {
+		soundCacheAllocator.Free( (byte *)job->held );
+	}
+	if ( job->resampler ) {
+		sinc_resampler.free( job->resampler );
+	}
+	free( job->pcm );
+	free( job->amplitude );
+	free( job );
+}
 
 /*
 ===================
@@ -85,6 +114,18 @@ static void ReapLoads( void ) {
 			free( job );
 		} else {
 			link = &job->next;
+		}
+	}
+
+	oggjob_t **loop = &orphanLoops;
+
+	while ( *loop ) {
+		oggjob_t *job = *loop;
+		if ( workjob_state( &job->work ) != WORKJOB_OUT ) {
+			*loop = job->next;
+			FreeLoopJob( job );
+		} else {
+			loop = &job->next;
 		}
 	}
 }
@@ -214,6 +255,10 @@ void idSoundCache::BeginLevelLoad() {
 		}
 
 		sample->DropLoad();		// of a load that was dropped part way
+		if ( sample->loopJob ) {
+			sample->PurgeSoundSample();
+		}
+		sample->loopWanted = false;
 		sample->levelLoadReferenced = false;
 		sample->amplitudeWanted = false;
 	}
@@ -235,6 +280,10 @@ void idSoundCache::EndLevelLoadStart() {
 	levelLoadPending.SetNum( 0, false );
 	levelLoadCursor = 0;
 	levelLoadStarted = 0;
+	levelLoops.SetNum( 0, false );
+	levelLoopCursor = 0;
+	levelLoopStarted = 0;
+	levelLoopsFound = false;
 	amplitudeCursor = 0;
 
 	// purge the ones we don't need; collect the referenced-but-purged ones
@@ -275,6 +324,14 @@ void idSoundCache::EndLevelLoadStart() {
 static const int SAMPLE_LOAD_COST = 300;
 static const int SAMPLE_LOAD_RATE = 100;
 static const int AMPLITUDE_RATE = 100;
+static const int LOOP_RATE = 200;
+
+// what a level's loops may take when they are decoded, the shortest first
+#if defined(VITA) || defined(__vita__)
+static const int LOOP_MEMORY = 8 << 20;
+#else
+static const int LOOP_MEMORY = 48 << 20;
+#endif
 
 /*
 ====================
@@ -326,6 +383,96 @@ void idSoundCache::LoadPending( idSoundSample *sample ) {
 
 /*
 ====================
+idSoundCache::FindLoops
+
+The sounds of the level that are gone round and round, which are few and have
+most of the decoding there is to do while it is played. They are decoded here
+once, all of them before the level starts, so that how one sounds does not
+depend on when that was, and there is no decoder of it for a savestate to keep.
+====================
+*/
+static int LoopSort( idSoundSample * const *a, idSoundSample * const *b ) {
+	const int d = ( *a )->LengthInOutputSamples() - ( *b )->LengthInOutputSamples();
+	return d ? d : idStr::Cmp( ( *a )->name, ( *b )->name );
+}
+
+void idSoundCache::FindLoops() {
+	const int limit = idSoundSystemLocal::s_decompressionLimit.GetInteger();
+	const int num = declManager->GetNumDecls( DECL_SOUND );
+	int bytes = 0;
+
+	levelLoopsFound = true;
+	if ( limit <= 0 ) {
+		return;
+	}
+	// what entities have was marked as they were spawned (PrepareLoop)
+	for ( int i = 0; i < num; i++ ) {
+		const idSoundShader *shader = declManager->SoundByIndex( i, false );
+		if ( shader && shader->GetState() != DS_UNPARSED ) {
+			shader->PrepareLoop( 0 );
+		}
+	}
+	for ( int i = 0; i < listCache.Num(); i++ ) {
+		idSoundSample *sample = listCache[ i ];
+		if ( sample && sample->loopWanted && sample->levelLoadReferenced && !sample->purged && !sample->defaultSound
+				&& sample->nonCacheData && sample->objectInfo.wFormatTag == WAVE_FORMAT_TAG_OGG
+				&& (int)sample->objectInfo.nSamplesPerSec <= snd_SampleRate()
+				&& sample->LengthInOutputSamples() / sample->objectInfo.nChannels <= limit * snd_SampleRate() ) {
+			levelLoops.Append( sample );
+		}
+	}
+	levelLoops.Sort( LoopSort );
+	for ( int i = 0; i < levelLoops.Num(); i++ ) {
+		bytes += levelLoops[ i ]->LengthInOutputSamples() * (int)sizeof( short );
+		if ( bytes > LOOP_MEMORY ) {
+			levelLoops.SetNum( i, false );
+		}
+	}
+}
+
+/*
+====================
+idSoundCache::StartLoops
+====================
+*/
+void idSoundCache::StartLoops() {
+	static const int LOOPS_AHEAD = 12;
+
+	ReapLoads();
+	levelLoopStarted = Max( levelLoopStarted, levelLoopCursor );
+	while ( levelLoopStarted < levelLoops.Num() && levelLoopStarted < levelLoopCursor + LOOPS_AHEAD ) {
+		levelLoops[ levelLoopStarted++ ]->StartLoop();
+	}
+}
+
+/*
+====================
+idSoundCache::LoadLoop
+
+As LoadPending. A loop that is not done with none left to do is done here too.
+====================
+*/
+void idSoundCache::LoadLoop( idSoundSample *sample ) {
+	int ahead = levelLoopCursor;
+
+	while ( !sample->FinishLoop( false ) ) {
+		bool idle = true;
+		while ( idle && ahead < levelLoopStarted ) {
+			oggjob_t *job = levelLoops[ ahead++ ]->loopJob;
+			if ( job && workpool_take( &job->work ) ) {
+				oggjob_run( &job->work, 0 );
+				idle = false;
+			}
+		}
+		if ( idle ) {
+			sample->FinishLoop( true );
+			return;
+		}
+	}
+}
+
+/*
+====================
 idSoundCache::EndLevelLoadStep
 
 Load up to maxSamples of the pending samples collected by
@@ -360,6 +507,19 @@ bool idSoundCache::EndLevelLoadStep( int &budget ) {
 		return true;	// more remain
 	}
 
+	if ( !levelLoopsFound ) {
+		FindLoops();
+	}
+	while ( levelLoopCursor < levelLoops.Num() ) {
+		if ( budget <= 0 ) {
+			return true;
+		}
+		StartLoops();
+		idSoundSample *sample = levelLoops[ levelLoopCursor++ ];
+		LoadLoop( sample );
+		budget -= SAMPLE_LOAD_COST + sample->objectSize / LOOP_RATE;
+	}
+
 	// the amplitudes of what the level's lights follow; each is a decode of
 	// the whole sample
 	for ( ; amplitudeCursor < listCache.Num(); amplitudeCursor++ ) {
@@ -378,6 +538,9 @@ bool idSoundCache::EndLevelLoadStep( int &budget ) {
 	levelLoadPending.SetNum( 0, false );
 	levelLoadCursor = 0;
 	levelLoadStarted = 0;
+	levelLoops.SetNum( 0, false );
+	levelLoopCursor = 0;
+	levelLoopStarted = 0;
 	return false;
 }
 
@@ -525,6 +688,8 @@ idSoundSample::idSoundSample() {
 	amplitudeLength = 0;
 	amplitudeDone = 0;
 	amplitudeWanted = false;
+	loopWanted = false;
+	loopJob = NULL;
 	defaultSound = false;
 	onDemand = false;
 	purged = false;
@@ -920,6 +1085,165 @@ void idSoundSample::DropLoad( void ) {
 
 /*
 ===================
+idSoundSample::NewLoopJob
+===================
+*/
+struct oggjob_s *idSoundSample::NewLoopJob( void ) const {
+	const int rate = objectInfo.nSamplesPerSec;
+	oggjob_t *job;
+
+	if ( purged || !nonCacheData || objectInfo.wFormatTag != WAVE_FORMAT_TAG_OGG ) {
+		return NULL;
+	}
+	job = (oggjob_t *)calloc( 1, sizeof( *job ) );
+	if ( !job ) {
+		return NULL;
+	}
+	if ( rate != snd_SampleRate() ) {
+		job->resampler = idSampleDecoder::AllocResampler( rate );
+		if ( !job->resampler ) {
+			free( job );
+			return NULL;
+		}
+	}
+	job->work.run = oggjob_run;
+	job->file = nonCacheData;
+	job->len = objectMemSize;
+	job->ratio = (double)snd_SampleRate() / (double)rate;
+	job->channels = objectInfo.nChannels;
+	job->samples = LengthInOutputSamples();
+	return job;
+}
+
+/*
+===================
+idSoundSample::StartLoop
+
+Has the work pool decode it whole; with no pool FinishLoop() does.
+===================
+*/
+void idSoundSample::StartLoop( void ) {
+	if ( !loopJob ) {
+		loopJob = NewLoopJob();
+		if ( loopJob ) {
+			workpool_submit( &loopJob->work );
+		}
+	}
+}
+
+/*
+===================
+idSoundSample::FinishLoop
+
+False if a thread is at it still, unless it is to be finished whatever it
+takes: then it is done here all the same. If it fails the sample is left as
+it was, and is decoded as it plays.
+===================
+*/
+bool idSoundSample::FinishLoop( bool must ) {
+	oggjob_t *job;
+
+	StartLoop();
+	job = loopJob;
+	if ( !job ) {
+		return true;
+	}
+	if ( workjob_state( &job->work ) == WORKJOB_OUT && !workpool_take( &job->work ) ) {
+		if ( !must ) {
+			return false;
+		}
+		job = NewLoopJob();
+		if ( job ) {
+			oggjob_run( &job->work, 0 );
+		}
+		DropLoop();		// which has the file from here on
+		if ( !job || !job->pcm ) {
+			if ( job ) {
+				FreeLoopJob( job );
+			}
+			PurgeSoundSample();
+			Load();
+			return true;
+		}
+	} else if ( !job->ran ) {
+		oggjob_run( &job->work, 0 );
+	}
+	loopJob = NULL;
+
+	if ( job->pcm ) {
+		if ( amplitudeDecoder ) {
+			idSampleDecoder::Free( amplitudeDecoder );
+			amplitudeDecoder = NULL;
+		}
+		if ( amplitudeData ) {
+			soundCacheAllocator.Free( amplitudeData );
+		}
+		amplitudeData = CacheCopy( job->amplitude, ( job->samples + OGGJOB_AMPLITUDE_SPAN - 1 ) / OGGJOB_AMPLITUDE_SPAN * 2 );
+		amplitudeLength = job->samples;
+		amplitudeDone = job->samples;
+		amplitudeBuildFailed = false;
+
+		FreeData();
+		nonCacheData = CacheCopy( job->pcm, job->samples );
+		objectSize = job->samples;
+		objectMemSize = objectSize * sizeof( short );
+		objectInfo.wFormatTag = WAVE_FORMAT_TAG_PCM;
+		objectInfo.nSamplesPerSec = snd_SampleRate();
+		objectInfo.wBitsPerSample = 16;
+		objectInfo.nBlockAlign = (word)( objectInfo.nChannels * sizeof( short ) );
+		objectInfo.nAvgBytesPerSec = snd_SampleRate() * objectInfo.nBlockAlign;
+	}
+	FreeLoopJob( job );
+	return true;
+}
+
+/*
+===================
+idSoundSample::DropLoop
+
+Lets go of the job. One a thread is at reads the file still, so the file goes
+with it, and the sample has none: it is for the caller to purge it.
+===================
+*/
+void idSoundSample::DropLoop( void ) {
+	oggjob_t *job = loopJob;
+
+	loopJob = NULL;
+	if ( !job ) {
+		return;
+	}
+	if ( workjob_state( &job->work ) == WORKJOB_OUT && !workpool_take( &job->work ) ) {
+		retro_atomic_store_release_int( &job->work.cancel, 1 );
+		job->held = nonCacheData;
+		job->heldBorrowed = nonCacheDataBorrowed;
+		nonCacheData = NULL;
+		nonCacheDataBorrowed = false;
+		job->next = orphanLoops;
+		orphanLoops = job;
+		return;
+	}
+	FreeLoopJob( job );
+}
+
+/*
+===================
+idSoundSample::FreeData
+===================
+*/
+void idSoundSample::FreeData( void ) {
+	if ( nonCacheData ) {
+		if ( nonCacheDataBorrowed ) {
+			fileSystem->ReleaseFileView( nonCacheData );
+			nonCacheDataBorrowed = false;
+		} else {
+			soundCacheAllocator.Free( nonCacheData );
+		}
+		nonCacheData = NULL;
+	}
+}
+
+/*
+===================
 idSoundSample::Load
 
 Loads based on name, possibly doing a MakeDefault if necessary
@@ -1047,6 +1371,7 @@ idSoundSample::PurgeSoundSample
 */
 void idSoundSample::PurgeSoundSample() {
 	DropLoad();
+	DropLoop();
 	purged = true;
 
 	if ( amplitudeDecoder ) {
@@ -1059,15 +1384,7 @@ void idSoundSample::PurgeSoundSample() {
 	}
 	amplitudeBuildFailed = false;
 
-	if ( nonCacheData ) {
-		if ( nonCacheDataBorrowed ) {
-			fileSystem->ReleaseFileView( nonCacheData );
-			nonCacheDataBorrowed = false;
-		} else {
-			soundCacheAllocator.Free( nonCacheData );
-		}
-		nonCacheData = NULL;
-	}
+	FreeData();
 }
 
 /*

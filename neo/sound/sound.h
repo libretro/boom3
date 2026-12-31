@@ -116,6 +116,10 @@ public:
 	// itself, on top of the shader's
 	virtual void			PrepareAmplitude( int soundShaderFlags ) const;
 
+	// if it loops, with the flags the entity adds, have the level's load
+	// decode it
+	virtual void			PrepareLoop( int soundShaderFlags ) const;
+
 private:
 	friend class idSoundWorldLocal;
 	friend class idSoundEmitterLocal;

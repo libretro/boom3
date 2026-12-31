@@ -862,6 +862,8 @@ public:
 	bool				onDemand;
 	bool				purged;
 	struct wavjob_s *	loadJob;					// the work pool's part of loading it, or NULL
+	bool				loopWanted;					// something in the level goes round it
+	struct oggjob_s *	loopJob;					// decoding it whole for that, or NULL
 	bool				levelLoadReferenced;		// so we can tell which samples aren't needed any more
 
 	int				LengthInOutputSamples() const;
@@ -873,6 +875,11 @@ public:
 	void				StartLoad();
 	bool				FinishLoad( bool must );
 	void				DropLoad();
+	void				FreeData();
+	struct oggjob_s *	NewLoopJob() const;
+	void				StartLoop();				// an Ogg file: decode it whole, as a job
+	bool				FinishLoop( bool must );	// and make it a PCM sample
+	void				DropLoop();
 	void				Reload( bool force );		// reloads if timestamp has changed, or always if force
 	void				PurgeSoundSample();			// frees all data
 	bool				FetchFromCache( int offset, const byte **output, int *position, int *size, const bool allowIO );
@@ -894,6 +901,7 @@ public:
 	static idSampleDecoder *Alloc( void );
 	static void			Free( idSampleDecoder *decoder );
 	static void			PrepareRate( int rate );
+	static void *		AllocResampler( int rate );
 	static void			PrepareStreams( const idList<idSoundSample *> &samples );
 	static int			GetNumUsedBlocks( void );
 	static int			GetUsedBlockMemory( void );
@@ -963,6 +971,13 @@ private:
 	int			levelLoadStarted;	// how far StartLoads() is
 	void			StartLoads();
 	void			LoadPending( idSoundSample *sample );
+	idList<idSoundSample*>	levelLoops;		// to be decoded whole
+	int			levelLoopCursor;
+	int			levelLoopStarted;
+	bool			levelLoopsFound;
+	void			FindLoops();
+	void			StartLoops();
+	void			LoadLoop( idSoundSample *sample );
 	int					amplitudeCursor;		// next of listCache to look at for amplitudeWanted
 };
 

@@ -76,7 +76,7 @@ idCVar idSoundSystemLocal::s_reverse( "s_reverse", "0", CVAR_SOUND | CVAR_BOOL |
 
 
 
-idCVar idSoundSystemLocal::s_decompressionLimit( "s_decompressionLimit", "6", CVAR_SOUND | CVAR_INTEGER | CVAR_ROM, "specifies maximum uncompressed sample length in seconds" );
+idCVar idSoundSystemLocal::s_decompressionLimit( "s_decompressionLimit", "10", CVAR_SOUND | CVAR_INTEGER | CVAR_ROM, "looping sounds of up to this many seconds are decoded while a level loads, 0 for none" );
 
 
 

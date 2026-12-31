@@ -412,6 +412,9 @@ void idGameEdit::ParseSpawnArgsToRefSound( const idDict *args, refSound_t *refSo
 	temp = args->GetString( "s_shader" );
 	if ( temp[0] != '\0' ) {
 		refSound->shader = declManager->FindSound( temp );
+		if ( refSound->shader ) {
+			refSound->shader->PrepareLoop( refSound->parms.soundShaderFlags );
+		}
 	}
 }
 

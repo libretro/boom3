@@ -466,6 +466,19 @@ void idSampleDecoder::PrepareRate( int rate ) {
 
 /*
 ====================
+idSampleDecoder::AllocResampler
+
+One of the caller's own, to be freed with sinc_resampler.free. Making it is
+the main thread's; using it is any thread's.
+====================
+*/
+void *idSampleDecoder::AllocResampler( int rate ) {
+	void *tables = RsTables_Get( rate, snd_SampleRate() );
+	return tables ? sinc_resampler.sibling( tables ) : NULL;
+}
+
+/*
+====================
 idSampleDecoder::Init
 ====================
 */

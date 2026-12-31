@@ -394,6 +394,19 @@ void idSoundShader::PrepareAmplitude( int soundShaderFlags ) const {
 
 /*
 ===============
+idSoundShader::PrepareLoop
+
+The sound that is gone round, that is, and not the lead-in
+===============
+*/
+void idSoundShader::PrepareLoop( int soundShaderFlags ) const {
+	if ( ( ( soundShaderFlags | parms.soundShaderFlags ) & SSF_LOOPING ) && numEntries > 0 && entries[ 0 ] ) {
+		entries[ 0 ]->loopWanted = true;
+	}
+}
+
+/*
+===============
 idSoundShader::CheckShakesAndOgg
 ===============
 */
