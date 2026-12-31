@@ -2183,10 +2183,12 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 				// when the amplitudeData is present use that fill a dummy sourceBuffer
 				// this is to allow for amplitude based effect on hardware audio solutions
 				if ( looping ) offset %= size;
-				if ( offset < size ) {
-					for ( j = 0 ; j < (AMPLITUDE_SAMPLES); j++ ) {
-						sourceBuffer[j] = j & 1 ? amplitudeData[ ( offset / 512 ) * 2 ] : amplitudeData[ ( offset / 512 ) * 2 + 1 ];
-					}
+				if ( offset < 0 || offset >= size ) {
+					// over, and not cleared yet: it adds nothing
+					continue;
+				}
+				for ( j = 0 ; j < (AMPLITUDE_SAMPLES); j++ ) {
+					sourceBuffer[j] = j & 1 ? amplitudeData[ ( offset / 512 ) * 2 ] : amplitudeData[ ( offset / 512 ) * 2 + 1 ];
 				}
 			} else {
 				// get actual sample data
