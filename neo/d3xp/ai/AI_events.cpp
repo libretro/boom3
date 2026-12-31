@@ -5014,6 +5014,28 @@ private:
 
 /*
 =====================
+idAI::Quake4FliesIn
+
+Routes lead over floors only, and the middle of a tether can be past the edge of
+a roof. Who flies goes straight there, as far as it is let, if that is in it
+=====================
+*/
+bool idAI::Quake4FliesIn( const idQuake4Tether *tether ) {
+	const idVec3 &org = physicsObj.GetOrigin();
+	idVec3 way = tether->GetPhysics()->GetOrigin() - org;
+	const float length = way.Normalize();
+	trace_t tr;
+
+	if ( move.moveType != MOVETYPE_FLY ) {
+		return false;
+	}
+	gameLocal.clip.Translation( tr, org, org + way * length, physicsObj.GetClipModel(), physicsObj.GetClipModel()->GetAxis(), MASK_MONSTERSOLID, this );
+	const idVec3 place = tr.fraction < 1.0f ? tr.endpos - way * 8.0f : tr.endpos;
+	return tether->Out( place ) <= 0.0f && DirectMoveToPosition( place );
+}
+
+/*
+=====================
 idAI::Event_Quake4Tether
 
 0 where it can do as it likes, 1 and 2 while it walks or runs to where it is
@@ -5045,7 +5067,7 @@ void idAI::Event_Quake4Tether( void ) {
 			}
 		}
 	} else if ( out > 0.0f && gameLocal.time >= quake4Mind.tether_retry ) {
-		if ( MoveToPosition( ent->GetPhysics()->GetOrigin() ) ) {
+		if ( MoveToPosition( ent->GetPhysics()->GetOrigin() ) || Quake4FliesIn( static_cast<const idQuake4Tether *>( ent ) ) ) {
 			quake4Mind.tether_going = !ent->spawnArgs.GetBool( "forceWalk" ) && ( ent->spawnArgs.GetBool( "forceRun" ) || enemy.GetEntity() || out > 300.0f ) ? 2 : 1;
 		} else {
 			quake4Mind.tether_retry = gameLocal.time + 1000;
@@ -5534,6 +5556,11 @@ void idAI::Event_Quake4BossStep( int step ) {
 		case 2:
 		case 3:
 			Quake4SetAir( step == 2 );
+			if ( step == 2 && !Quake4InTether() ) {
+				// was sent somewhere while it rose: there first
+				quake4Mind.tether_act = gameLocal.time;
+				boss.boss_walk_until = gameLocal.time + 10000;
+			}
 			break;
 		case 4:
 			boss.wave_start = gameLocal.time;

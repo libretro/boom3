@@ -536,7 +536,10 @@ reference frames stay the same.
   (`idQuake4Avoid`), which is in the way of one side as an obstacle is.
   A tether comes before a leader: who has both does not follow out of it.
   Who is held by one and does not see its enemy goes about in it until it does.
-- **Who is left in a lift shaft walks out of it.** Obstacles over lifts (`func_aas_obstacle`, `start_on`) are never lifted.
+  The middle of one can be past the edge of a roof, where no route leads: who
+  flies goes straight there as far as it is let (`idAI::Quake4FliesIn`).
+- **Who is left in a lift shaft walks out of it.** Obstacles over lifts
+  (`func_aas_obstacle`, `start_on`) are never lifted.
   Who stands in one is found by `Quake4ClosedAreaNum`, for his own place only,
   and gets out by `idAASLocal::Quake4RouteOut`. No route leads in.
 - **An order that is called off takes its animation with it.** A looping one

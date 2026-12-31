@@ -275,6 +275,7 @@ public:
 	void					Quake4Enter( void );	// a boss, once a script has it do something
 	void					Quake4Hunt( void ) { quake4Hunts = true; }
 	void					Quake4Stay( void ) { quake4Mind.move_none = 1; }	// where it is
+	bool					Quake4FliesIn( const class idQuake4Tether *tether );
 	bool					Quake4InTether( void ) const;	// also where it has none
 	bool					Quake4MetTether( void ) const;	// has one, and is in it or was just now
 	bool					Quake4Stands( void ) const { return AI_MOVE_DONE != 0; }
