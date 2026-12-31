@@ -1523,6 +1523,11 @@ int idAI::PointReachableAreaNum( const idVec3 &pos, const float boundsScale ) co
 		areaNum = aas->PointReachableAreaNum( pos, bounds, AREA_REACHABLE_WALK | AREA_REACHABLE_FLY );
 	} else {
 		areaNum = aas->PointReachableAreaNum( pos, bounds, AREA_REACHABLE_WALK );
+		if ( !areaNum && com_quake4 && ( pos - physicsObj.GetOrigin() ).LengthSqr() < Square( 4.0f ) ) {
+			// Its lifts have obstacles that are never lifted, against walking into
+			// the shaft. Who has come down on one stands in that, and gets out
+			areaNum = aas->Quake4ClosedAreaNum( pos, bounds, AREA_REACHABLE_WALK );
+		}
 	}
 
 	return areaNum;

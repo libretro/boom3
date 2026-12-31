@@ -155,6 +155,10 @@ int idAASLocal::PointReachableAreaNum( const idVec3 &origin, const idBounds &sea
 	return file->PointReachableAreaNum( origin, searchBounds, areaFlags, TFL_INVALID );
 }
 
+int idAASLocal::Quake4ClosedAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags ) const {
+	return file ? file->PointReachableAreaNum( origin, searchBounds, areaFlags, 0 ) : 0;
+}
+
 /*
 ============
 idAASLocal::BoundsReachableAreaNum

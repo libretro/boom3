@@ -987,6 +987,58 @@ idRoutingCache *idAASLocal::GetPortalRoutingCache( int clusterNum, int areaNum, 
 
 /*
 ============
+idAASLocal::Quake4RouteOut
+
+From an area that an obstacle closes off, which no route leads through: by others
+that are closed to one that is not, and on from there
+============
+*/
+bool idAASLocal::Quake4RouteOut( int areaNum, const idVec3 &origin, int goalAreaNum, int travelFlags, int &travelTime, idReachability **reach ) const {
+	const int MOST = 48;
+	int areas[ MOST ], times[ MOST ], num = 1, best = 0;
+	idReachability *firsts[ MOST ];
+	idVec3 places[ MOST ];
+
+	areas[ 0 ] = areaNum;
+	times[ 0 ] = 0;
+	firsts[ 0 ] = NULL;
+	places[ 0 ] = origin;
+	*reach = NULL;
+
+	for ( int i = 0; i < num; i++ ) {
+		for ( idReachability *r = file->GetArea( areas[ i ] ).reach; r; r = r->next ) {
+			const int time = times[ i ] + AreaTravelTime( areas[ i ], places[ i ], r->start ) + r->travelTime;
+			idReachability *first = i ? firsts[ i ] : r;
+			idReachability *onward;
+			int rest = 0, j;
+
+			if ( ( r->travelType & ~travelFlags ) || ( best && time >= best ) ) {
+				continue;
+			}
+			if ( r->toAreaNum != goalAreaNum && ( file->GetArea( r->toAreaNum ).travelFlags & TFL_INVALID ) ) {
+				for ( j = 0; j < num && areas[ j ] != r->toAreaNum; j++ ) {
+				}
+				if ( j == num && num < MOST ) {
+					areas[ num ] = r->toAreaNum;
+					times[ num ] = time;
+					firsts[ num ] = first;
+					places[ num++ ] = r->end;
+				}
+				continue;
+			}
+			if ( !RouteToGoalArea( r->toAreaNum, r->end, goalAreaNum, travelFlags, rest, &onward ) || ( best && time + rest >= best ) ) {
+				continue;
+			}
+			best = Max( 1, time + rest );
+			*reach = first;
+		}
+	}
+	travelTime = best;
+	return *reach != NULL;
+}
+
+/*
+============
 idAASLocal::RouteToGoalArea
 ============
 */
@@ -1016,6 +1068,10 @@ bool idAASLocal::RouteToGoalArea( int areaNum, const idVec3 origin, int goalArea
 	if ( goalAreaNum <= 0 || goalAreaNum >= file->GetNumAreas() ) {
 		gameLocal.Printf( "RouteToGoalArea: goalAreaNum %d out of range\n", goalAreaNum );
 		return false;
+	}
+
+	if ( com_quake4 && ( file->GetArea( areaNum ).travelFlags & TFL_INVALID ) ) {
+		return Quake4RouteOut( areaNum, origin, goalAreaNum, travelFlags, travelTime, reach );
 	}
 
 	while( totalCacheMemory > MAX_ROUTING_CACHE_MEMORY ) {

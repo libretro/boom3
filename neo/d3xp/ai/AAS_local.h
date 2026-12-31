@@ -93,6 +93,7 @@ public:
 	virtual const idAASSettings *GetSettings( void ) const;
 	virtual int					PointAreaNum( const idVec3 &origin ) const;
 	virtual int					PointReachableAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags ) const;
+	virtual int					Quake4ClosedAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags ) const;
 	virtual const idList<quake4_cover_t> *GetQuake4Covers( void ) const { return file ? &file->GetQuake4Covers() : NULL; }
 	virtual int					BoundsReachableAreaNum( const idBounds &bounds, const int areaFlags ) const;
 	virtual void				PushPointIntoAreaNum( int areaNum, idVec3 &origin ) const;
@@ -110,6 +111,7 @@ public:
 	virtual void				RemoveObstacle( const aasHandle_t handle );
 	virtual void				RemoveAllObstacles( void );
 	virtual int					TravelTimeToGoalArea( int areaNum, const idVec3 &origin, int goalAreaNum, int travelFlags ) const;
+	bool						Quake4RouteOut( int areaNum, const idVec3 &origin, int goalAreaNum, int travelFlags, int &travelTime, idReachability **reach ) const;
 	virtual bool				RouteToGoalArea( int areaNum, const idVec3 origin, int goalAreaNum, int travelFlags, int &travelTime, idReachability **reach ) const;
 	virtual bool				WalkPathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags ) const;
 	virtual bool				WalkPathValid( int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags, idVec3 &endPos, int &endAreaNum ) const;
