@@ -512,6 +512,7 @@ protected:
 	void					Quake4Blast( bool bursts );
 	void					Quake4PhaseOut( void );
 	void					Event_Quake4PhaseIn( void );
+	void					Event_Quake4IsMoving( void );
 	void					Event_Quake4Strike( const char *attack, const char *jointName );
 	bool					Quake4Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
 	void					Event_Quake4Volley( const char *gun, int left );

@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "quake4_track.h"
 
 extern const idEventDef EV_TeamBlocked;
+extern const idEventDef EV_IsMoving;
 extern const idEventDef EV_PartBlocked;
 extern const idEventDef EV_ReachedPos;
 extern const idEventDef EV_ReachedAng;

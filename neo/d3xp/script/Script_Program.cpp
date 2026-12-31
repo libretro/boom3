@@ -1626,6 +1626,29 @@ function_t &idProgram::AllocFunction( idVarDef *def ) {
 
 /*
 ================
+idProgram::EntityValue
+
+What a script has for an entity: its number from 1 on, 0 is for none. The numbers
+of what is gone are used again, for a bullet as likely as not, so in Quake 4 it is
+stamped with which one of all that had the number it was. One without a stamp, as
+in an older save, is whoever has the number.
+================
+*/
+int idProgram::EntityValue( const idEntity *ent ) {
+	if ( !ent ) {
+		return 0;
+	}
+	return ( com_quake4 ? ( gameLocal.spawnIds[ ent->entityNumber ] & SCRIPT_ENTITY_STAMP ) << SCRIPT_ENTITY_BITS : 0 ) | ( ent->entityNumber + 1 );
+}
+
+bool idProgram::SameEntityValue( int a, int b ) {
+	const int number = ( 1 << SCRIPT_ENTITY_BITS ) - 1;
+
+	return a == b || ( ( a & number ) == ( b & number ) && ( a <= number || b <= number ) );
+}
+
+/*
+================
 idProgram::SetEntity
 ================
 */
@@ -1637,12 +1660,7 @@ void idProgram::SetEntity( const char *name, idEntity *ent ) {
 
 	def = GetDef( &type_entity, defName, &def_namespace );
 	if ( def && ( def->initialized != idVarDef::stackVariable ) ) {
-		// 0 is reserved for NULL entity
-		if ( !ent ) {
-			*def->value.entityNumberPtr = 0;
-		} else {
-			*def->value.entityNumberPtr = ent->entityNumber + 1;
-		}
+		*def->value.entityNumberPtr = EntityValue( ent );
 	}
 }
 
@@ -2287,9 +2305,5 @@ idProgram::ReturnEntity
 ================
 */
 void idProgram::ReturnEntity( idEntity *ent ) {
-	if ( ent ) {
-		*returnDef->value.entityNumberPtr = ent->entityNumber + 1;
-	} else {
-		*returnDef->value.entityNumberPtr = 0;
-	}
+	*returnDef->value.entityNumberPtr = EntityValue( ent );
 }

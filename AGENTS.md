@@ -503,6 +503,11 @@ reference frames stay the same.
   object does not have goes to `idAI::Quake4Frame`. A name that is not there
   either does nothing and says nothing: look for those first when an enemy
   seems to leave something out.
+- **A script has an entity as a number and a stamp** (`idProgram::EntityValue`):
+  numbers are used again, and a script that waited for something that is gone
+  went on with a bullet. Never put `entityNumber + 1` into a script value.
+- **`use_aas` alone does not make it a character.** `SpawnEntityDef` leaves
+  `idAnimated` what it is: a dropship has that key and is not to be shot down.
 - **What a harvester has lost is in its spawn args** (`part_N_health`,
   `quake4_lost_<joint>`), its hidden surfaces and its `animPrefix`, all of
   which a save already holds: nothing new for the save format. Its

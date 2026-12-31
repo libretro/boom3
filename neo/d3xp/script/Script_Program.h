@@ -43,6 +43,10 @@ class idEntity;
 class idSaveGame;
 class idRestoreGame;
 
+// the number of an entity and one, 1 to MAX_GENTITIES, below the stamp of which it was
+#define SCRIPT_ENTITY_BITS		13
+#define SCRIPT_ENTITY_STAMP		0x3ffff
+
 #define MAX_STRING_LEN		128
 #define MAX_GLOBALS		786432 // in bytes; Doom 3 fits in 296608, and Quake 4 does not
 #define MAX_STRINGS		1024
@@ -547,6 +551,8 @@ public:
 	void										ReturnVector( idVec3 const &vec );
 	void										ReturnString( const char *string );
 	void										ReturnEntity( idEntity *ent );
+	static int									EntityValue( const idEntity *ent );
+	static bool									SameEntityValue( int a, int b );
 
 	int											NumFilenames( void ) { return fileList.Num( ); }
 };

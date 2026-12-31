@@ -27,6 +27,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "Mover.h"
 #include "Moveable.h"
 #include "Misc.h"
 
@@ -254,6 +255,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_Quake4CoverAnim,					idAI::Event_Quake4CoverAnim )
 	EVENT( AI_Quake4Chain,					idAI::Event_Quake4Chain )
 	EVENT( AI_Quake4Burst,					idAI::Event_Quake4Burst )
+	EVENT( EV_IsMoving,						idAI::Event_Quake4IsMoving )
 	EVENT( AI_Quake4PhaseIn,				idAI::Event_Quake4PhaseIn )
 	EVENT( AI_Quake4Strike,					idAI::Event_Quake4Strike )
 	EVENT( AI_Quake4Spew,					idAI::Event_Quake4Spew )
@@ -5075,6 +5077,10 @@ void idAI::Event_Quake4Tether( void ) {
 	idThread::ReturnInt( 3 );
 }
 
+void idAI::Event_Quake4IsMoving( void ) {
+	idThread::ReturnInt( AI_FORWARD && !AI_MOVE_DONE );
+}
+
 void idAI::Event_Quake4Follow( void ) {
 	if ( spawnArgs.GetString( "leader" )[ 0 ] ) {
 		// whoever its level says, once
@@ -5097,7 +5103,11 @@ void idAI::Event_Quake4Follow( void ) {
 
 	if ( leader && !quake4Mind.order_active && !quake4Mind.move_none ) {
 		const float distance = ( leader->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast();
-		if ( distance > ( AI_FORWARD ? 110.0f : 200.0f ) ) {
+		float least = 110.0f, most = 200.0f;
+
+		// how close it comes, and how far it lets him go first
+		sscanf( spawnArgs.GetString( "followRange" ), "%f %f", &least, &most );
+		if ( distance > ( AI_FORWARD ? least : most ) ) {
 			pace = distance > 300.0f ? 2 : 1;
 			MoveToEntity( leader );
 		} else if ( AI_FORWARD ) {

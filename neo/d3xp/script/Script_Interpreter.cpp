@@ -578,7 +578,7 @@ void idInterpreter::EnterObjectFunction( idEntity *self, const function_t *func,
 		PopParms( popParms );
 		popParms = 0;
 	}
-	Push( self->entityNumber + 1 );
+	Push( idProgram::EntityValue( self ) );
 	EnterFunction( func, false );
 }
 
@@ -685,7 +685,7 @@ void idInterpreter::Quake4EnterCall( idEntity *who, const function_t *func, cons
 						ent = gameLocal.FindEntity( token[ 0 ] == '$' ? token.c_str() + 1 : token.c_str() );
 					}
 				}
-				Push( ent ? ent->entityNumber + 1 : 0 );
+				Push( idProgram::EntityValue( ent ) );
 				break;
 			case ev_string:
 				PushString( src.ReadToken( &token ) ? token.c_str() : "" );
@@ -1446,7 +1446,7 @@ bool idInterpreter::Execute( void ) {
 			var_a = GetVariable( st->a );
 			var_b = GetVariable( st->b );
 			var_c = GetVariable( st->c );
-			*var_c.floatPtr = ( *var_a.entityNumberPtr == *var_b.entityNumberPtr );
+			*var_c.floatPtr = idProgram::SameEntityValue( *var_a.entityNumberPtr, *var_b.entityNumberPtr );
 			break;
 
 		case OP_NE_F:
@@ -1475,7 +1475,7 @@ bool idInterpreter::Execute( void ) {
 			var_a = GetVariable( st->a );
 			var_b = GetVariable( st->b );
 			var_c = GetVariable( st->c );
-			*var_c.floatPtr = ( *var_a.entityNumberPtr != *var_b.entityNumberPtr );
+			*var_c.floatPtr = !idProgram::SameEntityValue( *var_a.entityNumberPtr, *var_b.entityNumberPtr );
 			break;
 
 		case OP_UADD_F:

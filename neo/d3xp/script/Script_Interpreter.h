@@ -272,9 +272,15 @@ idInterpreter::GetEntity
 ================
 */
 ID_INLINE idEntity *idInterpreter::GetEntity( int entnum ) const{
-	assert( entnum <= MAX_GENTITIES );
-	if ( ( entnum > 0 ) && ( entnum <= MAX_GENTITIES ) ) {
-		return gameLocal.entities[ entnum - 1 ];
+	const int stamp = entnum >> SCRIPT_ENTITY_BITS;
+	const int number = entnum & ( ( 1 << SCRIPT_ENTITY_BITS ) - 1 );
+
+	if ( ( number > 0 ) && ( number <= MAX_GENTITIES ) ) {
+		if ( stamp && stamp != ( gameLocal.spawnIds[ number - 1 ] & SCRIPT_ENTITY_STAMP ) ) {
+			// it is gone, and this is who came after it
+			return NULL;
+		}
+		return gameLocal.entities[ number - 1 ];
 	}
 	return NULL;
 }
@@ -285,14 +291,10 @@ idInterpreter::GetScriptObject
 ================
 */
 ID_INLINE idScriptObject *idInterpreter::GetScriptObject( int entnum ) const {
-	idEntity *ent;
+	idEntity *ent = GetEntity( entnum );
 
-	assert( entnum <= MAX_GENTITIES );
-	if ( ( entnum > 0 ) && ( entnum <= MAX_GENTITIES ) ) {
-		ent = gameLocal.entities[ entnum - 1 ];
-		if ( ent && ent->scriptObject.data ) {
-			return &ent->scriptObject;
-		}
+	if ( ent && ent->scriptObject.data ) {
+		return &ent->scriptObject;
 	}
 	return NULL;
 }

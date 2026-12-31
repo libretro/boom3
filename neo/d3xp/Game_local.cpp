@@ -3904,9 +3904,9 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 	// check if we should spawn a class object
 	spawnArgs.GetString( "spawnclass", NULL, &spawn );
 	if ( spawn && com_quake4 && ( spawnArgs.GetString( "use_aas" )[ 0 ] || !idStr::Icmpn( spawn, "rvMonster", 9 ) ) && spawnArgs.GetString( "model" )[ 0 ]
-			&& !spawnArgs.GetString( "scriptobject" )[ 0 ] ) {
+			&& !spawnArgs.GetString( "scriptobject" )[ 0 ] && idStr::Icmp( spawn, "idAnimated" ) ) {
 		// its characters are classes each; here they are one, and the def says
-		// what they can do
+		// what they can do. A dropship has much of theirs, but is just animated
 		spawn = "idAI";
 		spawnArgs.Set( "scriptobject", "quake4_actor" );
 	}
