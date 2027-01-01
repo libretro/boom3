@@ -94,7 +94,7 @@ protected:
 
 class idWinBool : public idWinVar {
 public:
-	idWinBool() : idWinVar() {};
+	idWinBool() : idWinVar() { data = false; };
 	~idWinBool() {};
 	virtual void Init(const char *_name, idWindow *win) { idWinVar::Init(_name, win);
 		if (guiDict) {
@@ -256,7 +256,7 @@ protected:
 
 class idWinInt : public idWinVar {
 public:
-	idWinInt() : idWinVar() {};
+	idWinInt() : idWinVar() { data = 0; };
 	~idWinInt() {};
 	virtual void Init(const char *_name, idWindow *win) {
 		idWinVar::Init(_name,  win);
@@ -315,7 +315,7 @@ protected:
 
 class idWinFloat : public idWinVar {
 public:
-	idWinFloat() : idWinVar() {};
+	idWinFloat() : idWinVar() { data = 0.0f; };
 	~idWinFloat() {};
 	virtual void Init(const char *_name, idWindow *win) {
 		idWinVar::Init(_name, win);
@@ -477,7 +477,8 @@ protected:
 
 class idWinVec2 : public idWinVar {
 public:
-	idWinVec2() : idWinVar() {};
+	// (a value with fewer numbers than there are leaves the rest, and is saved)
+	idWinVec2() : idWinVar() { data.Zero(); };
 	~idWinVec2() {};
 	virtual void Init(const char *_name, idWindow *win) {
 		idWinVar::Init(_name, win);
@@ -548,7 +549,7 @@ protected:
 
 class idWinVec4 : public idWinVar {
 public:
-	idWinVec4() : idWinVar() {};
+	idWinVec4() : idWinVar() { data.Zero(); };
 	~idWinVec4() {};
 	virtual void Init(const char *_name, idWindow *win) {
 		idWinVar::Init(_name, win);
@@ -692,7 +693,7 @@ protected:
 
 class idWinVec3 : public idWinVar {
 public:
-	idWinVec3() : idWinVar() {};
+	idWinVec3() : idWinVar() { data.Zero(); };
 	~idWinVec3() {};
 	virtual void Init(const char *_name, idWindow *win) {
 		idWinVar::Init(_name, win);
