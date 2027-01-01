@@ -2,6 +2,7 @@
 #include "game_arena.h"
 #include "page_watch.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -50,26 +51,20 @@ static garena_global_t garena_globals[GARENA_GLOBALS];
 static int             garena_global_count;
 
 /* An area is a chunk, or behind those a global.  It has a copy of how it was
- * in the newest image.  The older ones are the newest with some pages as they
- * were: each has those that were another way in the one after it. */
+ * in the newest image.  The older ones are the newest with some words as they
+ * were: each has those that were others in the one after it, in a ring that
+ * all of them share.  That is some 100 KiB for a frame, in a thousand pages. */
 #define GARENA_AREAS        (GARENA_CHUNKS + GARENA_GLOBALS)
 #define GARENA_PAGE_SHIFT   12
 #define GARENA_PAGE_BYTES   ((size_t)1 << GARENA_PAGE_SHIFT)
-#define GARENA_SLAB_PAGES   256
+#define GARENA_PAGE_WORDS   (GARENA_PAGE_BYTES / 4)
 
 typedef struct
 {
-   int            area;
-   int            page;
-   unsigned char *was;
-} garena_undo_t;
-
-typedef struct
-{
-   garena_book_t  book;
-   int            chunks;
-   garena_undo_t *undo;
-   int            undo_count, undo_room;
+   garena_book_t book;
+   int           chunks;
+   size_t        undo_at;               /* in the ring */
+   size_t        undo_bytes;            /* with what was left out at its end */
 } garena_image_t;
 
 static garena_image_t  garena_images[GARENA_IMAGES];  /* a ring */
@@ -83,10 +78,24 @@ static size_t          garena_copy_room[GARENA_AREAS];
 static unsigned char   garena_watched[GARENA_CHUNKS];
 static unsigned char   garena_synced[GARENA_CHUNKS];
 
-static unsigned char  *garena_slabs[1024];
-static int             garena_slab_count;
-static unsigned char **garena_spare;                 /* pages of them that are free */
-static int             garena_spare_count, garena_spare_room;
+/* The ring of what was.  One for a page: area, page, the number of its runs
+ * and how many words they are, then first word and count of each, then the
+ * words.  There is a word between two runs, so the longest is this, and one
+ * starts where that fits before the end, else at the front.
+ * It grows as it is needed: for a few images to whatever they take, for many
+ * of them up to a size, and then the oldest goes. */
+#define GARENA_UNDO_LONGEST  (8 + 4 * (GARENA_PAGE_WORDS + 1))
+#define GARENA_RING_FIRST    ((size_t)16 << 20)
+#define GARENA_RING_MANY     ((size_t)128 << 20)
+#define GARENA_RING_FEW      ((size_t)512 << 20)
+#define GARENA_FEW           16
+typedef struct
+{
+   unsigned short area, page, runs, words;
+} garena_undo_t;
+
+static unsigned char  *garena_ring;
+static size_t          garena_ring_room, garena_ring_head, garena_ring_used;
 static size_t          garena_copied;                /* by the last save or restore */
 
 static size_t garena_bin(size_t bytes, size_t *room)
@@ -245,63 +254,186 @@ static size_t garena_page_bytes(int area, size_t offset)
    return left < GARENA_PAGE_BYTES ? left : GARENA_PAGE_BYTES;
 }
 
-static unsigned char *garena_page_take(void)
+static size_t garena_ring_place(size_t at, size_t room)
 {
-   if (!garena_spare_count)
-   {
-      unsigned char *slab;
-      int i;
-      if (garena_slab_count == (int)(sizeof(garena_slabs) / sizeof(garena_slabs[0])))
-         return NULL;
-      if (garena_spare_room < (garena_slab_count + 1) * GARENA_SLAB_PAGES)
-      {
-         int room             = garena_spare_room + 8 * GARENA_SLAB_PAGES;
-         unsigned char **more = (unsigned char **)realloc(garena_spare, room * sizeof(*more));
-         if (!more)
-            return NULL;
-         garena_spare      = more;
-         garena_spare_room = room;
-      }
-      slab = (unsigned char *)malloc(GARENA_SLAB_PAGES * GARENA_PAGE_BYTES);
-      if (!slab)
-         return NULL;
-      garena_slabs[garena_slab_count++] = slab;
-      for (i = 0; i < GARENA_SLAB_PAGES; i++)
-         garena_spare[garena_spare_count++] = slab + i * GARENA_PAGE_BYTES;
-   }
-   return garena_spare[--garena_spare_count];
+   return room - at < GARENA_UNDO_LONGEST ? 0 : at;
 }
 
-static void garena_image_clear(garena_image_t *image)
+static size_t garena_undo_bytes(const unsigned char *at)
 {
+   garena_undo_t undo;
+   memcpy(&undo, at, sizeof(undo));
+   return sizeof(undo) + 4 * ((size_t)undo.runs + undo.words);
+}
+
+static int garena_ring_grow(size_t room)
+{
+   size_t head         = 0;
+   size_t used         = 0;
+   unsigned char *ring = (unsigned char *)malloc(room);
    int i;
-   for (i = 0; i < image->undo_count; i++)
-      garena_spare[garena_spare_count++] = image->undo[i].was;
-   image->undo_count = 0;
+   if (!ring)
+      return 0;
+   for (i = 0; i < garena_image_count; i++)
+   {
+      garena_image_t *image = garena_image_at(i);
+      size_t at             = image->undo_at;
+      size_t left           = image->undo_bytes;
+      size_t start          = used;
+      image->undo_at        = head;
+      while (left)
+      {
+         size_t from  = garena_ring_place(at, garena_ring_room);
+         size_t to    = garena_ring_place(head, room);
+         size_t bytes = garena_undo_bytes(garena_ring + from);
+         left        -= (from == at ? 0 : garena_ring_room - at) + bytes;
+         used        += (to == head ? 0 : room - head) + bytes;
+         memcpy(ring + to, garena_ring + from, bytes);
+         at           = from + bytes;
+         head         = to + bytes;
+      }
+      image->undo_bytes = used - start;
+   }
+   free(garena_ring);
+   garena_ring      = ring;
+   garena_ring_room = room;
+   garena_ring_head = head;
+   garena_ring_used = used;
+   return 1;
 }
 
-/* image gets the page as the copy has it */
-static int garena_page_keep(garena_image_t *image, int area, size_t offset, size_t bytes)
+/* where the next goes, with room for the longest; NULL is none */
+static unsigned char *garena_ring_take(garena_image_t *image)
 {
-   garena_undo_t *undo;
-   if (image->undo_count == image->undo_room)
+   for (;;)
    {
-      int room = image->undo_room ? image->undo_room * 2 : 1024;
-      undo     = (garena_undo_t *)realloc(image->undo, room * sizeof(*undo));
-      if (!undo)
-         return 0;
-      image->undo      = undo;
-      image->undo_room = room;
+      size_t to   = garena_ring_room ? garena_ring_place(garena_ring_head, garena_ring_room) : 0;
+      size_t skip = to == garena_ring_head ? 0 : garena_ring_room - garena_ring_head;
+      size_t most = garena_image_count > GARENA_FEW ? GARENA_RING_MANY : GARENA_RING_FEW;
+      size_t room = garena_ring_room ? garena_ring_room * 2 : GARENA_RING_FIRST;
+      if (garena_ring_room && garena_ring_room - garena_ring_used >= skip + GARENA_UNDO_LONGEST)
+      {
+         image->undo_bytes += skip;
+         garena_ring_used  += skip;
+         garena_ring_head   = to;
+         return garena_ring + to;
+      }
+      if (room <= most && garena_ring_grow(room))
+         continue;
+      if (garena_image_count < 2)
+         return NULL;
+      garena_image_keep(garena_image_count - 1);
    }
-   undo      = &image->undo[image->undo_count];
-   undo->was = garena_page_take();
-   if (!undo->was)
-      return 0;
-   undo->area = area;
-   undo->page = (int)(offset >> GARENA_PAGE_SHIFT);
-   memcpy(undo->was, garena_copies[area] + offset, bytes);
-   image->undo_count++;
+}
+
+/* A page that is, or may be, another way in the copy: that becomes as it is
+ * now, and the image, NULL is none, gets what it was. */
+static int garena_page_out(garena_image_t *image, int area, size_t offset, size_t bytes)
+{
+   static uint32_t tail_now[GARENA_PAGE_WORDS], tail_copy[GARENA_PAGE_WORDS];
+   static uint32_t was[GARENA_PAGE_WORDS];
+   unsigned short run[GARENA_PAGE_WORDS + 1][2];
+   const unsigned char *from = garena_area(area) + offset;
+   unsigned char *to         = garena_copies[area] + offset;
+   const uint32_t *now       = (const uint32_t *)from;
+   uint32_t *copy            = (uint32_t *)to;
+   size_t words              = (bytes + 3) / 4;
+   size_t at                 = 0;
+   garena_undo_t undo;
+
+   undo.runs = undo.words = 0;
+   if (!image)
+   {
+      memcpy(to, from, bytes);
+      garena_copied += bytes;
+      return 1;
+   }
+   if ((bytes | (size_t)from) & 3)
+   {
+      tail_now[words - 1] = tail_copy[words - 1] = 0;
+      memcpy(tail_now, from, bytes);
+      memcpy(tail_copy, to, bytes);
+      now  = tail_now;
+      copy = tail_copy;
+   }
+   for (;;)
+   {
+      size_t first;
+      while (at + 8 <= words && !memcmp(now + at, copy + at, 32))
+         at += 8;
+      while (at < words && now[at] == copy[at])
+         at++;
+      if (at == words)
+         break;
+      for (first = at; at < words && now[at] != copy[at]; at++)
+      {
+         was[undo.words++] = copy[at];
+         copy[at]          = now[at];
+      }
+      run[undo.runs][0]   = (unsigned short)first;
+      run[undo.runs++][1] = (unsigned short)(at - first);
+   }
+   if (!undo.runs)
+      return 1;
+   if (copy == tail_copy)
+      memcpy(to, tail_copy, bytes);
+   garena_copied += 4 * (size_t)undo.words;
+
+   {
+      unsigned char *out = garena_ring_take(image);
+      size_t size        = sizeof(undo) + 4 * ((size_t)undo.runs + undo.words);
+      if (!out)
+         return 0;
+      undo.area = (unsigned short)area;
+      undo.page = (unsigned short)(offset >> GARENA_PAGE_SHIFT);
+      memcpy(out, &undo, sizeof(undo));
+      memcpy(out + sizeof(undo), run, 4 * (size_t)undo.runs);
+      memcpy(out + sizeof(undo) + 4 * (size_t)undo.runs, was, 4 * (size_t)undo.words);
+      image->undo_bytes += size;
+      garena_ring_used  += size;
+      garena_ring_head  += size;
+   }
    return 1;
+}
+
+/* the copies as they were in the image, from how they were in the one after
+ * it; which pages that is goes to changed */
+static void garena_image_undo(const garena_image_t *image,
+      unsigned char changed[GARENA_AREAS][GARENA_CHUNK_BYTES >> GARENA_PAGE_SHIFT])
+{
+   size_t at   = image->undo_at;
+   size_t left = image->undo_bytes;
+   while (left)
+   {
+      size_t from = garena_ring_place(at, garena_ring_room);
+      const unsigned char *run, *words;
+      unsigned char *copy;
+      size_t offset, room;
+      garena_undo_t undo;
+      int i;
+
+      memcpy(&undo, garena_ring + from, sizeof(undo));
+      run    = garena_ring + from + sizeof(undo);
+      words  = run + 4 * (size_t)undo.runs;
+      offset = (size_t)undo.page << GARENA_PAGE_SHIFT;
+      copy   = garena_copies[undo.area] + offset;
+      room   = garena_page_bytes(undo.area, offset);
+      for (i = 0; i < undo.runs; i++, run += 4)
+      {
+         unsigned short part[2];
+         size_t bytes;
+         memcpy(part, run, 4);
+         bytes = 4 * (size_t)part[1];
+         if (4 * (size_t)part[0] + bytes > room)
+            memcpy(copy + 4 * (size_t)part[0], words, room - 4 * (size_t)part[0]);
+         else
+            memcpy(copy + 4 * (size_t)part[0], words, bytes);
+         words += bytes;
+      }
+      changed[undo.area][undo.page] = 1;
+      left -= (from == at ? 0 : garena_ring_room - at) + (size_t)(words - garena_ring) - from;
+      at    = (size_t)(words - garena_ring);
+   }
 }
 
 typedef struct
@@ -315,14 +447,12 @@ static void garena_run_out(void *user, size_t offset, size_t bytes)
 {
    garena_out_t *out = (garena_out_t *)user;
    size_t at;
-   for (at = offset; out->before && at < offset + bytes; at += GARENA_PAGE_BYTES)
-      if (!garena_page_keep(out->before, out->area, at, GARENA_PAGE_BYTES))
+   for (at = offset; at < offset + bytes; at += GARENA_PAGE_BYTES)
+      if (!garena_page_out(out->before, out->area, at, GARENA_PAGE_BYTES))
       {
          out->failed = 1;
          out->before = NULL;
       }
-   memcpy(garena_copies[out->area] + offset, garena_chunks[out->area] + offset, bytes);
-   garena_copied += bytes;
 }
 
 static void garena_run_back(void *user, size_t offset, size_t bytes)
@@ -343,13 +473,11 @@ static void garena_compare_out(garena_out_t *out, size_t end)
       size_t bytes = garena_page_bytes(out->area, at);
       if (!memcmp(now + at, copy + at, bytes))
          continue;
-      if (out->before && !garena_page_keep(out->before, out->area, at, bytes))
+      if (!garena_page_out(out->before, out->area, at, bytes))
       {
          out->failed = 1;
          out->before = NULL;
       }
-      memcpy(copy + at, now + at, bytes);
-      garena_copied += bytes;
    }
 }
 
@@ -403,6 +531,11 @@ int garena_image_save(void)
    garena_copied = 0;
    out.before    = garena_image_count ? garena_image_at(garena_image_count - 1) : NULL;
    out.failed    = 0;
+   if (out.before)
+   {
+      out.before->undo_at    = garena_ring_head;
+      out.before->undo_bytes = 0;
+   }
    for (i = 0; i < garena_chunk_count; i++)
    {
       out.area = i;
@@ -423,13 +556,14 @@ int garena_image_save(void)
    image             = garena_image_at(garena_image_count++);
    image->book       = garena_book;
    image->chunks     = garena_chunk_count;
-   image->undo_count = 0;
+   image->undo_at    = garena_ring_head;
+   image->undo_bytes = 0;
    return 1;
 }
 
 int garena_image_restore(int back)
 {
-   static unsigned char done[GARENA_AREAS][GARENA_CHUNK_BYTES >> GARENA_PAGE_SHIFT];
+   static unsigned char changed[GARENA_AREAS][GARENA_CHUNK_BYTES >> GARENA_PAGE_SHIFT];
    garena_image_t *image;
    int i, k, which = garena_image_count - 1 - back;
 
@@ -438,26 +572,24 @@ int garena_image_restore(int back)
    image         = garena_image_at(which);
    garena_copied = 0;
 
-   /* the copies as they were then: what the oldest has of a page is it */
    if (back)
-      memset(done, 0, sizeof(done));
-   for (i = which; i < garena_image_count - 1; i++)
    {
-      garena_image_t *from = garena_image_at(i);
-      for (k = 0; k < from->undo_count; k++)
+      memset(changed, 0, sizeof(changed));
+      for (i = garena_image_count - 2; i >= which; i--)
       {
-         const garena_undo_t *undo = &from->undo[k];
-         size_t offset             = (size_t)undo->page << GARENA_PAGE_SHIFT;
-         if (done[undo->area][undo->page])
-            continue;
-         done[undo->area][undo->page] = 1;
-         memcpy(garena_copies[undo->area] + offset, undo->was,
-               garena_page_bytes(undo->area, offset));
-         if (undo->area < GARENA_CHUNKS)
-            memcpy(garena_chunks[undo->area] + offset, undo->was, GARENA_PAGE_BYTES);
-         garena_copied += GARENA_PAGE_BYTES;
+         garena_image_undo(garena_image_at(i), changed);
+         garena_ring_used -= garena_image_at(i)->undo_bytes;
       }
-      garena_image_clear(from);
+      garena_ring_head  = image->undo_at;
+      image->undo_bytes = 0;
+      for (i = 0; i < garena_chunk_count; i++)
+         for (k = 0; k < (int)(GARENA_CHUNK_BYTES >> GARENA_PAGE_SHIFT); k++)
+            if (changed[i][k])
+            {
+               const size_t offset = (size_t)k << GARENA_PAGE_SHIFT;
+               memcpy(garena_chunks[i] + offset, garena_copies[i] + offset, GARENA_PAGE_BYTES);
+               garena_copied += GARENA_PAGE_BYTES;
+            }
    }
    /* and everything as the copies are.  What was put back is written, too. */
    for (i = 0; i < image->chunks; i++)
@@ -485,7 +617,7 @@ void garena_image_keep(int newest)
 {
    while (garena_image_count > newest)
    {
-      garena_image_clear(garena_image_at(0));
+      garena_ring_used  -= garena_image_at(0)->undo_bytes;
       garena_image_first = (garena_image_first + 1) % GARENA_IMAGES;
       garena_image_count--;
    }
@@ -513,15 +645,11 @@ void garena_shutdown(void)
       garena_copies[i]    = NULL;
       garena_copy_room[i] = 0;
    }
-   for (i = 0; i < GARENA_IMAGES; i++)
-      free(garena_images[i].undo);
    memset(garena_images, 0, sizeof(garena_images));
    garena_image_first = garena_image_count = 0;
-   for (i = 0; i < garena_slab_count; i++)
-      free(garena_slabs[i]);
-   free(garena_spare);
-   garena_spare       = NULL;
-   garena_slab_count  = garena_spare_count = garena_spare_room = 0;
+   free(garena_ring);
+   garena_ring        = NULL;
+   garena_ring_room   = garena_ring_head = garena_ring_used = 0;
    garena_chunk_count  = 0;
    garena_global_count = 0;
    garena_low          = garena_high = 0;

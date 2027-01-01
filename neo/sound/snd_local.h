@@ -952,6 +952,7 @@ public:
 	static int			GetNumUsedBlocks( void );
 	// what they did since an image of the game's memory is undone, or is not
 	// going to be (idlib/Heap.h)
+	static void			ImageSave( unsigned int newest );
 	static void			ImageRestore( unsigned int image );
 	static void			ImageForget( unsigned int oldest );
 	static int			GetUsedBlockMemory( void );

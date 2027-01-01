@@ -2421,7 +2421,7 @@ idRenderWorldLocal::ImageSave
 ====================
 */
 void idRenderWorldLocal::ImageSave( unsigned int image ) {
-	imageMarks[ image % IMAGES ].Clear( false );
+	imageMarks[ image % MEM_IMAGES ].Clear( false );
 }
 
 /*
@@ -2441,8 +2441,10 @@ void idRenderWorldLocal::ImageForget( unsigned int oldest ) {
 	}
 	for ( num = 0; num < imageLights.Num() && imageLights[num].image < oldest; num++ ) {
 	}
-	imageLights.RemoveFront( num );
-	imageLightsGone += num;
+	if ( num * 2 >= imageLights.Num() ) {
+		imageLights.RemoveFront( num );
+		imageLightsGone += num;
+	}
 	for ( num = 0; num < imagePortals.Num() && imagePortals[num].image < oldest; num++ ) {
 	}
 	imagePortals.RemoveFront( num );
@@ -2492,7 +2494,7 @@ idRenderWorldLocal::imageEntity_t *idRenderWorldLocal::ImageTouchEntity( int han
 	imageEntity_t *was = &imageEntities[at];
 
 	if ( marks && was->existed && !was->gone && was->marks < 0 ) {
-		idFile_Memory &file = imageMarks[ image % IMAGES ];
+		idFile_Memory &file = imageMarks[ image % MEM_IMAGES ];
 		was->marks = file.Length();
 		idRenderModelDecal::WriteToImage( def->decals, &file );
 		idRenderModelOverlay::WriteToSaveGame( def->overlay, &file );
@@ -2617,7 +2619,7 @@ void idRenderWorldLocal::ImageRestore( unsigned int image ) {
 		def->prevTransformTic = was.prevTransformTic;
 		def->curTransformTic = was.curTransformTic;
 		if ( was.marks >= 0 ) {
-			const idFile_Memory &file = imageMarks[ was.image % IMAGES ];
+			const idFile_Memory &file = imageMarks[ was.image % MEM_IMAGES ];
 			idFile_Memory marks( "marks", (const char *)file.GetDataPtr() + was.marks, file.Length() - was.marks );
 
 			R_FreeEntityDefDecals( def );
@@ -2627,7 +2629,7 @@ void idRenderWorldLocal::ImageRestore( unsigned int image ) {
 		}
 	}
 	imageEntities.SetNum( first, false );
-	imageMarks[ image % IMAGES ].Clear( false );
+	imageMarks[ image % MEM_IMAGES ].Clear( false );
 
 	for ( first = imageLights.Num(); first > 0 && imageLights[first - 1].image >= image; first-- ) {
 		imageLightAt[ imageLights[first - 1].handle ] = -1;

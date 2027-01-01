@@ -367,14 +367,14 @@ restore from the menu.
 For a frontend's run-ahead in the same instance, and for its preemptive
 frames, `retro_serialize` writes no more than a number: the state stays in the
 core (`idSessionLocal::ImageSave`) and takes a few milliseconds in place of a
-hundred. Up to 16 are kept, and any of them can be gone back to; those after it
+hundred. A few are kept, and any of them can be gone back to; those after it
 are no more then. A second instance, and a frontend that does not say which
 frames do not last (`GET_EXECUTION_PHASE`), get whole ones. It is made of:
 
 - The memory of the game, its guis and the sound worlds, which is allocated in
   an arena (`neo/idlib/game_arena.c`) and copied with the globals that
-  `ImageGlobals` functions name. Of an older image there are the pages that
-  are others in the one after it. The system tells which were written where it
+  `ImageGlobals` functions name. Of an older image there are the words that
+  are others in the one after it, some 100 KB for a frame. The system tells which were written where it
   can (`page_watch.c`: Windows, Linux from 6.7), else they are compared.
 - What changed since in what is the engine's, noted at the first change after
   each image, with its number, and undone: the render worlds (`idRenderWorldLocal::ImageTouchEntity`), the
@@ -415,6 +415,20 @@ That word stands for netplay as well, which compares states. So two runs with
 the same input write the same bytes: what `Save` writes has to have been set,
 and is neither a pointer nor what is behind a count. Two `endstate=` files of
 the same run show it.
+
+A frontend that takes `RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME` says itself
+when it is done with a state, and rewinds with these as well: there are up to
+`MEM_IMAGES` then, and for so many no more than 128 MB of what was, after which
+the oldest goes. Whatever is noted for each image has to be small, and is given
+up where it is not: a sound has the state of its resampler in the last 16, and
+is opened again at its place for older ones. What is rewound to is the game as
+it was; the sound may be off by less than a sample. An older RetroArch has no
+rewind with this core, as it asks for the size before there is a game.
+
+To try it in RetroArch without a player: its test joypad (`input_joypad_driver
+= "test"`, `test_input_file_joypad`) with a button for `input_rewind_btn`. A
+rewind of n frames that ends m frames before the last is the picture of a run
+without it that is 2n - 1 frames shorter and has the input of its first part.
 
 A sound's decoder that is not a channel's (`idSampleDecoder::Alloc( false )`)
 is no part of the images, as whoever has it is not gone back to either.

@@ -228,8 +228,6 @@ public:
 		int					blockingBits;
 	} imagePortal_t;
 
-	static const int		IMAGES = 16;	// no more than there can be
-
 	bool					imageUndoing;	// nothing is noted
 	unsigned int			imageMade;		// the world itself is from after this one
 	unsigned int			imageGone;		// and was let go of after this one
@@ -240,7 +238,7 @@ public:
 	idList<int>				imageLightAt;
 	int						imageEntitiesGone;
 	int						imageLightsGone;
-	idFile_Memory			imageMarks[IMAGES];	// by the image's number
+	idFile_Memory			imageMarks[MEM_IMAGES];	// by the image's number
 
 	bool					ImageNotes( void ) const { return !imageUndoing && Mem_GameImageNewest() != MEM_IMAGE_NONE; }
 	void					ImageSave( unsigned int image );

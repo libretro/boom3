@@ -308,7 +308,8 @@ private:
 	   noted at the first it does after each; going back to that is its fields,
 	   and the resampler's state. What was read of the stream since the oldest
 	   is kept too and read again: a seek back would have to set the vorbis
-	   decoder up afresh.
+	   decoder up afresh. That is for the few last images. Of older ones, as
+	   there are for a rewind, a sound has its place and is opened there again.
 	*/
 public:
 	typedef struct {
@@ -324,6 +325,7 @@ public:
 		int					rsSrcRate, rsDstRate;
 		int					rsCarryFrames;
 		bool				pending;		// state is pendSinc
+		bool				aged;			// without the state and what was read
 		int					stateSize;		// 0 is no resampler
 		int					stateRoom;
 		byte *				state;
@@ -336,6 +338,7 @@ public:
 	void					ImageUndo( const imageNote_t &was );
 	void					ImageInit( void );
 	void					ImageFree( void );
+	void					ImageAge( void );
 
 	bool					inImages;		// a channel's
 	unsigned int			imageNoted;		// the last it has a note of
@@ -361,8 +364,16 @@ typedef struct {
 // all in the order of the images
 static idList<idSampleDecoderLocal::imageNote_t *>	decoderNotes;
 static idList<idSampleDecoderLocal::imageNote_t *>	decoderNotesFree;
+static int											decoderNotesAged;	// the first so many of those
 static idList<decoderImage_t>						decoderImageMade;
+static int											decoderFreedAged;
 static idList<decoderImage_t>						decoderImageFreed;
+
+typedef struct {
+	byte *					state;
+	int						room;
+} decoderState_t;
+static idList<decoderState_t>						decoderStatesFree;
 
 static void Decoder_ImageNote( idList<decoderImage_t> &list, idSampleDecoderLocal *decoder ) {
 	decoderImage_t &note = list.Alloc();
@@ -574,7 +585,12 @@ void idSampleDecoder::Shutdown( void ) {
 		Mem_Free( decoderNotesFree[i]->state );
 		delete decoderNotesFree[i];
 	}
+	for ( int i = 0; i < decoderStatesFree.Num(); i++ ) {
+		Mem_Free( decoderStatesFree[i].state );
+	}
+	decoderStatesFree.Clear();
 	decoderNotes.Clear();
+	decoderNotesAged = decoderFreedAged = 0;
 	decoderNotesFree.Clear();
 	decoderImageMade.Clear();
 	decoderImageFreed.Clear();
@@ -733,6 +749,7 @@ void idSampleDecoder::ImageRestore( unsigned int image ) {
 		decoderNotesFree.Append( decoderNotes[i] );
 	}
 	decoderNotes.SetNum( num, false );
+	decoderNotesAged = Min( decoderNotesAged, num );
 
 	for ( num = decoderImageMade.Num(); num > 0 && decoderImageMade[num - 1].image >= image; num-- ) {
 		Delete( decoderImageMade[num - 1].decoder );
@@ -743,6 +760,7 @@ void idSampleDecoder::ImageRestore( unsigned int image ) {
 	for ( num = decoderImageFreed.Num(); num > 0 && decoderImageFreed[num - 1].image >= image; num-- ) {
 	}
 	decoderImageFreed.SetNum( num, false );
+	decoderFreedAged = Min( decoderFreedAged, num );
 }
 
 /*
@@ -758,6 +776,7 @@ void idSampleDecoder::ImageForget( unsigned int oldest ) {
 		decoderNotesFree.Append( decoderNotes[num] );
 	}
 	decoderNotes.RemoveFront( num );
+	decoderNotesAged = Max( decoderNotesAged - num, 0 );
 	for ( num = 0; num < decoderImageMade.Num() && decoderImageMade[num].image < oldest; num++ ) {
 	}
 	decoderImageMade.RemoveFront( num );
@@ -765,6 +784,36 @@ void idSampleDecoder::ImageForget( unsigned int oldest ) {
 		Delete( decoderImageFreed[num].decoder );
 	}
 	decoderImageFreed.RemoveFront( num );
+	decoderFreedAged = Max( decoderFreedAged - num, 0 );
+}
+
+/*
+====================
+idSampleDecoder::ImageSave
+
+What the sounds have of images that are no longer of the last few takes too
+much to keep for all of a rewind.
+====================
+*/
+#define DECODER_IMAGES_WHOLE 16
+
+void idSampleDecoder::ImageSave( unsigned int newest ) {
+	Mem_EngineScope();
+	for ( ; decoderNotesAged < decoderNotes.Num()
+			&& decoderNotes[decoderNotesAged]->image + DECODER_IMAGES_WHOLE <= newest; decoderNotesAged++ ) {
+		idSampleDecoderLocal::imageNote_t *note = decoderNotes[decoderNotesAged];
+		note->aged = true;
+		if ( note->state ) {
+			decoderStatesFree.Alloc().state = note->state;
+			decoderStatesFree[ decoderStatesFree.Num() - 1 ].room = note->stateRoom;
+			note->state = NULL;
+			note->stateRoom = 0;
+		}
+	}
+	for ( ; decoderFreedAged < decoderImageFreed.Num()
+			&& decoderImageFreed[decoderFreedAged].image + DECODER_IMAGES_WHOLE <= newest; decoderFreedAged++ ) {
+		decoderImageFreed[decoderFreedAged].decoder->ImageAge();
+	}
 }
 
 /*
@@ -792,8 +841,15 @@ void idSampleDecoderLocal::ImageTouch( void ) {
 	}
 	decoderNotes.Append( note );
 
+	if ( note->state == NULL && decoderStatesFree.Num() ) {
+		note->state = decoderStatesFree[ decoderStatesFree.Num() - 1 ].state;
+		note->stateRoom = decoderStatesFree[ decoderStatesFree.Num() - 1 ].room;
+		decoderStatesFree.SetNum( decoderStatesFree.Num() - 1, false );
+	}
+
 	note->image = newest;
 	note->of = this;
+	note->aged = false;
 	note->failed = failed;
 	note->warnedSeekWrap = warnedSeekWrap;
 	note->lastFormat = lastFormat;
@@ -837,7 +893,7 @@ idSampleDecoderLocal::ImageUndo
 ====================
 */
 void idSampleDecoderLocal::ImageUndo( const imageNote_t &was ) {
-	const bool same = !was.pending && replayEpoch == was.replayEpoch && atHandle == was.atHandle && lastSample == was.lastSample
+	const bool same = !was.aged && !was.pending && replayEpoch == was.replayEpoch && atHandle == was.atHandle && lastSample == was.lastSample
 			&& lastFormat == was.lastFormat && pendSinc == NULL;
 
 	imageNoted = MEM_IMAGE_NONE;
@@ -849,7 +905,7 @@ void idSampleDecoderLocal::ImageUndo( const imageNote_t &was ) {
 		FreePendingStreamState();
 		ClearDecoder();
 		DropReplay();
-		if ( was.stateSize ) {
+		if ( was.stateSize && !was.aged ) {
 			pendSinc = (byte *)Mem_Alloc( was.stateSize );
 			memcpy( pendSinc, was.state, was.stateSize );
 			pendSincSize = was.stateSize;
@@ -903,6 +959,27 @@ void idSampleDecoderLocal::ImageFree( void ) {
 
 /*
 ====================
+idSampleDecoderLocal::ImageAge
+
+It is freed, and only there for an image that is no longer of the last few.
+====================
+*/
+void idSampleDecoderLocal::ImageAge( void ) {
+	const unsigned int noted = imageNoted;
+	const bool was = failed;
+
+	FreePendingStreamState();
+	ClearDecoder();
+	DropReplay();
+	Mem_Free( replay );
+	replay = NULL;
+	replayRoom = 0;
+	imageNoted = noted;
+	failed = was;
+}
+
+/*
+====================
 idSampleDecoderLocal::ReplayRoom
 
 For more frames behind what there is. What is ahead of the oldest note is done
@@ -912,7 +989,7 @@ with.
 void idSampleDecoderLocal::ReplayRoom( int channels, int more ) {
 	uint64_t from = replayBase + replayAt;
 
-	for ( int i = 0; i < decoderNotes.Num(); i++ ) {
+	for ( int i = decoderNotesAged; i < decoderNotes.Num(); i++ ) {
 		if ( decoderNotes[i]->of == this && decoderNotes[i]->replayEpoch == replayEpoch ) {
 			from = Min( from, decoderNotes[i]->replayFrame );
 		}

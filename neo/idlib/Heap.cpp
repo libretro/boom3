@@ -1095,6 +1095,8 @@ void Mem_GameGlobal( void *at, size_t size ) {
 	}
 }
 
+typedef char mem_imagesAssert[ MEM_IMAGES == GARENA_IMAGES ? 1 : -1 ];
+
 bool Mem_GameImageSave( void ) {
 	if ( !garena_image_save() ) {
 		Mem_GameImageForget( MEM_IMAGE_ALL );

@@ -1388,7 +1388,6 @@ void idSessionLocal::TimeCmdDemo( const char *demoName ) {
 }
 
 // What an image of the game (idlib/Heap.h) has of the session, by its number
-#define SESS_IMAGES	16
 typedef struct {
 	int				ticNumber, ticPhase;
 	int				latchedTicNumber, lastGameTic, timeHitch;
@@ -1401,7 +1400,7 @@ typedef struct {
 	cmdImage_t		commands;
 	idFile_Memory	input;
 } sessImage_t;
-static sessImage_t	sess_images[ SESS_IMAGES ];
+static sessImage_t	sess_images[ MEM_IMAGES ];
 
 /*
 ===============
@@ -1414,7 +1413,7 @@ Exits with mapSpawned = false
 */
 void idSessionLocal::UnloadMap() {
 	ImageForget();
-	for ( int i = 0; i < SESS_IMAGES; i++ ) {
+	for ( int i = 0; i < MEM_IMAGES; i++ ) {
 		sess_images[i].input.Clear( true );
 		sess_images[i].commands.text.Clear();
 		sess_images[i].commands.tokenized.Clear();
@@ -3691,7 +3690,7 @@ unsigned int idSessionLocal::ImageSave( void ) {
 	}
 
 	const unsigned int number = Mem_GameImageNewest();
-	sessImage_t &image = sess_images[ number % SESS_IMAGES ];
+	sessImage_t &image = sess_images[ number % MEM_IMAGES ];
 
 	// (it may have let go of old ones)
 	ImageForget( Mem_GameImageOldest() );
@@ -3711,6 +3710,7 @@ unsigned int idSessionLocal::ImageSave( void ) {
 	image.input.Clear( false );
 	usercmdGen->WriteToSavestate( &image.input );
 	soundSystemLocal.ImageSave( image.sound );
+	idSampleDecoder::ImageSave( number );
 	cmdSystem->ImageSave( image.commands );
 	renderSystem->ImageSave( number );
 	return number;
@@ -3722,7 +3722,7 @@ idSessionLocal::ImageRestore
 ===============
 */
 bool idSessionLocal::ImageRestore( unsigned int number ) {
-	const sessImage_t &image = sess_images[ number % SESS_IMAGES ];
+	const sessImage_t &image = sess_images[ number % MEM_IMAGES ];
 
 	// the game first: the rest points into it
 	if ( !Mem_GameImageRestore( number ) ) {

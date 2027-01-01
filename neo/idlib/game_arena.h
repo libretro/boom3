@@ -29,10 +29,10 @@ size_t garena_block_bytes(const void *ptr);
 int garena_global(void *at, size_t bytes);
 
 /* Up to GARENA_IMAGES are kept, in the order they were taken; the oldest goes
- * when there is one more.  save returns 0 when there is no memory for it.
+ * when there is one more, or no room for what there is.  save returns 0 when there is no memory for it.
  * restore goes to the newest but back: it is the newest then, and may be gone
  * back to again.  keep lets go of all but so many of the newest. */
-#define GARENA_IMAGES 16
+#define GARENA_IMAGES 1024
 int garena_image_save(void);
 int garena_image_restore(int back);
 void garena_image_keep(int newest);

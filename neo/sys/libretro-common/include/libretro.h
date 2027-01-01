@@ -3933,6 +3933,10 @@ struct retro_vr_controller_poses
  *   or VK_IMAGE_LAYOUT_GENERAL); created with VK_IMAGE_USAGE_SAMPLED_BIT.
  * - Direct3D 12: image is the ID3D12Resource *, view 0, format the
  *   DXGI_FORMAT, state the D3D12_RESOURCE_STATES it is in.
+ * - Metal: image is the id<MTLTexture>, a 2D texture of one sample with
+ *   MTLTextureUsageShaderRead on the interface's device, view 0, format
+ *   the MTLPixelFormat, state 0. What fills it is committed on the
+ *   interface's command queue before retro_video_refresh_t is called.
  * image 0 is no image.
  */
 struct retro_hw_upscaler_image
@@ -4287,6 +4291,72 @@ struct retro_calendar_time_interface
  * @see retro_nfc_interface
  */
 #define RETRO_ENVIRONMENT_GET_NFC_INTERFACE (111 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+
+/**
+ * Registers a const struct retro_transfer_callback * for the active core.
+ * The frontend copies the registration. Pass NULL to unregister. Returns
+ * false if unsupported. Register on the main thread, e.g. in retro_init.
+ * Only explicitly requested user gestures are forwarded during gameplay.
+ * Native format availability varies by platform. Treat all input as untrusted.
+ * A frontend may bound the number of paths and queued events. RetroArch
+ * delivers up to 256 paths per drop and queues up to eight gestures.
+ */
+#define RETRO_ENVIRONMENT_SET_TRANSFER_CALLBACK (112 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+
+/**
+ * const struct retro_transfer *. Publish the current selection for a
+ * user-initiated outbound drag (Ctrl + left drag on desktop). Only format,
+ * data and size are used. TEXT includes its final NUL, IMAGE must be PNG.
+ * Pass NULL to clear. The frontend snapshots the bytes before returning.
+ * Call on selection changes, not per frame. An active drag retains its
+ * own reference. A successful registration replaces the previous offer.
+ */
+#define RETRO_ENVIRONMENT_SET_DRAG_SOURCE (113 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+
+/**
+ * const char *. After registering a transfer callback, select one binary
+ * clipboard MIME type (lowercase application/x-..., at most 127 bytes).
+ * NULL clears it. Paste prefers this type when offered, otherwise uses
+ * normal file/text/image handling. COPY may return RETRO_TRANSFER_BINARY.
+ * The type is copied and expires on callback replacement. Returns false
+ * on unsupported backends. Call on the core thread outside the callback.
+ */
+#define RETRO_ENVIRONMENT_SET_TRANSFER_MIME (114 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+#define RETRO_TRANSFER_BINARY        6 /* opaque bytes, no terminator */
+
+
+#define RETRO_TRANSFER_DROP  1
+#define RETRO_TRANSFER_PASTE 2
+#define RETRO_TRANSFER_COPY  4
+
+#define RETRO_TRANSFER_TEXT          1 /* NUL-terminated UTF-8, including URLs */
+#define RETRO_TRANSFER_FILES         2 /* consecutive NUL-terminated UTF-8 paths */
+#define RETRO_TRANSFER_IMAGE         3 /* encoded image, detect format by signature */
+#define RETRO_TRANSFER_XRGB8888      4 /* packed native words, top row first */
+#define RETRO_TRANSFER_ARGB8888      5 /* as above, straight alpha */
+
+struct retro_transfer
+{
+   unsigned action; /* one of DROP, PASTE or COPY */
+   unsigned format;
+   const void *data;
+   size_t size; /* bytes, including all string terminators */
+   int x, y; /* window client coordinates, -1 if unavailable */
+   unsigned width, height; /* raw pixels only */
+};
+
+struct retro_transfer_callback
+{
+   unsigned actions; /* OR of requested actions. A registered drop replaces
+                      * the frontend's normal open-file action. */
+   /* Called on the core thread before a frame. Drop/paste data is borrowed
+    * for this call only. For COPY, set format, data and size to offer TEXT
+    * or XRGB8888 (also set width and height), or leave data NULL to decline.
+    * Copy output must remain valid until the next call into the core.
+    * No clipboard polling or native object ownership is required. */
+   void (RETRO_CALLCONV *callback)(struct retro_transfer *event);
+};
+
 
 #define RETRO_NFC_INTERFACE_VERSION 2
 
@@ -9595,7 +9665,7 @@ enum retro_execution_phase
  * every version from 1 to the newest it knows; later versions only append
  * members.
  */
-#define RETRO_SAVESTATE_LIFETIME_VERSION 1
+#define RETRO_SAVESTATE_LIFETIME_VERSION 2
 
 /**
  * Releases a managed state.
@@ -9610,7 +9680,9 @@ typedef void (RETRO_CALLCONV *retro_savestate_release_t)(const void *data, size_
  *
  * - The callbacks run on the core thread. Release has the core's hardware
  *   context when there is one.
- * - The frontend keeps at most 16 managed states at a time.
+ * - The frontend keeps at most 16 managed states at a time, or as many as
+ *   \c max_states says. Rewind uses those past 16: with fewer it saves
+ *   in RETRO_SAVESTATE_CONTEXT_NORMAL. It releases a state it goes past.
  * - A state may be loaded any number of times, in any order, until its
  *   release. A buffer's state is released before another is saved into it.
  * - Every managed state is released before the frontend calls the core's
@@ -9623,7 +9695,8 @@ typedef void (RETRO_CALLCONV *retro_savestate_release_t)(const void *data, size_
  * - A refused save or load leaves the live state unchanged. The frontend
  *   may try a refused load again; otherwise it turns prediction off, and
  *   left with no kept state to go on from, it resets the core. A core that
- *   cannot continue at all calls RETRO_ENVIRONMENT_SHUTDOWN.
+ *   cannot continue at all calls RETRO_ENVIRONMENT_SHUTDOWN. Where rewind
+ *   is refused one, that is released and it takes the one before it.
  */
 struct retro_savestate_lifetime
 {
@@ -9636,6 +9709,13 @@ struct retro_savestate_lifetime
     * released. A state the core can no longer load is still released.
     */
    retro_savestate_release_t release;
+
+   /**
+    * Since version 2: how many states the core keeps at a time. Fewer than
+    * 16 is 16. It may let go of the oldest before that, and refuse to load
+    * them, when what it keeps for them takes too much.
+    */
+   unsigned max_states;
 };
 
 /** @} */

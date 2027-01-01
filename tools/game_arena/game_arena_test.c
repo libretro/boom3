@@ -16,7 +16,7 @@
 #define WATCH_PAGE  4096
 #define WATCH_PAGES (WATCH_BYTES / WATCH_PAGE)
 #define BLOCKS      4000
-#define ROUNDS      1500
+#define ROUNDS       3000
 
 static unsigned long seed = 1;
 
@@ -117,12 +117,12 @@ static int look(void)
    return bad;
 }
 
-/* a run that goes back to one of the last few images and on from there, as
- * the blocks were at each */
+/* a run that goes back to one of the images, mostly of the last few, and on
+ * from there, as the blocks were at each */
 static int test_arena(void)
 {
    static block_t kept[GARENA_IMAGES][BLOCKS];
-   int r, bad = 0, count = 0;
+   int r, bad = 0, count = 0, most = 0;
    size_t used, copied;
 
    garena_global(blocks, sizeof(blocks));
@@ -136,18 +136,22 @@ static int test_arena(void)
          count--;
       }
       memcpy(kept[count++], blocks, sizeof(blocks));
-      if (!garena_image_save() || garena_image_kept() != count)
+      if (!garena_image_save() || garena_image_kept() > count)
          return 1;
+      /* (it lets go of the oldest when they are too much to keep) */
+      memmove(kept[0], kept[count - garena_image_kept()], sizeof(kept[0]) * garena_image_kept());
+      most  = count > most ? count : most;
+      count = garena_image_kept();
       play((int)draw(r % 20 ? 200 : 20000));
       if (draw(3) == 0)
       {
-         int back = (int)draw((unsigned)count);
+         int back = (int)draw((unsigned)(draw(50) || count < 16 ? (count < 4 ? count : 4) : count));
          bad     += !garena_image_restore(back);
          count   -= back;
          bad     += memcmp(kept[count - 1], blocks, sizeof(blocks)) != 0;
          bad     += garena_image_kept() != count;
       }
-      if (draw(10) == 0)
+      if (draw(200) == 0)
       {
          int keep = (int)draw((unsigned)count + 1);
          garena_image_keep(keep);
@@ -158,7 +162,7 @@ static int test_arena(void)
       bad += look();
    }
    garena_stats(&used, &copied);
-   printf("game_arena: %d wrong; %lu KB in use, %lu KB copied for the last\n", bad,
+   printf("game_arena: %d wrong, %d images at the most; %lu KB in use, %lu KB copied for the last\n", bad, most,
          (unsigned long)(used >> 10), (unsigned long)(copied >> 10));
    garena_shutdown();
    return bad != 0;

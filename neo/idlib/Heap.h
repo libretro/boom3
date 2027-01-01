@@ -146,6 +146,7 @@ void		Mem_GameGlobal( void *at, size_t size );
 // let go of old ones.
 #define MEM_IMAGE_NONE	0u
 #define MEM_IMAGE_ALL	0xffffffffu
+#define MEM_IMAGES		1024			// no more than there can be at a time, for who keeps something by their number
 bool		Mem_GameImageSave( void );
 bool		Mem_GameImageRestore( unsigned int image );
 void		Mem_GameImageForget( unsigned int oldest );		// all before it, or MEM_IMAGE_ALL
