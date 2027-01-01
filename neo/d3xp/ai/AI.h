@@ -544,6 +544,8 @@ protected:
 	void					Event_Quake4SetScript( const char *when, const char *function );
 	void					Quake4Woken( void );
 	void					Quake4Regenerate( void );
+	void					Quake4Weld( void );
+	bool					Quake4Rages( void );
 	void					Quake4MissionLost( void );
 	void					Event_ScriptedJumpDown( float yaw );
 	void					Event_ScriptedAction( idEntity *ent, float endWithIdle );

@@ -871,6 +871,18 @@ bool idQuake4Effects::IsPlaying( int handle ) const {
 	return handle && effects[ ( handle & 0xffff ) % QUAKE4_MAX_EFFECTS ].serial == handle >> 16;
 }
 
+int idQuake4Effects::Playing( const char *name, const idEntity *owner, jointHandle_t joint ) const {
+	const idRenderModel *model = Find( name );
+
+	for ( int i = 0; model && i < numUsed; i++ ) {
+		const quake4Effect_t &effect = effects[ i ];
+		if ( effect.serial && effect.model == model && effect.joint == joint && effect.bound && effect.run.stopped <= 0.0f && effect.owner.GetEntity() == owner ) {
+			return ( effect.serial << 16 ) | i;
+		}
+	}
+	return 0;
+}
+
 idRenderModel *idQuake4Effects::Find( const char *name ) {
 	if ( !name[ 0 ] ) {
 		return NULL;

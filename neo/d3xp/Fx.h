@@ -187,6 +187,8 @@ public:
 	// all an effect needs later on
 	static void				Precache( const char *name );
 	bool					IsPlaying( int handle ) const;
+	// one of that name there that goes on, or 0
+	int						Playing( const char *name, const idEntity *owner, jointHandle_t joint ) const;
 
 	// what a shot looks like where it hits
 	static const char *		ImpactName( const idDict &dict, const trace_t &hit );

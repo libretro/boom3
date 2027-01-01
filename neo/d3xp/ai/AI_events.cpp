@@ -4392,6 +4392,11 @@ void idAI::Quake4Order( quake4_ai_order_t kind, idEntity *ent, const char *animN
 
 void idAI::Event_Quake4Action( void ) {
 	const idActor *target = enemy.GetEntity();
+	if ( target && !IsHidden() && spawnArgs.GetInt( "health_rageThreshold" ) > 0 && Quake4Rages() ) {
+		quake4Burst = 0;
+		idThread::ReturnString( "anger" );
+		return;
+	}
 	int action = -1;
 	const int walkUntil = quake4Mind.mind_boss.boss_walk_until;
 	if ( walkUntil && ( gameLocal.time >= walkUntil || Quake4InTether() || quake4Mind.move_none || gameLocal.time < quake4Mind.tether_retry ) ) {
@@ -5194,9 +5199,13 @@ void idAI::Event_Quake4OrderFace( void ) {
 
 void idAI::Event_Quake4OrderNear( void ) {
 	const idEntity *ent = quake4OrderEnt.GetEntity();
+	float reach = Max( quake4Mind.order_distance, 24.0f );
 
-	idThread::ReturnInt( !ent || AI_MOVE_DONE
-		|| ( ent->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast() < Max( quake4Mind.order_distance, 24.0f ) );
+	if ( move.moveType == MOVETYPE_FLY && gameLocal.time > move.startTime + 1000 && physicsObj.GetLinearVelocity().LengthSqr() < Square( 8.0f ) ) {
+		// what it is sent to is in a wall, as far as it is concerned
+		reach += physicsObj.GetBounds()[ 1 ].x;
+	}
+	idThread::ReturnInt( !ent || AI_MOVE_DONE || ( ent->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthFast() < reach );
 }
 
 void idAI::Event_Quake4OrderDone( void ) {
@@ -5709,6 +5718,100 @@ void idAI::Quake4Woken( void ) {
 	if ( foe && foe->IsType( idActor::Type ) && foe->health > 0 && ( ReactionTo( foe ) & ATTACK_ON_SIGHT ) ) {
 		SetEnemy( static_cast<idActor *>( foe ) );
 	}
+}
+
+/*
+=====================
+idAI::Quake4Weld
+
+A repair bot at work, with a laser on each arm. The animation swings the arms,
+and its def still says when they shot, if only in a comment
+=====================
+*/
+void idAI::Quake4Weld( void ) {
+	static const struct {
+		const char *	joint;
+		int				frames[ 5 ];
+	} arms[ 2 ] = {
+		{ "L_fx", { 16, 24, 32, 38, 46 } },
+		{ "R_fx", { 20, 28, 34, 42, 50 } }
+	};
+	const char *beam = spawnArgs.GetString( "fx_repair" );
+	idAnimBlend *anim = animator.CurrentAnim( ANIMCHANNEL_TORSO );
+
+	// another that inherits from it has a hose
+	if ( !beam[ 0 ] || IsHidden() || health <= 0 || spawnArgs.GetString( "fx_spray" )[ 0 ] || idStr::Icmp( anim->AnimName(), "repair" ) ) {
+		return;
+	}
+
+	const int now = anim->AnimTime( gameLocal.time );
+	const int before = anim->AnimTime( gameLocal.previousTime );
+	for ( int i = 0; i < 2; i++ ) {
+		const jointHandle_t joint = animator.GetJointHandle( arms[ i ].joint );
+		const int first = FRAME2MS( arms[ i ].frames[ 0 ] );
+		const int last = FRAME2MS( arms[ i ].frames[ 4 ] );
+		idVec3 from;
+		idMat3 axis;
+
+		if ( now < first || now > last + 100 || !GetJointWorldTransform( joint, gameLocal.time, from, axis ) ) {
+			continue;
+		}
+
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, from, from + axis[ 0 ] * spawnArgs.GetFloat( "repairEffectDist", "128" ), MASK_SHOT_RENDERMODEL, this );
+		int effect = gameLocal.quake4Effects->Playing( beam, this, joint );
+		if ( !effect ) {
+			effect = gameLocal.quake4Effects->PlayBound( beam, this, joint, vec3_origin, mat3_identity, true );
+			gameLocal.quake4Effects->Aim( effect );
+		}
+		gameLocal.quake4Effects->SetEnd( effect, tr.endpos );
+		gameLocal.quake4Effects->Keep( effect, 50 );
+		for ( int f = 0; f < 5 && tr.fraction < 1.0f; f++ ) {
+			const int at = FRAME2MS( arms[ i ].frames[ f ] );
+			if ( now >= at && before < at ) {
+				gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_repair_impact" ), tr.endpos, tr.c.normal.ToMat3() );
+			}
+		}
+	}
+}
+
+/*
+=====================
+idAI::Quake4Rages
+
+Badly hurt, a grunt has had enough: it roars, once, and from then on comes at
+its enemy with its fists and no longer stands off to shoot, as long as there is
+a way. True when it is time to roar
+=====================
+*/
+bool idAI::Quake4Rages( void ) {
+	const int least = spawnArgs.GetInt( "health_rageThreshold" );
+	const bool raged = spawnArgs.GetBool( "quake4_raged" );
+
+	if ( !raged && ( health > least || quake4Mind.move_none ) ) {
+		return false;
+	}
+	const int mine = entityNumber * 397;
+	if ( !raged || ( gameLocal.time + mine ) / 500 != ( gameLocal.previousTime + mine ) / 500 ) {
+		bool comes = aas && !quake4Mind.move_none && !quake4Tether.GetEntity();
+		if ( comes ) {
+			const idVec3 &org = physicsObj.GetOrigin();
+			const int goalArea = PointReachableAreaNum( lastReachableEnemyPos );
+			aasPath_t path;
+			comes = goalArea && PathToGoal( path, PointReachableAreaNum( org ), org, goalArea, lastReachableEnemyPos );
+		}
+		for ( int i = 0; i < QUAKE4_AI_ACTIONS; i++ ) {
+			const char *name = quake4_ai_action_name( i );
+			if ( ( quake4_ai_action_kind( i ) == QUAKE4_AI_RANGED || !idStr::Icmp( name, "railgunAttack" ) ) && spawnArgs.GetBool( va( "action_%s", name ) ) ) {
+				quake4_ai_state( &quake4Mind, i )->action_enabled = !comes;
+			}
+		}
+	}
+	if ( raged ) {
+		return false;
+	}
+	spawnArgs.Set( "quake4_raged", "1" );
+	return true;
 }
 
 /*

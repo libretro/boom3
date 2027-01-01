@@ -645,6 +645,13 @@ reference frames stay the same.
   a spawner, not for whoever kills it: `idAI::Killed` leaves the killer out.
   Outside of a tether with `forceRun`, it stops to attack only every two
   seconds, or when its enemy is next to it (`Event_Quake4Action`).
+- **Repair bots weld** while an order has them play `repair`
+  (`idAI::Quake4Weld`): a beam from each arm as far as `repairEffectDist`, by the
+  frames their def has in a comment. Whoever flies and comes to rest against a
+  wall that near to where an order sends it is there (`Event_Quake4OrderNear`).
+- **A grunt below `health_rageThreshold` roars once** and then comes at its enemy
+  with its fists (`idAI::Quake4Rages`). It shoots again where there is no way, or
+  a tether holds it. `quake4_raged` among its keys says that it did.
 - **Who is left in a lift shaft walks out of it.** Obstacles over lifts
   (`func_aas_obstacle`, `start_on`) are never lifted.
   Who stands in one is found by `Quake4ClosedAreaNum`, for his own place only,

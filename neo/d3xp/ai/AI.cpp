@@ -1303,6 +1303,9 @@ void idAI::Think( void ) {
 	if ( quake4Mind.regen_rate ) {
 		Quake4Regenerate();
 	}
+	if ( com_quake4 && quake4Mind.order_active && quake4Mind.order_kind == QUAKE4_AI_ORDER_ANIM ) {
+		Quake4Weld();
+	}
 	if ( com_quake4 && ( quake4Mind.mind_boss.beam_kind || quake4Mind.mind_boss.wave_start ) ) {
 		Quake4Boss();
 	}
