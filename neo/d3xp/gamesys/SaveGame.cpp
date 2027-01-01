@@ -755,25 +755,34 @@ void idSaveGame::WriteTrace( const trace_t &trace ) {
 void idSaveGame::WriteTraceModel( const idTraceModel &trace ) {
 	int j, k;
 
+	// What is behind the counts was never set: it is not for the state, which is
+	// to be the same for the same game.
+	static const traceModelVert_t	noVert( 0.0f, 0.0f, 0.0f );
+	static const traceModelEdge_t	noEdge = traceModelEdge_t();
+	static const traceModelPoly_t	noPoly = traceModelPoly_t();
+
 	WriteInt( (int&)trace.type );
 	WriteInt( trace.numVerts );
 	for ( j = 0; j < MAX_TRACEMODEL_VERTS; j++ ) {
-		WriteVec3( trace.verts[j] );
+		WriteVec3( j < trace.numVerts ? trace.verts[j] : noVert );
 	}
 	WriteInt( trace.numEdges );
 	for ( j = 0; j < (MAX_TRACEMODEL_EDGES+1); j++ ) {
-		WriteInt( trace.edges[j].v[0] );
-		WriteInt( trace.edges[j].v[1] );
-		WriteVec3( trace.edges[j].normal );
+		// (they are counted from 1)
+		const traceModelEdge_t &edge = j > 0 && j <= trace.numEdges ? trace.edges[j] : noEdge;
+		WriteInt( edge.v[0] );
+		WriteInt( edge.v[1] );
+		WriteVec3( edge.normal );
 	}
 	WriteInt( trace.numPolys );
 	for ( j = 0; j < MAX_TRACEMODEL_POLYS; j++ ) {
-		WriteVec3( trace.polys[j].normal );
-		WriteFloat( trace.polys[j].dist );
-		WriteBounds( trace.polys[j].bounds );
-		WriteInt( trace.polys[j].numEdges );
+		const traceModelPoly_t &poly = j < trace.numPolys ? trace.polys[j] : noPoly;
+		WriteVec3( poly.normal );
+		WriteFloat( poly.dist );
+		WriteBounds( poly.bounds );
+		WriteInt( poly.numEdges );
 		for ( k = 0; k < MAX_TRACEMODEL_POLYEDGES; k++ ) {
-			WriteInt( trace.polys[j].edges[k] );
+			WriteInt( k < poly.numEdges ? poly.edges[k] : 0 );
 		}
 	}
 	WriteVec3( trace.offset );

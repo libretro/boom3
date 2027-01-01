@@ -401,8 +401,23 @@ on `tools/d3d11_host`, shows the frames that were run ahead, which are to be
 the pictures of a run without it. `preempt=300,6,1` keeps the states of six
 frames and goes back to the oldest ahead of every one, first with input that
 is not the run's. `endstate=<file>` writes the state at the end, which is the
-same with and without any of them, but for what is a pointer in it.
+same with and without any of them, but for the last digits of a sound that was
+just picked up again.
 `HAVE_GAME_ARENA=0` builds without.
+
+RetroArch runs neither of the two unless the core's info file (libretro-super,
+`dist/info/boom3_libretro.info`) has `savestate_features = "deterministic"`.
+It asks for the size ahead of the first `retro_run`, where the engine is not up
+yet, and takes a 0 for no states at all; `ahead=0,0,1` and `preempt=0,2,1` on
+`tools/vk_host` start as early.
+
+That word stands for netplay as well, which compares states. So two runs with
+the same input write the same bytes: what `Save` writes has to have been set,
+and is neither a pointer nor what is behind a count. Two `endstate=` files of
+the same run show it.
+
+A sound's decoder that is not a channel's (`idSampleDecoder::Alloc( false )`)
+is no part of the images, as whoever has it is not gone back to either.
 
 A saved game, and so a checkpoint in the middle of a fight, is put
 together in memory and written by a thread of the work pool

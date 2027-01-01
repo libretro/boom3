@@ -2522,6 +2522,7 @@ idRenderWorldLocal::imageLight_t *idRenderWorldLocal::ImageTouchLight( int handl
 		made.handle = handle;
 		made.existed = light != NULL;
 		made.gone = false;
+		made.hasMoved = false;
 		if ( light ) {
 			made.hasMoved = light->lightHasMoved;
 			made.parms = light->parms;

@@ -1677,136 +1677,139 @@ bool idInterpreter::Execute( void ) {
 			break;
 
 		case OP_STOREP_F:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->floatPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.floatPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->floatPtr = *var_a.floatPtr;
+				*var_b.floatPtr = *var_a.floatPtr;
 			}
 			break;
 
 		case OP_STOREP_ENT:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->entityNumberPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.entityNumberPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->entityNumberPtr = *var_a.entityNumberPtr;
+				*var_b.entityNumberPtr = *var_a.entityNumberPtr;
 			}
 			break;
 
 		case OP_STOREP_FLD:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->intPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.intPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->intPtr = *var_a.intPtr;
+				*var_b.intPtr = *var_a.intPtr;
 			}
 			break;
 
 		case OP_STOREP_BOOL:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->intPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.intPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->intPtr = *var_a.intPtr;
+				*var_b.intPtr = *var_a.intPtr;
 			}
 			break;
 
 		case OP_STOREP_S:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->stringPtr ) {
-				idStr::Copynz( var_b.evalPtr->stringPtr, GetString( st->a ), MAX_STRING_LEN );
+			var_b = GetStorePlace( st->b );
+			if ( var_b.stringPtr ) {
+				idStr::Copynz( var_b.stringPtr, GetString( st->a ), MAX_STRING_LEN );
 			}
 			break;
 
 		case OP_STOREP_V:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->vectorPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.vectorPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->vectorPtr = *var_a.vectorPtr;
+				*var_b.vectorPtr = *var_a.vectorPtr;
 			}
 			break;
 
 		case OP_STOREP_FTOS:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->stringPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.stringPtr ) {
 				var_a = GetVariable( st->a );
-				idStr::Copynz( var_b.evalPtr->stringPtr, FloatToString( *var_a.floatPtr ), MAX_STRING_LEN );
+				idStr::Copynz( var_b.stringPtr, FloatToString( *var_a.floatPtr ), MAX_STRING_LEN );
 			}
 			break;
 
 		case OP_STOREP_BTOS:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->stringPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.stringPtr ) {
 				var_a = GetVariable( st->a );
 				if ( *var_a.floatPtr != 0.0f ) {
-					idStr::Copynz( var_b.evalPtr->stringPtr, "true", MAX_STRING_LEN );
+					idStr::Copynz( var_b.stringPtr, "true", MAX_STRING_LEN );
 				} else {
-					idStr::Copynz( var_b.evalPtr->stringPtr, "false", MAX_STRING_LEN );
+					idStr::Copynz( var_b.stringPtr, "false", MAX_STRING_LEN );
 				}
 			}
 			break;
 
 		case OP_STOREP_VTOS:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->stringPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.stringPtr ) {
 				var_a = GetVariable( st->a );
-				idStr::Copynz( var_b.evalPtr->stringPtr, var_a.vectorPtr->ToString(), MAX_STRING_LEN );
+				idStr::Copynz( var_b.stringPtr, var_a.vectorPtr->ToString(), MAX_STRING_LEN );
 			}
 			break;
 
 		case OP_STOREP_FTOBOOL:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->intPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.intPtr ) {
 				var_a = GetVariable( st->a );
 				if ( *var_a.floatPtr != 0.0f ) {
-					*var_b.evalPtr->intPtr = 1;
+					*var_b.intPtr = 1;
 				} else {
-					*var_b.evalPtr->intPtr = 0;
+					*var_b.intPtr = 0;
 				}
 			}
 			break;
 
 		case OP_STOREP_BOOLTOF:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->floatPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.floatPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->floatPtr = static_cast<float>( *var_a.intPtr );
+				*var_b.floatPtr = static_cast<float>( *var_a.intPtr );
 			}
 			break;
 
 		case OP_STOREP_OBJ:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->entityNumberPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.entityNumberPtr ) {
 				var_a = GetVariable( st->a );
-				*var_b.evalPtr->entityNumberPtr = *var_a.entityNumberPtr;
+				*var_b.entityNumberPtr = *var_a.entityNumberPtr;
 			}
 			break;
 
 		case OP_STOREP_OBJENT:
-			var_b = GetVariable( st->b );
-			if ( var_b.evalPtr && var_b.evalPtr->entityNumberPtr ) {
+			var_b = GetStorePlace( st->b );
+			if ( var_b.entityNumberPtr ) {
 				var_a = GetVariable( st->a );
 				obj = GetScriptObject( *var_a.entityNumberPtr );
 				if ( !obj ) {
-					*var_b.evalPtr->entityNumberPtr = 0;
+					*var_b.entityNumberPtr = 0;
 
 				// st->b points to type_pointer, which is just a temporary that gets its type reassigned, so we store the real type in st->c
 				// so that we can do a type check during run time since we don't know what type the script object is at compile time because it
 				// comes from an entity
 				} else if ( !obj->GetTypeDef()->Inherits( st->c->TypeDef() ) ) {
 					//Warning( "object '%s' cannot be converted to '%s'", obj->GetTypeName(), st->c->TypeDef()->Name() );
-					*var_b.evalPtr->entityNumberPtr = 0;
+					*var_b.entityNumberPtr = 0;
 				} else {
-					*var_b.evalPtr->entityNumberPtr = *var_a.entityNumberPtr;
+					*var_b.entityNumberPtr = *var_a.entityNumberPtr;
 				}
 			}
 			break;
 
 		case OP_ADDRESS:
+			// Who and where, not the address: a thread can wait between this and
+			// the store, and a state that is taken then is loaded by a game where
+			// the object is somewhere else.
 			var_a = GetVariable( st->a );
 			var_c = GetVariable( st->c );
-			obj = GetScriptObject( *var_a.entityNumberPtr );
-			if ( obj ) {
-				var_c.evalPtr->bytePtr = &obj->data[ st->b->value.ptrOffset ];
+			if ( GetScriptObject( *var_a.entityNumberPtr ) ) {
+				*var_c.intPtr = ( st->b->value.ptrOffset << SCRIPT_ENTITY_BITS ) |
+					( *var_a.entityNumberPtr & ( ( 1 << SCRIPT_ENTITY_BITS ) - 1 ) );
 			} else {
-				var_c.evalPtr->bytePtr = NULL;
+				*var_c.intPtr = 0;
 			}
 			break;
 

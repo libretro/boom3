@@ -3381,6 +3381,7 @@ idAFConstraint_ConeLimit::idAFConstraint_ConeLimit( void ) {
 	InitSize( 1 );
 	fl.allowPrimary = false;
 	fl.frameConstraint = true;
+	epsilon = LIMIT_LCP_EPSILON;
 }
 
 /*
@@ -3631,6 +3632,7 @@ idAFConstraint_PyramidLimit::idAFConstraint_PyramidLimit( void ) {
 	InitSize( 1 );
 	fl.allowPrimary = false;
 	fl.frameConstraint = true;
+	epsilon = LIMIT_LCP_EPSILON;
 }
 
 /*

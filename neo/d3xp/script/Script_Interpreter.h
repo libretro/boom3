@@ -75,6 +75,7 @@ private:
 	varEval_t			GetVariable( idVarDef *def );
 	idEntity			*GetEntity( int entnum ) const;
 	idScriptObject		*GetScriptObject( int entnum ) const;
+	varEval_t			GetStorePlace( idVarDef *def );
 	void				NextInstruction( int position );
 
 	void				LeaveFunction( idVarDef *returnDef );
@@ -297,6 +298,24 @@ ID_INLINE idScriptObject *idInterpreter::GetScriptObject( int entnum ) const {
 		return &ent->scriptObject;
 	}
 	return NULL;
+}
+
+/*
+====================
+idInterpreter::GetStorePlace
+
+Where OP_ADDRESS said that a value goes: the number of the entity in the low
+bits, and how far into its object above them. NULL if there is no such object.
+====================
+*/
+ID_INLINE varEval_t idInterpreter::GetStorePlace( idVarDef *def ) {
+	const unsigned int place = *GetVariable( def ).intPtr;
+	const unsigned int offset = place >> SCRIPT_ENTITY_BITS;
+	idScriptObject *obj = GetScriptObject( place & ( ( 1 << SCRIPT_ENTITY_BITS ) - 1 ) );
+	varEval_t val;
+
+	val.bytePtr = obj && offset < ( unsigned int )obj->GetTypeDef()->Size() ? &obj->data[ offset ] : NULL;
+	return val;
 }
 
 /*
