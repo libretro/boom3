@@ -341,6 +341,9 @@ drawn in: a few pixels of a few steps. So:
 - A handle of the renderer is another one after a restore: saved is whether
   there is one. A time of the screen's clock is saved as how long ago it was.
 - Taking a state changes nothing. It may be asked for at every frame.
+- The level that is up is not read again for a state of it: its `.map`, its
+  media and its guis stay (`idGameLocal::mapKept`,
+  `idUserInterfaceManagerLocal::FindGui`). So all a window has is in the state.
 - A savegame file is another matter where the two differ
   (`retro_savestate_active`, `retro_savestate_input`): it is entered as a
   level is, with the keys let go and a message on the hud.

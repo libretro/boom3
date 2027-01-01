@@ -761,7 +761,9 @@ int idFile_Memory::Read( void *buffer, int len ) {
 	if ( curPtr + len > filePtr + fileSize ) {
 		len = filePtr + fileSize - curPtr;
 	}
-	memcpy( buffer, curPtr, len );
+	if ( len > 0 ) {
+		memcpy( buffer, curPtr, len );
+	}
 	curPtr += len;
 	return len;
 }

@@ -72,6 +72,7 @@ idSaveGame::idSaveGame()
 idSaveGame::idSaveGame( idFile *savefile ) {
 
 	file = savefile;
+	memory = retro_savestate_active ? static_cast<idFile_Memory *>( savefile ) : NULL;
 
 	// Put NULL at the start of the list so we can skip over it.
 	objects.Clear();
@@ -107,6 +108,7 @@ void idSaveGame::Close( void ) {
 	}
 
 	objects.Clear();
+	objectHash.Clear();
 }
 
 /*
@@ -142,11 +144,37 @@ void idSaveGame::CallSave_r( const idTypeInfo *cls, const idClass *obj ) {
 
 /*
 ================
+idSaveGame::FindObject
+
+-1 if it is not in the list. Some five thousand are, and each is asked for
+several times.
+================
+*/
+int idSaveGame::FindObject( const idClass *obj ) const {
+	const int key = objectHash.GenerateKey( (int)( (uintptr_t)obj >> 4 ), (int)( (uint64_t)(uintptr_t)obj >> 32 ) );
+
+	if ( !obj ) {
+		return 0;
+	}
+	for ( int i = objectHash.First( key ); i != -1; i = objectHash.Next( i ) ) {
+		if ( objects[i] == obj ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/*
+================
 idSaveGame::AddObject
 ================
 */
 void idSaveGame::AddObject( const idClass *obj ) {
-	objects.AddUnique( obj );
+	const int key = objectHash.GenerateKey( (int)( (uintptr_t)obj >> 4 ), (int)( (uint64_t)(uintptr_t)obj >> 32 ) );
+
+	if ( FindObject( obj ) < 0 ) {
+		objectHash.Add( key, objects.Append( obj ) );
+	}
 }
 
 /*
@@ -155,7 +183,7 @@ idSaveGame::Write
 ================
 */
 void idSaveGame::Write( const void *buffer, int len ) {
-	file->Write( buffer, len );
+	Put( buffer, len );
 }
 
 /*
@@ -164,7 +192,8 @@ idSaveGame::WriteInt
 ================
 */
 void idSaveGame::WriteInt( const int value ) {
-	file->WriteInt( value );
+	const int v = LittleInt( value );
+	Put( &v, sizeof( v ) );
 }
 
 /*
@@ -191,7 +220,7 @@ idSaveGame::WriteByte
 ================
 */
 void idSaveGame::WriteByte( const byte value ) {
-	file->Write( &value, sizeof( value ) );
+	Put( &value, sizeof( value ) );
 }
 
 /*
@@ -200,7 +229,7 @@ idSaveGame::WriteSignedChar
 ================
 */
 void idSaveGame::WriteSignedChar( const signed char value ) {
-	file->Write( &value, sizeof( value ) );
+	Put( &value, sizeof( value ) );
 }
 
 /*
@@ -209,7 +238,8 @@ idSaveGame::WriteFloat
 ================
 */
 void idSaveGame::WriteFloat( const float value ) {
-	file->WriteFloat( value );
+	const float v = LittleFloat( value );
+	Put( &v, sizeof( v ) );
 }
 
 /*
@@ -231,7 +261,12 @@ void idSaveGame::WriteString( const char *string ) {
 
 	len = strlen( string );
 	WriteInt( len );
-	file->Write( string, len );
+	Put( string, len );
+}
+
+void idSaveGame::WriteString( const idStr &string ) {
+	WriteInt( string.Length() );
+	Put( string.c_str(), string.Length() );
 }
 
 /*
@@ -249,7 +284,11 @@ idSaveGame::WriteVec3
 ================
 */
 void idSaveGame::WriteVec3( const idVec3 &vec ) {
+#ifdef MSB_FIRST
 	file->WriteVec3( vec );
+#else
+	Put( &vec, sizeof( vec ) );
+#endif
 }
 
 /*
@@ -280,7 +319,7 @@ void idSaveGame::WriteBounds( const idBounds &bounds ) {
 #ifdef MSB_FIRST
 	RevBytesSwap( &b, sizeof(float), sizeof(b)/sizeof(float) );
 #endif
-	file->Write( &b, sizeof( b ) );
+	Put( &b, sizeof( b ) );
 }
 
 /*
@@ -298,7 +337,7 @@ void idSaveGame::WriteWinding( const idWinding &w )
 #ifdef MSB_FIRST
 		RevBytesSwap(&v, sizeof(float), sizeof(v)/sizeof(float) );
 #endif
-		file->Write( &v, sizeof(v) );
+		Put( &v, sizeof(v) );
 	}
 }
 
@@ -309,7 +348,11 @@ idSaveGame::WriteMat3
 ================
 */
 void idSaveGame::WriteMat3( const idMat3 &mat ) {
+#ifdef MSB_FIRST
 	file->WriteMat3( mat );
+#else
+	Put( &mat, sizeof( mat ) );
+#endif
 }
 
 /*
@@ -322,7 +365,7 @@ void idSaveGame::WriteAngles( const idAngles &angles ) {
 #ifdef MSB_FIRST
 	RevBytesSwap(&v, sizeof(float), sizeof(v)/sizeof(float) );
 #endif
-	file->Write( &v, sizeof( v ) );
+	Put( &v, sizeof( v ) );
 }
 
 /*
@@ -333,7 +376,7 @@ idSaveGame::WriteObject
 void idSaveGame::WriteObject( const idClass *obj ) {
 	int index;
 
-	index = objects.FindIndex( obj );
+	index = FindObject( obj );
 	if ( index < 0 ) {
 		gameLocal.DPrintf( "idSaveGame::WriteObject - WriteObject FindIndex failed\n" );
 
@@ -799,6 +842,7 @@ idRestoreGame::RestoreGame
 */
 idRestoreGame::idRestoreGame( idFile *savefile ) {
 	file = savefile;
+	memory = retro_savestate_active ? static_cast<idFile_Memory *>( savefile ) : NULL;
 	internalSavegameVersion = 0;
 }
 
@@ -923,7 +967,7 @@ idRestoreGame::Read
 ================
 */
 void idRestoreGame::Read( void *buffer, int len ) {
-	file->Read( buffer, len );
+	Get( buffer, len );
 }
 
 /*
@@ -932,7 +976,8 @@ idRestoreGame::ReadInt
 ================
 */
 void idRestoreGame::ReadInt( int &value ) {
-	file->ReadInt( value );
+	Get( &value, sizeof( value ) );
+	value = LittleInt( value );
 }
 
 /*
@@ -959,7 +1004,7 @@ idRestoreGame::ReadByte
 ================
 */
 void idRestoreGame::ReadByte( byte &value ) {
-	file->Read( &value, sizeof( value ) );
+	Get( &value, sizeof( value ) );
 }
 
 /*
@@ -968,7 +1013,7 @@ idRestoreGame::ReadSignedChar
 ================
 */
 void idRestoreGame::ReadSignedChar( signed char &value ) {
-	file->Read( &value, sizeof( value ) );
+	Get( &value, sizeof( value ) );
 }
 
 /*
@@ -977,7 +1022,8 @@ idRestoreGame::ReadFloat
 ================
 */
 void idRestoreGame::ReadFloat( float &value ) {
-	file->ReadFloat( value );
+	Get( &value, sizeof( value ) );
+	value = LittleFloat( value );
 }
 
 /*
@@ -1003,7 +1049,7 @@ void idRestoreGame::ReadString( idStr &string ) {
 	}
 
 	string.Fill( ' ', len );
-	file->Read( &string[ 0 ], len );
+	Get( &string[ 0 ], len );
 }
 
 /*
@@ -1021,7 +1067,11 @@ idRestoreGame::ReadVec3
 ================
 */
 void idRestoreGame::ReadVec3( idVec3 &vec ) {
+#ifdef MSB_FIRST
 	file->ReadVec3( vec );
+#else
+	Get( &vec, sizeof( vec ) );
+#endif
 }
 
 /*
@@ -1048,7 +1098,7 @@ idRestoreGame::ReadBounds
 ================
 */
 void idRestoreGame::ReadBounds( idBounds &bounds ) {
-	file->Read( &bounds, sizeof( bounds ) );
+	Get( &bounds, sizeof( bounds ) );
 #ifdef MSB_FIRST
 	RevBytesSwap( &bounds, sizeof(float), sizeof(bounds)/sizeof(float) );
 #endif
@@ -1065,7 +1115,7 @@ void idRestoreGame::ReadWinding( idWinding &w )
 	file->ReadInt( num );
 	w.SetNumPoints( num );
 	for ( i = 0; i < num; i++ ) {
-		file->Read( &w[i], sizeof(idVec5) );
+		Get( &w[i], sizeof(idVec5) );
 #ifdef MSB_FIRST
 		RevBytesSwap(&w[i], sizeof(float), sizeof(idVec5)/sizeof(float) );
 #endif
@@ -1078,7 +1128,11 @@ idRestoreGame::ReadMat3
 ================
 */
 void idRestoreGame::ReadMat3( idMat3 &mat ) {
+#ifdef MSB_FIRST
 	file->ReadMat3( mat );
+#else
+	Get( &mat, sizeof( mat ) );
+#endif
 }
 
 /*
@@ -1087,7 +1141,7 @@ idRestoreGame::ReadAngles
 ================
 */
 void idRestoreGame::ReadAngles( idAngles &angles ) {
-	file->Read( &angles, sizeof( angles ) );
+	Get( &angles, sizeof( angles ) );
 #ifdef MSB_FIRST
 	RevBytesSwap(&angles, sizeof(float), sizeof(idAngles)/sizeof(float) );
 #endif

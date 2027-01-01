@@ -37,6 +37,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "ui/UserInterfaceLocal.h"
 
+extern bool retro_savestate_active;
+
 #include "renderer/tr_local.h" // glConfig for winWidth/winHeight
 
 extern idCVar r_skipGuiShaders;		// 1 = don't render any gui elements on surfaces
@@ -114,8 +116,9 @@ void idUserInterfaceManagerLocal::BeginLevelLoad() {
 	}
 }
 
-void idUserInterfaceManagerLocal::EndLevelLoad() {
-	int c = guis.Num();
+void idUserInterfaceManagerLocal::EndLevelLoad( bool keep ) {
+	// what a savestate left unused is there for the next one
+	int c = keep ? 0 : guis.Num();
 	for ( int i = 0; i < c; i++ ) {
 		if ( guis[i]->GetRefs() == 0 ) {
 			//common->Printf( "purging %s.\n", guis[i]->GetSourceFile() );
@@ -207,6 +210,17 @@ void idUserInterfaceManagerLocal::DeAlloc( idUserInterface *gui ) {
 
 idUserInterface *idUserInterfaceManagerLocal::FindGui( const char *qpath, bool autoLoad, bool needUnique, bool forceNOTUnique ) {
 	int c = guis.Num();
+
+	// what nobody has any more while a savestate is restored is as good as a
+	// new one: all in it comes from the state
+	if ( retro_savestate_active && autoLoad && !forceNOTUnique ) {
+		for ( int i = 0; i < c; i++ ) {
+			if ( guis[i]->GetRefs() == 0 && guis[i]->IsUniqued() == needUnique && !idStr::Icmp( guis[i]->GetSourceFile(), qpath ) ) {
+				guis[i]->AddRef();
+				return guis[i];
+			}
+		}
+	}
 
 	for ( int i = 0; i < c; i++ ) {
 		if ( !idStr::Icmp( guis[i]->GetSourceFile(), qpath ) ) {

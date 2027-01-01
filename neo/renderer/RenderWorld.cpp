@@ -1679,6 +1679,32 @@ void idRenderWorldLocal::GenerateAllInteractions() {
 	// try and do any view specific optimizations
 	tr.viewDef = NULL;
 
+	// build the interaction table, ahead of the interactions: they enter
+	// themselves, and who has one already is looked up in it instead of in
+	// a list of hundreds
+	if ( r_useInteractionTable.GetBool() ) {
+		interactionTableWidth = entityDefs.Num() + 100;
+		interactionTableHeight = lightDefs.Num() + 100;
+		int	size =  interactionTableWidth * interactionTableHeight * sizeof( *interactionTable );
+		interactionTable = (idInteraction **)R_ClearedStaticAlloc( size );
+
+		for ( int i = 0 ; i < this->lightDefs.Num() ; i++ ) {
+			idRenderLightLocal	*ldef = this->lightDefs[i];
+			if ( !ldef ) {
+				continue;
+			}
+			idInteraction	*inter;
+			for ( inter = ldef->firstInteraction; inter != NULL; inter = inter->lightNext ) {
+				idRenderEntityLocal	*edef = inter->entityDef;
+				int index = ldef->index * interactionTableWidth + edef->index;
+
+				interactionTable[ index ] = inter;
+			}
+		}
+
+		common->Printf( "interactionTable size: %i bytes\n", size );
+	}
+
 	for ( int i = 0 ; i < this->lightDefs.Num() ; i++ ) {
 		idRenderLightLocal	*ldef = this->lightDefs[i];
 		if ( !ldef ) {
@@ -1691,34 +1717,6 @@ void idRenderWorldLocal::GenerateAllInteractions() {
 	int	msec = end - start;
 
 	common->Printf( "idRenderWorld::GenerateAllInteractions, msec = %i, staticAllocCount = %i.\n", msec, tr.staticAllocCount );
-
-
-	// build the interaction table
-	if ( r_useInteractionTable.GetBool() ) {
-		interactionTableWidth = entityDefs.Num() + 100;
-		interactionTableHeight = lightDefs.Num() + 100;
-		int	size =  interactionTableWidth * interactionTableHeight * sizeof( *interactionTable );
-		interactionTable = (idInteraction **)R_ClearedStaticAlloc( size );
-
-		int	count = 0;
-		for ( int i = 0 ; i < this->lightDefs.Num() ; i++ ) {
-			idRenderLightLocal	*ldef = this->lightDefs[i];
-			if ( !ldef ) {
-				continue;
-			}
-			idInteraction	*inter;
-			for ( inter = ldef->firstInteraction; inter != NULL; inter = inter->lightNext ) {
-				idRenderEntityLocal	*edef = inter->entityDef;
-				int index = ldef->index * interactionTableWidth + edef->index;
-
-				interactionTable[ index ] = inter;
-				count++;
-			}
-		}
-
-		common->Printf( "interactionTable size: %i bytes\n", size );
-		common->Printf( "%d interaction take %i bytes\n", count, (int)( count * sizeof( idInteraction ) ) );
-	}
 
 	// entities flagged as noDynamicInteractions will no longer make any
 	generateAllInteractionsCalled = true;

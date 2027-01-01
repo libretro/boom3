@@ -63,6 +63,7 @@ public:
 	void					WriteFloat( const float value );
 	void					WriteBool( const bool value );
 	void					WriteString( const char *string );
+	void					WriteString( const idStr &string );
 	void					WriteVec2( const idVec2 &vec );
 	void					WriteVec3( const idVec3 &vec );
 	void					WriteVec4( const idVec4 &vec );
@@ -99,8 +100,19 @@ public:
 
 private:
 	idFile *				file;
+	idFile_Memory *			memory;			// that it is for a savestate
 
 	idList<const idClass *>	objects;
+	idHashIndex				objectHash;
+
+	int						FindObject( const idClass *obj ) const;
+	void					Put( const void *buffer, int len ) {
+		if ( memory ) {
+			memory->Put( buffer, len );
+		} else {
+			file->Write( buffer, len );
+		}
+	}
 
 	void					CallSave_r( const idTypeInfo *cls, const idClass *obj );
 };
@@ -188,6 +200,15 @@ private:
 	idList<idEntity *>		pendingVisuals;	// filled by RestoreObjects()
 
 	idFile *				file;
+	idFile_Memory *			memory;			// that it is for a savestate
+
+	void					Get( void *buffer, int len ) {
+		if ( memory ) {
+			memory->Get( buffer, len );
+		} else {
+			file->Read( buffer, len );
+		}
+	}
 
 	idList<idClass *>		objects;
 

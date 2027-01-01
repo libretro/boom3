@@ -502,6 +502,8 @@ public:
 	void										Save( idSaveGame *savefile ) const;
 	bool										Restore( idRestoreGame *savefile );
 	bool										IsQuake4Layout9( void ) const { return quake4Layout9; }	// what is restored is from before 10
+	mutable int									checksum;			// CalculateChecksum()'s, for as long as there
+	mutable int									checksumStatements;	// are as many statements; -1 is not known
 	int											CalculateChecksum( bool forOldSavegame ) const;		// Used to insure program code has not
 																						//    changed between savegames
 

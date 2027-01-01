@@ -158,6 +158,26 @@ public:
 							// set the file granularity
 	void					SetGranularity( int g ) { assert( g > 0 ); granularity = g; }
 
+							// Write() and Read() without a call for what is there or has room, for
+							// who knows the file: a savestate is a million of a few bytes each
+	void					Put( const void *buffer, int len ) {
+		if ( len > 0 && curPtr + len < filePtr + allocated ) {
+			memcpy( curPtr, buffer, len );
+			curPtr += len;
+			fileSize += len;
+		} else {
+			idFile_Memory::Write( buffer, len );
+		}
+	}
+	void					Get( void *buffer, int len ) {
+		if ( len > 0 && curPtr + len <= filePtr + fileSize ) {
+			memcpy( buffer, curPtr, len );
+			curPtr += len;
+		} else {
+			idFile_Memory::Read( buffer, len );
+		}
+	}
+
 private:
 	idStr					name;			// name of the file
 	int						mode;			// open mode

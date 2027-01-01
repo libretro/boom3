@@ -140,7 +140,7 @@ public:
 	virtual void				SetSize( float width, float height ) = 0;
 
 	virtual void				BeginLevelLoad() = 0;
-	virtual void				EndLevelLoad() = 0;
+	virtual void				EndLevelLoad( bool keep ) = 0;	// keep: also what is not used now
 
 								// Reloads changed guis, or all guis.
 	virtual void				Reload( bool all ) = 0;

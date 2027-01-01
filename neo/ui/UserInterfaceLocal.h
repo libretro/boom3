@@ -142,7 +142,7 @@ public:
 	virtual void				WritePrecacheCommands( idFile *f );
 	virtual void				SetSize( float width, float height );
 	virtual void				BeginLevelLoad();
-	virtual void				EndLevelLoad();
+	virtual void				EndLevelLoad( bool keep );
 	virtual void				Reload( bool all );
 	virtual void				ListGuis() const;
 	virtual bool				CheckGui( const char *qpath ) const;

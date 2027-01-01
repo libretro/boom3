@@ -1670,6 +1670,7 @@ idProgram::AllocStatement
 ================
 */
 statement_t *idProgram::AllocStatement( void ) {
+	checksumStatements = -1;
 	if ( statements.Num() >= statements.Max() ) {
 		throw idCompileError( va( "Exceeded maximum allowed number of statements (%d)", statements.Max() ) );
 	}
@@ -1914,6 +1915,8 @@ idProgram::FreeData
 void idProgram::FreeData( void ) {
 	int i;
 
+	checksumStatements = -1;
+
 	// free the defs
 	varDefs.DeleteContents( true );
 	varDefNames.DeleteContents( true );
@@ -2074,6 +2077,10 @@ idProgram::CalculateChecksum
 int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 	int i, result;
 
+	if ( !forOldSavegame && checksumStatements == statements.Num() ) {
+		return checksum;
+	}
+
 	typedef struct {
 		unsigned short	op;
 		int				a;
@@ -2136,6 +2143,11 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 
 	if ( com_quake4 ) {
 		result ^= QUAKE4_SAVE_LAYOUT * 0x10001;
+	}
+
+	if ( !forOldSavegame ) {
+		checksum = result;
+		checksumStatements = statements.Num();
 	}
 
 	return result;
@@ -2286,6 +2298,7 @@ idProgram::idProgram
 ================
 */
 idProgram::idProgram() {
+	checksumStatements = -1;
 	quake4Layout9 = false;
 	FreeData();
 }

@@ -566,6 +566,7 @@ private:
 															// 2: the forces of an articulated figure's joints
 
 	idStr					mapFileName;			// name of the map, empty string if no map loaded
+	bool					mapKept;				// LoadMap() had nothing to read: a savestate of the level that is up
 	idMapFile *				mapFile;				// will be NULL during the game unless in-game editing is used
 	bool					mapCycleLoaded;
 

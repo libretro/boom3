@@ -63,6 +63,7 @@ else
 
 // DG: functions used for improved frame timing - I put them here so they don't end up in the SDK
 extern void Com_UpdateFrameTime();
+extern bool retro_savestate_active;		// a savestate is made or restored, not a savegame
 
 
 typedef struct {

@@ -246,6 +246,7 @@ void idGameLocal::Clear( void ) {
 	vacuumAreaNum = 0;
 	mapFileName.Clear();
 	mapFile = NULL;
+	mapKept = false;
 	spawnCount = INITIAL_SPAWN_COUNT;
 	mapSpawnCount = 0;
 	spawnMapCursor = 1;
@@ -1198,7 +1199,13 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	const bool readAhead = mapFile && !mapFileReadAhead.Icmp( mapName );
 	mapFileReadAhead.Clear();
 
-	if ( ( !sameMap && !readAhead ) || ( mapFile && mapFile->NeedsReload() ) ) {
+	// a savestate of the level that is played goes on with what was read of it
+	idStr known = mapFile ? mapFile->GetName() : "", wanted = mapName;
+	known.StripFileExtension();
+	wanted.StripFileExtension();
+	mapKept = retro_savestate_active && mapFile && !known.Icmp( wanted );
+
+	if ( !mapKept && ( ( !sameMap && !readAhead ) || ( mapFile && mapFile->NeedsReload() ) ) ) {
 		// load the .map file
 		if ( mapFile ) {
 			delete mapFile;
@@ -1783,7 +1790,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 
 	// precache any media specified in the map
 	quake4AnyFilter = true;
-	for ( i = 0; i < mapFile->GetNumEntities(); i++ ) {
+	for ( i = 0; !mapKept && i < mapFile->GetNumEntities(); i++ ) {
 		idMapEntity *mapEnt = mapFile->GetEntity( i );
 
 		if ( !InhibitEntitySpawn( mapEnt->epairs ) ) {
@@ -2012,7 +2019,9 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	restoreVisualsList = savegame.GetPendingVisuals();
 	restoreVisualsIndex = 0;
 
-	CacheLevelMedia();
+	if ( !mapKept ) {
+		CacheLevelMedia();
+	}
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();

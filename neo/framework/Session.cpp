@@ -548,7 +548,6 @@ void idSessionLocal::StartWipe( const char *_wipeMaterial, bool hold ) {
 	// the wipe holding stale vertex-cache handles (observed as a
 	// 'bad vertCache_t' fatal on models/wipes/* right after restoring
 	// from the main menu). The wipe is purely cosmetic; skip it.
-	extern bool retro_savestate_active;
 	if ( retro_savestate_active ) {
 		wipeStopTime = 0;
 		wipeHold = false;
@@ -609,7 +608,6 @@ idSessionLocal::ShowLoadingGui
 ================
 */
 void idSessionLocal::ShowLoadingGui() {
-	extern bool retro_savestate_active;
 	if ( retro_savestate_active ) {
 		/*
 		   Pure latency for a savestate restore, and worse than latency:
@@ -1412,7 +1410,6 @@ idSessionLocal::LoadLoadingGui
 ===============
 */
 void idSessionLocal::LoadLoadingGui( const char *mapName ) {
-	extern bool retro_savestate_active;
 	if ( retro_savestate_active ) {
 		// no frame is ever presented during a savestate restore, so
 		// loading a loading screen is wasted parse time per restore
@@ -1856,7 +1853,10 @@ void idSessionLocal::MapLoad_Begin() {
 	}
 
 	uiManager->BeginLevelLoad();
-	uiManager->Reload( true );
+	// a savestate has all in it that the windows of a gui have
+	if ( !retro_savestate_active ) {
+		uiManager->Reload( true );
+	}
 
 	// set the loading gui that we will wipe to
 	LoadLoadingGui( mapLoadMapString );
@@ -2053,7 +2053,7 @@ void idSessionLocal::MapLoad_Media() {
 		declManager->EndLevelLoad();
 		SetBytesNeededForMapLoad( mapLoadMapString.c_str(), fileSystem->GetReadCount() );
 	}
-	uiManager->EndLevelLoad();
+	uiManager->EndLevelLoad( mapLoadReloadingSameMap && retro_savestate_active );
 }
 
 /*
@@ -2071,7 +2071,7 @@ void idSessionLocal::MapLoad_MediaStart() {
 		declManager->EndLevelLoad();
 		SetBytesNeededForMapLoad( mapLoadMapString.c_str(), fileSystem->GetReadCount() );
 	}
-	uiManager->EndLevelLoad();
+	uiManager->EndLevelLoad( mapLoadReloadingSameMap && retro_savestate_active );
 }
 
 /*
@@ -2717,8 +2717,7 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 		// keep the blocking ExecuteMapChange(). For a normal user-initiated
 		// menu loadgame, drive the incremental per-frame pump instead so
 		// retro_run() keeps returning while the save loads.
-		extern bool retro_savestate_active;
-		if ( retro_savestate_active ) {
+			if ( retro_savestate_active ) {
 			ExecuteMapChange();
 			SetGUI( NULL, NULL );
 		} else {
@@ -3323,7 +3322,6 @@ idSessionLocal::UpdateScreen
 ===============
 */
 void idSessionLocal::UpdateScreen( bool outOfSequence ) {
-	extern bool retro_savestate_active;
 	if ( retro_savestate_active ) {
 		// no rendering while a libretro savestate drives the savegame
 		// machinery: HW-render GL is only valid inside retro_run's render
