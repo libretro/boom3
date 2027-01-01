@@ -593,6 +593,8 @@ public:
 	const quake4_ai_tether_t &	Tether( void ) const;
 	// how far a place is out of it, or in it as a negative number
 	float						Out( const idVec3 &place ) const;
+	// gives it to the characters it targets, and not to who set it off
+	void						TetherTargets( idEntity *activator );
 
 private:
 	mutable quake4_ai_tether_t	tether;

@@ -620,6 +620,10 @@ reference frames stay the same.
   Who is held by one and does not see its enemy goes about in it until it does.
   The middle of one can be past the edge of a roof, where no route leads: who
   flies goes straight there as far as it is let (`idAI::Quake4FliesIn`).
+  A tether that is the target of a character is an order for who comes out of
+  a spawner, not for whoever kills it: `idAI::Killed` leaves the killer out.
+  Outside of a tether with `forceRun`, it stops to attack only every two
+  seconds, or when its enemy is next to it (`Event_Quake4Action`).
 - **Who is left in a lift shaft walks out of it.** Obstacles over lifts
   (`func_aas_obstacle`, `start_on`) are never lifted.
   Who stands in one is found by `Quake4ClosedAreaNum`, for his own place only,

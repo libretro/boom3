@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Fx.h"
 #include "SmokeParticles.h"
 #include "Misc.h"
+#include "Target.h"
 
 #include "ai/AI.h"
 
@@ -3558,6 +3559,15 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	if ( attacker && attacker->IsType( idActor::Type ) ) {
 		gameLocal.AlertAI( ( idActor * )attacker );
+	}
+
+	// where it was to be is among them for who comes out of a spawner, and is no
+	// order for whoever shot it
+	for ( int i = 0; com_quake4 && i < targets.Num(); i++ ) {
+		if ( targets[ i ].GetEntity() && targets[ i ].GetEntity()->IsType( idQuake4Tether::Type ) ) {
+			static_cast<idQuake4Tether *>( targets[ i ].GetEntity() )->TetherTargets( attacker );
+			targets[ i ] = NULL;
+		}
 	}
 
 	// activate targets

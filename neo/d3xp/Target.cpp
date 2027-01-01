@@ -1878,6 +1878,13 @@ void idQuake4Tether::Restore( idRestoreGame *savefile ) {
 }
 
 void idQuake4Tether::Event_Activate( idEntity *activator ) {
+	TetherTargets( activator );
+	if ( activator && activator->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( activator )->Quake4SetTether( this );
+	}
+}
+
+void idQuake4Tether::TetherTargets( idEntity *activator ) {
 	for ( int i = 0; i < targets.Num(); i++ ) {
 		idEntity *ent = targets[ i ].GetEntity();
 
@@ -1889,9 +1896,6 @@ void idQuake4Tether::Event_Activate( idEntity *activator ) {
 		} else if ( ent ) {
 			ent->ProcessEvent( &EV_Activate, activator );
 		}
-	}
-	if ( activator && activator->IsType( idAI::Type ) ) {
-		static_cast<idAI *>( activator )->Quake4SetTether( this );
 	}
 }
 

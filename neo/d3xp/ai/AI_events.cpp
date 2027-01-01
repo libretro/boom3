@@ -4397,7 +4397,9 @@ void idAI::Event_Quake4Action( void ) {
 	if ( walkUntil && ( gameLocal.time >= walkUntil || Quake4InTether() || quake4Mind.move_none || gameLocal.time < quake4Mind.tether_retry ) ) {
 		quake4Mind.mind_boss.boss_walk_until = 0;
 	}
-	if ( target && quake4Mind.mind_boss.boss_walk_until && gameLocal.time < quake4Mind.tether_act + 3000
+	const idEntity *tether = ( quake4Burst > 0 && AI_ENEMY_VISIBLE ) || Quake4InTether() || quake4Mind.move_none || gameLocal.time < quake4Mind.tether_retry ? NULL : quake4Tether.GetEntity();
+	const int hold = quake4Mind.mind_boss.boss_walk_until ? 3000 : tether && tether->spawnArgs.GetBool( "forceRun" ) ? 2000 : 0;
+	if ( target && gameLocal.time < quake4Mind.tether_act + hold
 			&& ( target->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() > Square( 128.0f ) ) {
 		// told to be somewhere else, it does not stay to fight, only does
 		// something now and then
