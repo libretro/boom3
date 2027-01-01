@@ -11454,7 +11454,6 @@ typedef struct {
 } retro_ahead_t;
 static const char retro_ahead_magic[8] = { 'B', '3', 'A', 'H', 'E', 'A', 'D', '2' };
 static uint32_t retro_ahead_number;	/* of the last state given */
-static bool retro_ahead_phases;		/* the frontend tells them */
 static bool retro_ahead_seen;		/* a frame that does not last, since the last state */
 static int  retro_ahead_idle;
 static struct {
@@ -11477,8 +11476,7 @@ static int RetroAheadContext(void)
 static void RetroAheadFrame(void)
 {
 	int phase = RETRO_EXECUTION_PHASE_RETAINED;
-	retro_ahead_phases = environ_cb(RETRO_ENVIRONMENT_GET_EXECUTION_PHASE, &phase);
-	if (phase == RETRO_EXECUTION_PHASE_SPECULATIVE)
+	if (environ_cb(RETRO_ENVIRONMENT_GET_EXECUTION_PHASE, &phase) && phase == RETRO_EXECUTION_PHASE_SPECULATIVE)
 		retro_ahead_seen = true;
 	if (++retro_ahead_idle > RETRO_AHEAD_IDLE)
 		sessLocal.ImageForget();
@@ -11575,13 +11573,19 @@ size_t retro_serialize_size(void)
 		retro_ahead_seen = false;
 		sessLocal.ImageForget();
 	}
-	if (!RetroBuildState())
-		return 0;
 	if (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
 			|| context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY) {
+		/* RetroArch asks ahead of the first frame, which is what brings the
+		 * engine up, and takes a 0 for no states at all */
+		if (first_boot)
+			return game_failed ? 0 : RETRO_AHEAD_ROOM;
+		if (!RetroBuildState())
+			return 0;
 		const size_t room = (size_t)retro_state_len * 2 + sizeof(retro_ahead_t);
 		return room > RETRO_AHEAD_ROOM ? (room + 0xFFFFF) & ~(size_t)0xFFFFF : RETRO_AHEAD_ROOM;
 	}
+	if (!RetroBuildState())
+		return 0;
 	return (size_t)retro_state_len;
 }
 
@@ -11594,7 +11598,9 @@ bool retro_serialize(void *data_, size_t size)
 		retro_ahead_t tail;
 		memcpy(tail.magic, retro_ahead_magic, sizeof(tail.magic));
 		tail.kind = RETRO_AHEAD_WHOLE;
-		if (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE && retro_ahead_phases) {
+		int phase;
+		if (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+				&& environ_cb(RETRO_ENVIRONMENT_GET_EXECUTION_PHASE, &phase)) {
 			if (!++retro_ahead_number)
 				retro_ahead_number = 1;
 			retro_ahead_idle = 0;
@@ -11607,7 +11613,11 @@ bool retro_serialize(void *data_, size_t size)
 			tail.value       = retro_ahead_number;
 			retro_ahead_seen = false;
 		}
-		if (tail.kind == RETRO_AHEAD_WHOLE) {
+		if (tail.kind == RETRO_AHEAD_WHOLE && first_boot && !game_failed) {
+			tail.value = sizeof(retro_menu_state);
+			memcpy(data_, retro_menu_state, sizeof(retro_menu_state));
+		}
+		else if (tail.kind == RETRO_AHEAD_WHOLE) {
 			if (!RetroBuildState() || size - sizeof(tail) < (size_t)retro_state_len)
 				return false;
 			tail.value = retro_state_len;
@@ -11626,17 +11636,18 @@ bool retro_serialize(void *data_, size_t size)
 
 bool retro_unserialize(const void *data_, size_t size)
 {
-	if (!data_ || size == 0 || first_boot || game_failed || !fileSystem || !fileSystem->IsInitialized())
+	if (!data_ || size == 0 || game_failed)
 		return false;
 
 	if (size >= sizeof(retro_ahead_t)) {
 		retro_ahead_t tail;
 		memcpy(&tail, (const char *)data_ + size - sizeof(tail), sizeof(tail));
 		if (!memcmp(tail.magic, retro_ahead_magic, sizeof(tail.magic))) {
-			if (tail.kind == RETRO_AHEAD_IMAGE)
-				return RetroAheadRestore(tail.value);
+			/* (the frontend goes back to one from before the engine is up, too) */
 			if (tail.kind == RETRO_AHEAD_NONE)
-				return RetroAheadNone() || tail.value == retro_ahead_number;
+				return first_boot || RetroAheadNone() || tail.value == retro_ahead_number;
+			if (tail.kind == RETRO_AHEAD_IMAGE)
+				return !first_boot && RetroAheadRestore(tail.value);
 			if (tail.value == 0 || tail.value > size - sizeof(tail))
 				return false;
 			/* (as above, for a frontend that gets whole states) */
@@ -11645,6 +11656,8 @@ bool retro_unserialize(const void *data_, size_t size)
 			size = tail.value;
 		}
 	}
+	if (first_boot || !fileSystem || !fileSystem->IsInitialized())
+		return false;
 	sessLocal.ImageForget();
 
 	if (size == sizeof(retro_menu_state) && !memcmp(data_, retro_menu_state, size)) {
