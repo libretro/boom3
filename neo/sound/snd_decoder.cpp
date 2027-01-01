@@ -236,11 +236,14 @@ int idWaveFile::OpenOGG( const char* strFileName, waveformatex_t *pwfx ) {
 
 /* surplus output frames held between blocks; see rsCarry below */
 #define RESAMPLE_CARRY_FRAMES	64
+/* the resampler is fed no further ahead of what it has put out */
+#define RESAMPLE_AHEAD_FRAMES	128
 
 class idSampleDecoderLocal : public idSampleDecoder {
 public:
 	virtual void			Decode( idSoundSample *sample, int outputOffset, int outputCount, float *dest );
 	virtual void			ClearDecoder( void );
+	virtual void			ClearIdle( void );
 	virtual idSoundSample *	GetSample( void ) const;
 	virtual void			WriteStreamState( idFile *f );
 	virtual void			ArmPendingStreamState( idFile *f );
@@ -334,6 +337,7 @@ public:
 	void					ImageInit( void );
 	void					ImageFree( void );
 
+	bool					inImages;		// a channel's
 	unsigned int			imageNoted;		// the last it has a note of
 	const imageNote_t *		imageFirst;		// during a restore
 private:
@@ -581,13 +585,14 @@ void idSampleDecoder::Shutdown( void ) {
 idSampleDecoder::Alloc
 ====================
 */
-idSampleDecoder *idSampleDecoder::Alloc( void ) {
+idSampleDecoder *idSampleDecoder::Alloc( bool channels ) {
 	Mem_EngineScope();
 	idSampleDecoderLocal *decoder = sampleDecoderAllocator.Alloc();
 	decoder->InitPendingStreamState();	// fresh slot: pointer is garbage
 	decoder->ImageInit();
+	decoder->inImages = channels;
 	decoder->Clear();
-	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
+	if ( channels && Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
 		Decoder_ImageNote( decoderImageMade, decoder );
 	}
 	return decoder;
@@ -601,7 +606,7 @@ idSampleDecoder::Free
 void idSampleDecoder::Free( idSampleDecoder *decoder ) {
 	Mem_EngineScope();
 	idSampleDecoderLocal *localDecoder = static_cast<idSampleDecoderLocal *>( decoder );
-	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
+	if ( localDecoder->inImages && Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
 		Decoder_ImageNote( decoderImageFreed, localDecoder );
 		return;
 	}
@@ -696,6 +701,19 @@ void idSampleDecoderLocal::ClearDecoder( void ) {
 
 /*
 ====================
+idSampleDecoderLocal::ClearIdle
+====================
+*/
+void idSampleDecoderLocal::ClearIdle( void ) {
+	Mem_EngineScope();
+	if ( atHandle != NULL || rsHandle != NULL || lastSample != NULL ) {
+		ImageTouch();
+		ClearDecoder();
+	}
+}
+
+/*
+====================
 idSampleDecoder::ImageRestore
 ====================
 */
@@ -760,7 +778,7 @@ void idSampleDecoderLocal::ImageTouch( void ) {
 	const unsigned int newest = Mem_GameImageNewest();
 	imageNote_t *note;
 
-	if ( newest == MEM_IMAGE_NONE || imageNoted == newest ) {
+	if ( !inImages || newest == MEM_IMAGE_NONE || imageNoted == newest ) {
 		return;
 	}
 	imageNoted = newest;
@@ -942,7 +960,7 @@ int idSampleDecoderLocal::ReadSource( int channels, float *dest, size_t frames, 
 			more = 0;
 			ret = AUDIO_PROCESS_NEXT;		// it says so again when nothing is ahead of it
 		}
-		if ( Mem_GameImageNewest() == MEM_IMAGE_NONE ) {
+		if ( !inImages || Mem_GameImageNewest() == MEM_IMAGE_NONE ) {
 			replayBase += replayFrames + more;
 			replayFrames = replayAt = 0;
 		} else if ( more ) {
@@ -1375,7 +1393,13 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 			   resampler state; apply it once the handle for the same
 			   rate pair exists (right here, after the post-restore
 			   seek's own reset), then the stream continues bit-exactly.
+			   Only where it left off: a sound that was not heard for a
+			   while since goes on further along, without it.
 			*/
+			if ( pendSinc != NULL && ( pendSourceFrame + RESAMPLE_AHEAD_FRAMES < sourceFrame
+					|| pendSourceFrame > sourceFrame + RESAMPLE_AHEAD_FRAMES ) ) {
+				FreePendingStreamState();
+			}
 			if ( pendSinc != NULL && pendSrcRate == srcRate && pendDstRate == dstRate
 					&& sinc_resampler.state( rsHandle, pendSinc, pendSincSize, 1 ) ) {
 				if ( pendCarryFrames > 0 ) {

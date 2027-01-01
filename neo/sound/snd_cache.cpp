@@ -793,7 +793,7 @@ void idSoundSample::EnsureAmplitudeData( int upTo ) {
 		return;
 	}
 	if ( amplitudeDecoder == NULL ) {
-		amplitudeDecoder = idSampleDecoder::Alloc();
+		amplitudeDecoder = idSampleDecoder::Alloc( false );
 		if ( amplitudeDecoder == NULL ) {
 			soundCacheAllocator.Free( amplitudeData );
 			amplitudeData = NULL;

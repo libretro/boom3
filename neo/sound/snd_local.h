@@ -942,7 +942,9 @@ class idSampleDecoder {
 public:
 	static void			Init( void );
 	static void			Shutdown( void );
-	static idSampleDecoder *Alloc( void );
+	// one that is not a channel's is not for the images of the game's memory:
+	// it goes on where it is when those are gone back to
+	static idSampleDecoder *Alloc( bool channels = true );
 	static void			Free( idSampleDecoder *decoder );
 	static void			PrepareRate( int rate );
 	static void *		AllocResampler( int rate );
@@ -960,6 +962,7 @@ private:
 public:
 	virtual void			Decode( idSoundSample *sample, int outputOffset, int outputCount, float *dest ) = 0;
 	virtual void			ClearDecoder( void ) = 0;
+	virtual void			ClearIdle( void ) = 0;		// of one that was not heard for a while
 	virtual idSoundSample *	GetSample( void ) const = 0;
 	// savestate support: write the resampler stream state; arm a pending
 	// copy that the decode path applies after its natural post-restore seek

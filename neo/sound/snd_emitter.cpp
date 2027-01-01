@@ -186,6 +186,7 @@ void idSoundChannel::Clear( void ) {
 	diversity = 0.0f;
 	leadinSample = NULL;
 	triggerSampleTime = 0;
+	triggerGameSampleTime = 0;
 	stopped = false;
 	for( j = 0; j < 6; j++ ) {
 		lastV[j] = 0.0f;
@@ -475,7 +476,7 @@ void idSoundEmitterLocal::CheckForCompletion( int currentSampleTime ) {
 
 			// free decoder memory if no sound was decoded for a while
 			if ( chan->decoder != NULL && chan->decoder->GetLastDecodeTime() < currentSampleTime - SOUND_DECODER_FREE_DELAY ) {
-				chan->decoder->ClearDecoder();
+				chan->decoder->ClearIdle();
 			}
 
 			hasActive = true;
