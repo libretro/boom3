@@ -656,6 +656,172 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 
 /*
 ====================
+idRenderWorldLocal::WriteMarksToSaveGame
+====================
+*/
+void idRenderWorldLocal::WriteMarksToSaveGame( qhandle_t entityHandle, idFile *f ) const {
+	const idRenderEntityLocal *def = ( entityHandle >= 0 && entityHandle < entityDefs.Num() ) ? entityDefs[ entityHandle ] : NULL;
+
+	idRenderModelDecal::WriteToSaveGame( def ? def->decals : NULL, f );
+	idRenderModelOverlay::WriteToSaveGame( def ? def->overlay : NULL, f );
+}
+
+/*
+====================
+idRenderWorldLocal::ReadMarksFromSaveGame
+====================
+*/
+void idRenderWorldLocal::ReadMarksFromSaveGame( qhandle_t entityHandle, idFile *f ) {
+	idRenderEntityLocal *def = ( entityHandle >= 0 && entityHandle < entityDefs.Num() ) ? entityDefs[ entityHandle ] : NULL;
+	idRenderModelDecal *decals = idRenderModelDecal::ReadFromSaveGame( f );
+	idRenderModelOverlay *overlay = idRenderModelOverlay::ReadFromSaveGame( f );
+
+	if ( def ) {
+		R_FreeEntityDefDecals( def );
+		R_FreeEntityDefOverlay( def );
+		def->decals = decals;
+		def->overlay = overlay;
+		return;
+	}
+	while ( decals ) {
+		idRenderModelDecal *next = decals->Next();
+		idRenderModelDecal::Free( decals );
+		decals = next;
+	}
+	if ( overlay ) {
+		idRenderModelOverlay::Free( overlay );
+	}
+}
+
+/*
+====================
+idRenderWorldLocal::WriteWorldMarksToSaveGame
+====================
+*/
+void idRenderWorldLocal::WriteWorldMarksToSaveGame( idFile *f ) const {
+	for ( int i = 0; i < entityDefs.Num(); i++ ) {
+		const idRenderEntityLocal *def = entityDefs[i];
+
+		if ( def && def->decals && def->parms.hModel && def->parms.hModel->IsStaticWorldModel() ) {
+			f->WriteString( def->parms.hModel->Name() );
+			WriteMarksToSaveGame( i, f );
+		}
+	}
+	f->WriteString( "" );
+}
+
+/*
+====================
+idRenderWorldLocal::ReadWorldMarksFromSaveGame
+====================
+*/
+void idRenderWorldLocal::ReadWorldMarksFromSaveGame( idFile *f ) {
+	idStr name;
+
+	for ( ; ; ) {
+		int i;
+
+		f->ReadString( name );
+		if ( !name.Length() ) {
+			break;
+		}
+		for ( i = 0; i < entityDefs.Num(); i++ ) {
+			const idRenderEntityLocal *def = entityDefs[i];
+
+			if ( def && def->parms.hModel && def->parms.hModel->IsStaticWorldModel() && !name.Icmp( def->parms.hModel->Name() ) ) {
+				break;
+			}
+		}
+		ReadMarksFromSaveGame( i < entityDefs.Num() ? i : -1, f );
+	}
+}
+
+/*
+====================
+idRenderWorldLocal::WriteMotionToSavestate
+
+A handle is another one after a restore, so that a moving thing goes by what
+it is and where: two that are the same in all of it are found in their order.
+====================
+*/
+template< class type >
+static void R_WriteMotion( const idList<type *> &defs, int (*key)( const type * ), idFile *f ) {
+	for ( int i = 0; i < defs.Num(); i++ ) {
+		const type *def = defs[i];
+
+		// a change before the last tic is as good as none
+		if ( !def || com_ticNumber - def->curTransformTic > 1 ) {
+			continue;
+		}
+		f->WriteInt( key( def ) );
+		f->WriteVec3( def->parms.origin );
+		f->WriteMat3( def->parms.axis );
+		f->WriteInt( com_ticNumber - def->curTransformTic );
+		f->WriteInt( com_ticNumber - def->prevTransformTic );
+		f->WriteVec3( def->prevTransformOrigin );
+		f->WriteMat3( def->prevTransformAxis );
+	}
+	f->WriteInt( 0 );
+}
+
+template< class type >
+static void R_ReadMotion( idList<type *> &defs, int (*key)( const type * ), idFile *f ) {
+	idVec3 origin, prevOrigin;
+	idMat3 axis, prevAxis;
+	int i, k, age, prevAge;
+
+	// none of the restore's own
+	for ( i = 0; i < defs.Num(); i++ ) {
+		if ( defs[i] ) {
+			defs[i]->prevTransformTic = defs[i]->curTransformTic = -1000;
+		}
+	}
+	for ( k = 0, f->ReadInt( k ); k; k = 0, f->ReadInt( k ) ) {
+		f->ReadVec3( origin );
+		f->ReadMat3( axis );
+		f->ReadInt( age );
+		f->ReadInt( prevAge );
+		f->ReadVec3( prevOrigin );
+		f->ReadMat3( prevAxis );
+		for ( i = 0; i < defs.Num(); i++ ) {
+			type *def = defs[i];
+
+			if ( def && def->curTransformTic == -1000 && def->parms.origin == origin && def->parms.axis == axis && key( def ) == k ) {
+				def->curTransformTic = com_ticNumber - age;
+				def->prevTransformTic = com_ticNumber - prevAge;
+				def->prevTransformOrigin = prevOrigin;
+				def->prevTransformAxis = prevAxis;
+				break;
+			}
+		}
+	}
+}
+
+static int R_MotionKey( const idRenderEntityLocal *def ) {
+	return ( idStr::Hash( def->parms.hModel ? def->parms.hModel->Name() : "" ) ^ ( def->parms.entityNum << 8 ) ) | 1;
+}
+
+static int R_MotionKey( const idRenderLightLocal *light ) {
+	return ( idStr::Hash( light->parms.shader ? light->parms.shader->GetName() : "" ) ^ ( light->parms.lightId << 8 ) ) | 1;
+}
+
+void idRenderWorldLocal::WriteMotionToSavestate( idFile *f ) const {
+	R_WriteMotion<idRenderEntityLocal>( entityDefs, R_MotionKey, f );
+	R_WriteMotion<idRenderLightLocal>( lightDefs, R_MotionKey, f );
+}
+
+/*
+====================
+idRenderWorldLocal::ReadMotionFromSavestate
+====================
+*/
+void idRenderWorldLocal::ReadMotionFromSavestate( idFile *f ) {
+	R_ReadMotion<idRenderEntityLocal>( entityDefs, R_MotionKey, f );
+	R_ReadMotion<idRenderLightLocal>( lightDefs, R_MotionKey, f );
+}
+
+/*
+====================
 idRenderWorldLocal::RemoveDecals
 ====================
 */

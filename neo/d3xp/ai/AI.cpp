@@ -569,6 +569,15 @@ void idAI::Save( idSaveGame *savefile ) const {
 		savefile->WriteBool( quake4Hunts );
 		quake4Lamp.Save( savefile );
 	}
+
+	// (since INTERNAL_SAVEGAME_VERSION 2)
+	savefile->WriteBool( worldMuzzleFlashHandle != -1 );
+	savefile->WriteRenderLight( worldMuzzleFlash );
+	savefile->WriteInt( quake4HitTime );
+	savefile->WriteInt( quake4HitSum );
+	savefile->WriteInt( quake4SeenTime );
+	savefile->WriteInt( quake4Burst );
+	savefile->WriteInt( quake4BurstAction );
 }
 
 /*
@@ -784,6 +793,24 @@ void idAI::Restore( idRestoreGame *savefile ) {
 		quake4Tether.Restore( savefile );
 		savefile->ReadBool( quake4Hunts );
 		quake4Lamp.Restore( savefile );
+	}
+
+	// what the spawn has from the entity's keys
+	spawnArgs.GetBool( "spawnClearMoveables", "0", spawnClearMoveables );
+
+	if ( savefile->GetInternalSavegameVersion() >= 2 ) {
+		bool flashing;
+
+		savefile->ReadBool( flashing );
+		savefile->ReadRenderLight( worldMuzzleFlash );
+		if ( flashing ) {
+			worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
+		}
+		savefile->ReadInt( quake4HitTime );
+		savefile->ReadInt( quake4HitSum );
+		savefile->ReadInt( quake4SeenTime );
+		savefile->ReadInt( quake4Burst );
+		savefile->ReadInt( quake4BurstAction );
 	}
 }
 

@@ -325,6 +325,18 @@ public:
 	// Removes all decals and overlays from the given entity def.
 	virtual void			RemoveDecals( qhandle_t entityHandle ) = 0;
 
+	// The decals and overlays of an entity (one without is -1), and the
+	// decals of the world itself, for a savegame.
+	virtual void			WriteMarksToSaveGame( qhandle_t entityHandle, idFile *f ) const = 0;
+	virtual void			ReadMarksFromSaveGame( qhandle_t entityHandle, idFile *f ) = 0;
+
+	// where what moves was a tic before, that the frames in between two tics
+	// are drawn from. Once all of a savestate's entities and lights are there.
+	virtual void			WriteMotionToSavestate( idFile *f ) const = 0;
+	virtual void			ReadMotionFromSavestate( idFile *f ) = 0;
+	virtual void			WriteWorldMarksToSaveGame( idFile *f ) const = 0;
+	virtual void			ReadWorldMarksFromSaveGame( idFile *f ) = 0;
+
 	//-------------- Scene Rendering -----------------
 
 	// some calls to material functions use the current renderview time when servicing cinematics.  this function

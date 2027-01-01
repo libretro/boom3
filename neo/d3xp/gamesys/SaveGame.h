@@ -90,6 +90,8 @@ public:
 	void					WriteContactInfo( const contactInfo_t &contactInfo );
 	void					WriteTrace( const trace_t &trace );
 	void					WriteTraceModel( const idTraceModel &trace );
+	void					WriteMarks( int entityHandle );		// the blood and the holes on it
+	void					WriteWorldMarks( void );			// ... and on the walls
 	void					WriteClipModel( const class idClipModel *clipModel );
 	void					WriteSoundCommands( void );
 
@@ -156,6 +158,8 @@ public:
 	void					ReadContactInfo( contactInfo_t &contactInfo );
 	void					ReadTrace( trace_t &trace );
 	void					ReadTraceModel( idTraceModel &trace );
+	void					ReadMarks( int entityHandle );
+	void					ReadWorldMarks( void );
 	void					ReadClipModel( idClipModel *&clipModel );
 	void					ReadSoundCommands( void );
 

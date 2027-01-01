@@ -279,6 +279,21 @@ float Com_GetTicFraction( void ) {
 	return (float)( denom + com_ticAccum ) / (float)denom;
 }
 
+// a savestate's, before it is loaded
+void Com_SetTicNumber( int tic ) {
+	Com_UpdateTicNumber();		// (of this frame, if it has not been yet)
+	com_ticNumber = Max( tic, 1 );
+	Com_UpdateFrameTime();
+}
+
+int Com_GetTicPhase( void ) {
+	return com_ticAccum;
+}
+
+void Com_SetTicPhase( int phase ) {
+	com_ticAccum = ( phase <= 0 && phase > -com_frameHz * 1024 ) ? phase : 0;
+}
+
 // DG: updates com_frameTime based on the current tic number (which is also updated if necessary)
 void Com_UpdateFrameTime() {
 	Com_UpdateTicNumber();

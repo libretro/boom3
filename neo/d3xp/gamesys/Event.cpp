@@ -962,6 +962,7 @@ void idEvent::Restore( idRestoreGame *savefile ) {
 		}
 		if ( argsize ) {
 			event->data = eventDataAllocator.Alloc( argsize );
+			memset( event->data, 0, argsize );
 			format = event->eventdef->GetArgFormat();
 			assert( format );
 			for ( j = 0, size = 0; j < event->eventdef->GetNumArgs(); ++j) {
@@ -1074,8 +1075,11 @@ void idEvent::RestoreTrace( idRestoreGame *savefile, trace_t &trace ) {
 	savefile->ReadVec3( trace.c.normal );
 	savefile->ReadFloat( trace.c.dist );
 	savefile->ReadInt( trace.c.contents );
-	savefile->ReadInt( (int&)trace.c.material );
-	savefile->ReadInt( trace.c.contents );
+	int hasMaterial, i;
+	savefile->ReadInt( hasMaterial );		// (its name is behind the trace)
+	trace.c.material = hasMaterial ? declManager->FindMaterial( "_default" ) : NULL;
+	savefile->ReadInt( i );
+	trace.c.entityNum = savefile->GetInternalSavegameVersion() >= 2 ? i : ENTITYNUM_NONE;	// was the contents again
 	savefile->ReadInt( trace.c.modelFeature );
 	savefile->ReadInt( trace.c.trmFeature );
 	savefile->ReadInt( trace.c.id );
@@ -1098,8 +1102,8 @@ void idEvent::SaveTrace( idSaveGame *savefile, const trace_t &trace ) {
 	savefile->WriteVec3( trace.c.normal );
 	savefile->WriteFloat( trace.c.dist );
 	savefile->WriteInt( trace.c.contents );
-	savefile->WriteInt( (int&)trace.c.material );
-	savefile->WriteInt( trace.c.contents );
+	savefile->WriteInt( trace.c.material != NULL );
+	savefile->WriteInt( trace.c.entityNum );
 	savefile->WriteInt( trace.c.modelFeature );
 	savefile->WriteInt( trace.c.trmFeature );
 	savefile->WriteInt( trace.c.id );

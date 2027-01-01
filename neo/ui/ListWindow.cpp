@@ -645,3 +645,9 @@ void idListWindow::UpdateList() {
 void idListWindow::StateChanged( bool redraw ) {
 	UpdateList();
 }
+
+// the lines are not saved: they are the gui's state, which is read before
+void idListWindow::ReadFromSaveGame( idFile *savefile ) {
+	idWindow::ReadFromSaveGame( savefile );
+	UpdateList();
+}

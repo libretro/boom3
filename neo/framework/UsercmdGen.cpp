@@ -329,6 +329,8 @@ public:
 
 	usercmd_t		GetDirectUsercmd( void );
 	void			GetPendingViewDelta( float &deltaYaw, float &deltaPitch );
+	void			WriteToSavestate( idFile *f );
+	bool			ReadFromSavestate( idFile *f );
 	void			MakeImpulse( int num ) { impulse = num; flags ^= UCF_IMPULSE_SEQUENCE; }
 
 private:
@@ -378,6 +380,8 @@ private:
 	bool			mouseDown;
 
 	int			mouseDx, mouseDy;	// added to by mouse events
+	int				mouseHistory[8][2];
+	int				mouseHistoryCounter;
 
 	float			lastLookValuePitch;
 	float			lastLookValueYaw;
@@ -614,8 +618,8 @@ idUsercmdGenLocal::MouseMove
 */
 void idUsercmdGenLocal::MouseMove( void ) {
 	float		mx, my, strafeMx, strafeMy;
-	static int	history[8][2];
-	static int	historyCounter;
+	int			(&history)[8][2] = mouseHistory;
+	int			&historyCounter = mouseHistoryCounter;
 	int			i;
 
 	history[historyCounter&7][0] = mouseDx;
@@ -912,6 +916,107 @@ void idUsercmdGenLocal::Clear( void ) {
 	mouseDx = mouseDy = 0;
 	mouseButton = 0;
 	mouseDown = false;
+}
+
+/*
+================
+idUsercmdGenLocal::WriteToSavestate
+================
+*/
+static const int USERCMD_STATE = 0x31434D44 + (int)sizeof( buttonState_t ) + UB_MAX_BUTTONS * 0x100 + K_LAST_KEY * 0x10000;
+
+void idUsercmdGenLocal::WriteToSavestate( idFile *f ) {
+	f->WriteInt( USERCMD_STATE );
+	f->WriteVec3( viewangles );
+	f->WriteInt( flags );
+	f->WriteInt( impulse );
+	buttonState_t *toggled[3] = { &toggled_crouch, &toggled_run, &toggled_zoom };
+	for ( int i = 0; i < 3; i++ ) {
+		f->WriteInt( toggled[i]->on );
+		f->WriteBool( toggled[i]->held );
+	}
+	f->Write( buttonState, sizeof( buttonState ) );
+	f->Write( keyState, sizeof( keyState ) );
+	f->WriteInt( inhibitCommands );
+	f->WriteInt( continuousMouseX );
+	f->WriteInt( continuousMouseY );
+	f->WriteInt( mouseButton );
+	f->WriteBool( mouseDown );
+	f->WriteInt( mouseDx );
+	f->WriteInt( mouseDy );
+	f->Write( mouseHistory, sizeof( mouseHistory ) );
+	f->WriteInt( mouseHistoryCounter );
+	f->WriteFloat( lastLookValuePitch );
+	f->WriteFloat( lastLookValueYaw );
+
+	// what has come in since the last tic, where there are more frames than tics
+	int i, key, value, num = Sys_PollKeyboardInputEvents();
+	bool down;
+	f->WriteInt( num );
+	for ( i = 0; i < num; i++ ) {
+		Sys_ReturnKeyboardInputEvent( i, key, down );
+		f->WriteInt( key );
+		f->WriteBool( down );
+	}
+	num = Sys_PollMouseInputEvents();
+	f->WriteInt( num );
+	for ( i = 0; i < num; i++ ) {
+		Sys_ReturnMouseInputEvent( i, key, value );
+		f->WriteInt( key );
+		f->WriteInt( value );
+	}
+}
+
+/*
+================
+idUsercmdGenLocal::ReadFromSavestate
+================
+*/
+bool idUsercmdGenLocal::ReadFromSavestate( idFile *f ) {
+	int build = 0;
+
+	f->ReadInt( build );
+	if ( build != USERCMD_STATE ) {
+		return false;
+	}
+	f->ReadVec3( viewangles );
+	f->ReadInt( flags );
+	f->ReadInt( impulse );
+	buttonState_t *toggled[3] = { &toggled_crouch, &toggled_run, &toggled_zoom };
+	for ( int i = 0; i < 3; i++ ) {
+		f->ReadInt( toggled[i]->on );
+		f->ReadBool( toggled[i]->held );
+	}
+	f->Read( buttonState, sizeof( buttonState ) );
+	f->Read( keyState, sizeof( keyState ) );
+	f->ReadInt( inhibitCommands );
+	f->ReadInt( continuousMouseX );
+	f->ReadInt( continuousMouseY );
+	f->ReadInt( mouseButton );
+	f->ReadBool( mouseDown );
+	f->ReadInt( mouseDx );
+	f->ReadInt( mouseDy );
+	f->Read( mouseHistory, sizeof( mouseHistory ) );
+	f->ReadInt( mouseHistoryCounter );
+	f->ReadFloat( lastLookValuePitch );
+	f->ReadFloat( lastLookValueYaw );
+
+	int i, key, value, num = 0;
+	bool down;
+	Sys_EndKeyboardInputEvents();
+	f->ReadInt( num );
+	for ( i = 0; i < num && f->ReadInt( key ) == sizeof( key ); i++ ) {
+		f->ReadBool( down );
+		Sys_AddKeyboardInputEvent( key, down );
+	}
+	num = 0;
+	Sys_EndMouseInputEvents();
+	f->ReadInt( num );
+	for ( i = 0; i < num && f->ReadInt( key ) == sizeof( key ); i++ ) {
+		f->ReadInt( value );
+		Sys_AddMouseInputEvent( key, value );
+	}
+	return true;
 }
 
 /*

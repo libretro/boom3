@@ -118,6 +118,90 @@ void idSmokeParticles::Shutdown( void ) {
 
 /*
 ================
+idSmokeParticles::Save
+================
+*/
+void idSmokeParticles::Save( idSaveGame *savefile ) const {
+	savefile->WriteInt( activeStages.Num() );
+	for ( int i = 0; i < activeStages.Num(); i++ ) {
+		const singleSmoke_t *smoke;
+		int num = 0;
+
+		for ( smoke = activeStages[i].smokes; smoke; smoke = smoke->next ) {
+			num++;
+		}
+		savefile->WriteParticle( activeStages[i].smoke );
+		savefile->WriteInt( activeStages[i].stageNum );
+		savefile->WriteInt( num );
+		for ( smoke = activeStages[i].smokes; smoke; smoke = smoke->next ) {
+			savefile->WriteInt( smoke->privateStartTime );
+			savefile->WriteInt( smoke->index );
+			savefile->WriteInt( smoke->random.GetSeed() );
+			savefile->WriteVec3( smoke->origin );
+			savefile->WriteMat3( smoke->axis );
+			savefile->WriteInt( smoke->timeGroup );
+		}
+	}
+}
+
+/*
+================
+idSmokeParticles::Restore
+
+After Init(), which every load of a map calls.
+================
+*/
+void idSmokeParticles::Restore( idRestoreGame *savefile ) {
+	int numStages, num, seed;
+
+	savefile->ReadInt( numStages );
+	for ( int i = 0; i < numStages; i++ ) {
+		activeSmokeStage_t active;
+		singleSmoke_t **link = &active.smokes;
+
+		active.smokes = NULL;
+		savefile->ReadParticle( active.smoke );
+		savefile->ReadInt( active.stageNum );
+		savefile->ReadInt( num );
+		for ( int j = 0; j < num; j++ ) {
+			if ( !freeSmokes ) {
+				savefile->Error( "idSmokeParticles::Restore: too many" );
+				return;
+			}
+			singleSmoke_t *smoke = freeSmokes;
+			freeSmokes = freeSmokes->next;
+			numActiveSmokes++;
+
+			savefile->ReadInt( smoke->privateStartTime );
+			savefile->ReadInt( smoke->index );
+			savefile->ReadInt( seed );
+			smoke->random.SetSeed( seed );
+			savefile->ReadVec3( smoke->origin );
+			savefile->ReadMat3( smoke->axis );
+			savefile->ReadInt( smoke->timeGroup );
+			smoke->next = NULL;
+			*link = smoke;
+			link = &smoke->next;
+		}
+		if ( active.smoke && active.stageNum >= 0 && active.stageNum < active.smoke->stages.Num() ) {
+			active.stage = active.smoke->stages[ active.stageNum ];
+			activeStages.Append( active );
+		} else {
+			// the particles have changed since
+			while ( active.smokes ) {
+				singleSmoke_t *next = active.smokes->next;
+				active.smokes->next = freeSmokes;
+				freeSmokes = active.smokes;
+				active.smokes = next;
+				numActiveSmokes--;
+			}
+		}
+	}
+	currentParticleTime = -1;
+}
+
+/*
+================
 idSmokeParticles::FreeSmokes
 ================
 */
@@ -250,6 +334,8 @@ bool idSmokeParticles::EmitSmoke( const idDeclParticle *smoke, const int systemS
 
 			newActive.smokes = NULL;
 			newActive.stage = stage;
+			newActive.smoke = smoke;
+			newActive.stageNum = stageNum;
 			i = activeStages.Append( newActive );
 			active = &activeStages[i];
 		}

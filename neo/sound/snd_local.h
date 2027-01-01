@@ -287,6 +287,17 @@ public:
 		a1 = a2 = a3 = 0.0f;
 		b1 = b2 = 0.0f;
 	}
+
+	void				WriteState( idFile *f ) const {
+		const float v[11] = { continuitySamples[0], continuitySamples[1], continuitySamples[2], continuitySamples[3], freq, res, a1, a2, a3, b1, b2 };
+		f->Write( v, sizeof( v ) );
+	}
+	void				ReadState( idFile *f ) {
+		float v[11] = { 0.0f };
+		f->Read( v, sizeof( v ) );
+		SetContinuitySamples( v[0], v[1], v[2], v[3] );
+		freq = v[4]; res = v[5]; a1 = v[6]; a2 = v[7]; a3 = v[8]; b1 = v[9]; b2 = v[10];
+	}
 };
 
 class FracTime {
@@ -331,6 +342,30 @@ public:
 	void					Reset();
 
 	void					GatherChannelSamples( int outputOffset, int outputCount, float *dest );
+
+	// of a savestate
+	void					WriteState( idFile *f ) const {
+		const int v[8] = { active, playbackState, triggerOffset, newPosition.time, newSampleOffset, curPosition.time, curSampleOffset, 0 };
+		f->Write( v, sizeof( v ) );
+		f->WriteFloat( newPosition.frac );
+		f->WriteFloat( curPosition.frac );
+		lowpass.WriteState( f );
+	}
+	void					ReadState( idFile *f, const idSoundChannel *channel ) {
+		int v[8] = { 0 };
+		f->Read( v, sizeof( v ) );
+		active = v[0] != 0;
+		playbackState = v[1];
+		triggerOffset = v[2];
+		newPosition.time = v[3];
+		newSampleOffset = v[4];
+		curPosition.time = v[5];
+		curSampleOffset = v[6];
+		f->ReadFloat( newPosition.frac );
+		f->ReadFloat( curPosition.frac );
+		lowpass.ReadState( f );
+		chan = channel;
+	}
 
 	bool					IsActive()				{ return active; };
 	FracTime				GetCurrentPosition()	{ return curPosition; };

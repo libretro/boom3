@@ -737,11 +737,11 @@ void idEntity::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( timeGroup );
 	savefile->WriteBool( noGrab );
 	savefile->WriteRenderEntity( xrayEntity );
-	savefile->WriteInt( xrayEntityHandle );
+	savefile->WriteInt( xrayEntityHandle != -1 ? 0 : -1 );
 	savefile->WriteSkin( xraySkin );
 
 	savefile->WriteRenderEntity( renderEntity );
-	savefile->WriteInt( modelDefHandle );
+	savefile->WriteInt( modelDefHandle != -1 ? 0 : -1 );	// (there is one: the renderer gives it another number)
 	savefile->WriteRefSound( refSound );
 
 	savefile->WriteObject( bindMaster );
@@ -771,6 +771,8 @@ void idEntity::Save( idSaveGame *savefile ) const {
 	}
 
 	savefile->WriteInt( mpGUIState );
+
+	savefile->WriteMarks( modelDefHandle );
 }
 
 /*
@@ -866,6 +868,7 @@ void idEntity::Restore( idRestoreGame *savefile ) {
 	if ( modelDefHandle != -1 ) {
 		modelDefHandle = gameRenderWorld->AddEntityDef( &renderEntity );
 	}
+	savefile->ReadMarks( modelDefHandle );
 }
 
 /*
@@ -1528,6 +1531,39 @@ void idEntity::Present( void ) {
 	} else {
 		gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 	}
+}
+
+/*
+================
+idEntity::RestoreVisuals
+
+The renderer keeps nothing over a savegame: what the entity has there is given
+to it again, as it was saved. UpdateVisuals() is not for this. It wakes every
+entity of the level, and takes from the physics what was saved to be drawn.
+================
+*/
+void idEntity::RestoreVisuals( void ) {
+	const int flags = thinkFlags;
+
+	if ( modelDefHandle == -1 && ( flags & TH_UPDATEVISUALS ) ) {
+		return;		// just made, and not drawn before its first Think()
+	}
+
+	if ( xraySkin != NULL ) {
+		xrayEntity = renderEntity;
+		xrayEntity.xrayIndex = 2;
+		xrayEntity.customSkin = xraySkin;
+		if ( xrayEntityHandle == -1 ) {
+			xrayEntityHandle = gameRenderWorld->AddEntityDef( &xrayEntity );
+		} else {
+			gameRenderWorld->UpdateEntityDef( xrayEntityHandle, &xrayEntity );
+		}
+	}
+
+	// awake or not, it is that again afterwards
+	thinkFlags |= TH_UPDATEVISUALS | TH_RESTORING;
+	Present();
+	thinkFlags = flags;
 }
 
 /*
@@ -5329,8 +5365,17 @@ archives object for save game file
 void idAnimatedEntity::Save( idSaveGame *savefile ) const {
 	animator.Save( savefile );
 
-	// Wounds are very temporary, ignored at this time
-	//damageEffect_t			*damageEffects;
+	// (a wound that has bled is left out, as it is before the next frame of the entity)
+	for ( const damageEffect_t *de = damageEffects; de; de = de->next ) {
+		if ( de->time ) {
+			savefile->WriteInt( de->time );
+			savefile->WriteJoint( de->jointNum );
+			savefile->WriteVec3( de->localOrigin );
+			savefile->WriteVec3( de->localNormal );
+			savefile->WriteParticle( de->type );
+		}
+	}
+	savefile->WriteInt( 0 );
 }
 
 /*
@@ -5348,9 +5393,26 @@ void idAnimatedEntity::Restore( idRestoreGame *savefile ) {
 		// set the callback to update the joints
 		renderEntity.callback = idEntity::ModelCallback;
 		animator.GetJoints( &renderEntity.numJoints, &renderEntity.joints );
-		animator.GetBounds( gameLocal.time, renderEntity.bounds );
 		if ( modelDefHandle != -1 ) {
 			gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
+		}
+	}
+
+	if ( savefile->GetInternalSavegameVersion() >= 2 ) {
+		damageEffect_t **last = &damageEffects;
+		int time;
+
+		for ( savefile->ReadInt( time ); time; savefile->ReadInt( time ) ) {
+			damageEffect_t *de = new damageEffect_t;
+
+			de->time = time;
+			savefile->ReadJoint( de->jointNum );
+			savefile->ReadVec3( de->localOrigin );
+			savefile->ReadVec3( de->localNormal );
+			savefile->ReadParticle( de->type );
+			de->next = NULL;
+			*last = de;
+			last = &de->next;
 		}
 	}
 }

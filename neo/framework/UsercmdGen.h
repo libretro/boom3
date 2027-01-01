@@ -147,6 +147,8 @@ const int MAX_BUFFERED_USERCMD = 64;
 // leaves the movement to the keys.
 void UsercmdGen_SetStickMove( float forward, float right );
 
+class idFile;
+
 class idUsercmdGen {
 public:
 	virtual				~idUsercmdGen( void ) {}
@@ -205,6 +207,11 @@ public:
 
 	// The next command has this impulse in it, as if a key had made it.
 	virtual void		MakeImpulse( int impulse ) = 0;
+
+						// What is held, where it looks, and what was not turned into a
+						// command yet. Not read, false, if it is not of this build.
+	virtual void		WriteToSavestate( idFile *f ) = 0;
+	virtual bool		ReadFromSavestate( idFile *f ) = 0;
 };
 
 extern idUsercmdGen	*usercmdGen;

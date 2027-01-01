@@ -118,15 +118,10 @@ void idAF::Restore( idRestoreGame *savefile ) {
 
 	if ( self ) {
 		if ( isActive ) {
-			// clear all animations
-			animator->ClearAllAnims( gameLocal.time, 0 );
-			animator->ClearAllJoints();
-
-			// switch to articulated figure physics
+			// (the pose it had is the animator's, which is read already)
 			self->RestorePhysics( &physicsObj );
 			physicsObj.EnableClip();
 		}
-		UpdateAnimation();
 	}
 }
 

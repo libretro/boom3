@@ -393,3 +393,94 @@ idRenderModelOverlay::WriteToDemoFile
 void idRenderModelOverlay::WriteToDemoFile( idDemoFile *f ) const {
 	// FIXME: implement
 }
+
+/*
+====================
+idRenderModelOverlay::WriteToSaveGame
+====================
+*/
+void idRenderModelOverlay::WriteToSaveGame( const idRenderModelOverlay *overlay, idFile *f ) {
+	const int numMaterials = overlay ? overlay->materials.Num() : 0;
+
+	f->WriteInt( numMaterials );
+	for ( int k = 0; k < numMaterials; k++ ) {
+		const overlayMaterial_t *mat = overlay->materials[k];
+
+		f->WriteString( mat->material->GetName() );
+		f->WriteInt( mat->surfaces.Num() );
+		for ( int i = 0; i < mat->surfaces.Num(); i++ ) {
+			const overlaySurface_t *s = mat->surfaces[i];
+			int j;
+
+			f->WriteInt( s->surfaceNum );
+			f->WriteInt( s->surfaceId );
+			f->WriteInt( s->numIndexes );
+			f->WriteInt( s->numVerts );
+			for ( j = 0; j < s->numIndexes; j++ ) {
+				f->WriteInt( s->indexes[j] );
+			}
+			for ( j = 0; j < s->numVerts; j++ ) {
+				f->WriteInt( s->verts[j].vertexNum );
+				f->WriteFloat( s->verts[j].st[0] );
+				f->WriteFloat( s->verts[j].st[1] );
+			}
+		}
+	}
+}
+
+/*
+====================
+idRenderModelOverlay::ReadFromSaveGame
+====================
+*/
+idRenderModelOverlay *idRenderModelOverlay::ReadFromSaveGame( idFile *f ) {
+	idRenderModelOverlay *overlay;
+	idStr name;
+	int numMaterials = 0;
+
+	f->ReadInt( numMaterials );
+	if ( numMaterials <= 0 ) {
+		return NULL;
+	}
+	overlay = Alloc();
+	for ( int k = 0; k < numMaterials; k++ ) {
+		overlayMaterial_t *mat = new overlayMaterial_t;
+		int num = 0;
+
+		f->ReadString( name );
+		mat->material = declManager->FindMaterial( name );
+		overlay->materials.Append( mat );
+		f->ReadInt( num );
+		if ( num < 0 || num > MAX_OVERLAY_SURFACES ) {
+			common->Error( "idRenderModelOverlay::ReadFromSaveGame: %i surfaces", num );
+		}
+		for ( int i = 0; i < num; i++ ) {
+			overlaySurface_t *s = (overlaySurface_t *) Mem_ClearedAlloc( sizeof( overlaySurface_t ) );
+			int j, numIndexes = 0, numVerts = 0;
+
+			mat->surfaces.Append( s );
+			f->ReadInt( s->surfaceNum );
+			f->ReadInt( s->surfaceId );
+			f->ReadInt( numIndexes );
+			f->ReadInt( numVerts );
+			if ( numIndexes <= 0 || numVerts <= 0 || numIndexes > ( 1 << 20 ) || numVerts > ( 1 << 20 ) ) {
+				common->Error( "idRenderModelOverlay::ReadFromSaveGame: %i vertices, %i indexes", numVerts, numIndexes );
+			}
+			s->indexes = (glIndex_t *) Mem_Alloc( numIndexes * sizeof( s->indexes[0] ) );
+			s->verts = (overlayVertex_t *) Mem_Alloc( numVerts * sizeof( s->verts[0] ) );
+			s->numIndexes = numIndexes;
+			s->numVerts = numVerts;
+			for ( j = 0; j < numIndexes; j++ ) {
+				int index = 0;
+				f->ReadInt( index );
+				s->indexes[j] = ( index >= 0 && index < numVerts ) ? index : 0;
+			}
+			for ( j = 0; j < numVerts; j++ ) {
+				f->ReadInt( s->verts[j].vertexNum );
+				f->ReadFloat( s->verts[j].st[0] );
+				f->ReadFloat( s->verts[j].st[1] );
+			}
+		}
+	}
+	return overlay;
+}

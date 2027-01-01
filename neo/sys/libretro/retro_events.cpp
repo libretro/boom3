@@ -348,6 +348,24 @@ void Sys_EndKeyboardInputEvents() {
 
 /*
 ================
+Sys_AddKeyboardInputEvent
+================
+*/
+void Sys_AddKeyboardInputEvent( int key, bool state ) {
+	kbd_polls.Append( kbd_poll_t( key, state ) );
+}
+
+/*
+================
+Sys_AddMouseInputEvent
+================
+*/
+void Sys_AddMouseInputEvent( int action, int value ) {
+	mouse_polls.Append( mouse_poll_t( action, value ) );
+}
+
+/*
+================
 Sys_PollMouseInputEvents
 ================
 */

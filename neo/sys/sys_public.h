@@ -196,11 +196,13 @@ const char* Sys_GetLocalizedJoyKeyName( int key );
 int				Sys_PollKeyboardInputEvents( void );
 int				Sys_ReturnKeyboardInputEvent( const int n, int &ch, bool &state );
 void			Sys_EndKeyboardInputEvents( void );
+void			Sys_AddKeyboardInputEvent( int key, bool state );		// behind the others; for savestates
 
 // mouse input polling
 int				Sys_PollMouseInputEvents( void );
 int				Sys_ReturnMouseInputEvent( const int n, int &action, int &value );
 void			Sys_EndMouseInputEvents( void );
+void			Sys_AddMouseInputEvent( int action, int value );
 
 // DG: added this for an ungodly hack for gamepad support
 // active = true means "currently a GUI with a cursor is active/focused"

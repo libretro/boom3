@@ -179,11 +179,6 @@ void idSoundChannel::Clear( void ) {
 	hrtfHistValid = 0;
 	occCacheG = occCacheDetour = airCacheAbs = airCacheDist = -1.0f;
 	occCacheHfG = airCacheHfG = 1.0f;
-	if ( pendStream != NULL ) {
-		Mem_Free( pendStream );
-		pendStream = NULL;
-	}
-	pendStreamSize = 0;
 	soundShader = NULL;
 	lastVolume = 0.0f;
 	triggerChannel = SCHANNEL_ANY;
@@ -199,6 +194,7 @@ void idSoundChannel::Clear( void ) {
 
 	triggered = false;
 	paused = false;
+	disallowSlow = false;
 }
 
 /*
@@ -225,6 +221,12 @@ void idSoundChannel::Stop( void ) {
 		idSampleDecoder::Free( decoder );
 		decoder = NULL;
 	}
+	// a restored sound's that was not heard again is not the next one's
+	if ( pendStream != NULL ) {
+		Mem_Free( pendStream );
+		pendStream = NULL;
+	}
+	pendStreamSize = 0;
 }
 
 /*
@@ -363,6 +365,7 @@ void idSoundEmitterLocal::Clear( void ) {
 
 	for( i = 0; i < SOUND_MAX_CHANNELS; i++ ) {
 		channels[i].Clear();
+		slowChannels[i].Reset();
 	}
 
 	removeStatus = REMOVE_STATUS_SAMPLEFINISHED;

@@ -942,13 +942,15 @@ void idSoundWorldLocal::WriteToSaveGame( idFile *savefile ) {
 	savefile->WriteInt(gameSampleTime);
 	savefile->WriteInt(currentSoundTime);
 
-	num = emitters.Num();
+	for ( num = emitters.Num(); num > 1 && emitters[num - 1]->removeStatus >= REMOVE_STATUS_SAMPLEFINISHED; num-- ) {
+	}
 	savefile->WriteInt(num);
 
-	for ( i = 1; i < emitters.Num(); i++ ) {
+	for ( i = 1; i < num; i++ ) {
 		idSoundEmitterLocal *def = emitters[i];
 
-		if ( def->removeStatus != REMOVE_STATUS_ALIVE ) {
+		// (what is left to finish after its entity is gone is still heard)
+		if ( def->removeStatus >= REMOVE_STATUS_SAMPLEFINISHED ) {
 			int skip = -1;
 			savefile->Write( &skip, sizeof( skip ) );
 			continue;
@@ -978,7 +980,8 @@ void idSoundWorldLocal::WriteToSaveGame( idFile *savefile ) {
 			idSoundChannel *chan = &def->channels[ j ];
 
 			// Write out any sound commands for this def
-			if ( chan->triggerState && chan->soundShader && chan->leadinSample ) {
+			// (one that is over too: SSF_NO_DUPS does not play it again)
+			if ( chan->soundShader && chan->leadinSample ) {
 
 				savefile->WriteInt( j );
 
@@ -1023,8 +1026,8 @@ void idSoundWorldLocal::WriteToSaveGameSoundShaderParams( idFile *saveGame, soun
  */
 void idSoundWorldLocal::WriteToSaveGameSoundChannel( idFile *saveGame, idSoundChannel *ch ) {
 	saveGame->WriteBool( ch->triggerState );
-	saveGame->WriteUnsignedChar( 0 );
-	saveGame->WriteUnsignedChar( 0 );
+	saveGame->WriteUnsignedChar( ch->disallowSlow );
+	saveGame->WriteUnsignedChar( ch->stopped );
 	saveGame->WriteUnsignedChar( 0 );
 	saveGame->WriteInt( ch->triggerSampleTime );
 	saveGame->WriteInt( ch->triggerGameSampleTime );
@@ -1065,6 +1068,12 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 	savefile->ReadInt( gameSampleTime );
 	savefile->ReadInt( savedSoundTime );
 
+	// a savestate has the clock of the output with it, and is heard on from there
+	extern bool retro_savestate_active;
+	if ( retro_savestate_active ) {
+		soundSystemLocal.CurrentSoundTime = savedSoundTime;
+	}
+
 	// we will adjust the sound starting times from those saved with the demo
 	currentSoundTime = soundSystemLocal.GetCurrentSampleTime();
 	soundTimeOffset = currentSoundTime - savedSoundTime;
@@ -1073,7 +1082,14 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 	pauseSampleTime = currentSoundTime;
 
 	// place listener
-	PlaceListener( origin, axis, listenerId, gameTime, "Undefined" );
+	// (PlaceListener() does nothing while the world is paused, and the first of
+	// them afterwards took the time in between for a skipped cinematic)
+	listenerQU = origin;
+	listenerPos = origin * DOOM_TO_METERS;
+	listenerAxis = axis;
+	listenerPrivateId = listenerId;
+	listenerArea = rw ? rw->PointInArea( listenerQU ) : 0;
+	gameMsec = gameTime;
 
 	// make sure there are enough
 	// slots to read the saveGame in.  We don't shrink the list
@@ -1127,7 +1143,7 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 
 			idSoundChannel *chan = &def->channels[channel];
 
-			if ( !chan->decoder ) {
+			if ( !chan->decoder && chan->triggerState ) {
 				// The pointer in the save file is not valid, so we grab a new one
 				chan->decoder = idSampleDecoder::Alloc();
 			}
@@ -1195,7 +1211,9 @@ void idSoundWorldLocal::ReadFromSaveGameSoundChannel( idFile *saveGame, idSoundC
 	char tmp;
 	int i;
 	saveGame->ReadChar( tmp );
+	ch->disallowSlow = tmp != 0;
 	saveGame->ReadChar( tmp );
+	ch->stopped = tmp != 0;
 	saveGame->ReadChar( tmp );
 	saveGame->ReadInt( ch->triggerSampleTime );
 	saveGame->ReadInt( ch->triggerGameSampleTime );
@@ -2326,7 +2344,7 @@ saved: they are pure functions of saved inputs and re-derive to
 bit-identical values.
 ===================
 */
-static const int SND_DSP_VERSION = 5;	// v2..v4 as before; v5: + per-channel binaural FIR history (s_HRTF)
+static const int SND_DSP_VERSION = 6;	// v2..v4 as before; v5: + per-channel binaural FIR history (s_HRTF); v6: + the limiter, class fades
 
 void idSoundWorldLocal::WriteDSPState( idFile *f ) {
 	f->WriteInt( SND_DSP_VERSION );
@@ -2335,13 +2353,21 @@ void idSoundWorldLocal::WriteDSPState( idFile *f ) {
 	f->Write( &reverb, sizeof( reverb ) );
 	f->WriteInt( (int)sizeof( enviroFX ) );
 	f->Write( &enviroFX, sizeof( enviroFX ) );
+	f->WriteFloat( soundSystemLocal.outputLimiterEnv );
+	f->WriteFloat( soundSystemLocal.outputLimiterGain );
+	f->Write( soundClassFade, sizeof( soundClassFade ) );
+	f->WriteString( reverbEffectName );		// as set, and for where
+	f->WriteInt( reverbCachedArea );
 
-	int count = 0;
-	for ( int e = 0; e < emitters.Num(); e++ ) {
+	int count = 0, num = emitters.Num();
+	while ( num > 1 && ( !emitters[num - 1] || emitters[num - 1]->removeStatus >= REMOVE_STATUS_SAMPLEFINISHED ) ) {
+		num--;		// free, and started afresh when they are not
+	}
+	for ( int e = 0; e < num; e++ ) {
 		if ( emitters[e] ) count++;
 	}
 	f->WriteInt( count );
-	for ( int e = 0; e < emitters.Num(); e++ ) {
+	for ( int e = 0; e < num; e++ ) {
 		idSoundEmitterLocal *emitter = emitters[e];
 		if ( !emitter ) continue;
 		f->WriteInt( emitter->index );
@@ -2350,6 +2376,13 @@ void idSoundWorldLocal::WriteDSPState( idFile *f ) {
 			f->WriteFloat( emitter->channels[c].airLpF );
 			f->WriteInt( emitter->channels[c].airLpI );
 			f->WriteInt( emitter->channels[c].occLpI );
+			{
+				idSlowChannel slow = emitter->GetSlowChannel( &emitter->channels[c] );
+				f->WriteBool( slow.IsActive() );
+				if ( slow.IsActive() ) {
+					slow.WriteState( f );
+				}
+			}
 			{
 				/* binaural FIR history: only for channels that have it,
 				   to keep the section size proportional to activity */
@@ -2363,7 +2396,11 @@ void idSoundWorldLocal::WriteDSPState( idFile *f ) {
 			}
 			idSoundChannel *ch = &emitter->channels[c];
 			int hasStream = ( ch->triggerState && ch->decoder != NULL ) ? 1 : 0;
-			if ( hasStream ) {
+			if ( hasStream && ch->pendStream ) {
+				// restored, and not played on yet
+				f->WriteInt( ch->pendStreamSize );
+				f->Write( ch->pendStream, ch->pendStreamSize );
+			} else if ( hasStream ) {
 				idFile_Memory tmp( "strm" );
 				ch->decoder->WriteStreamState( &tmp );
 				f->WriteInt( tmp.Length() );
@@ -2391,6 +2428,12 @@ void idSoundWorldLocal::ReadDSPState( idFile *f ) {
 	f->ReadInt( sz );
 	if ( sz != (int)sizeof( enviroFX ) ) return;
 	f->Read( &enviroFX, sizeof( enviroFX ) );
+	f->ReadFloat( soundSystemLocal.outputLimiterEnv );
+	f->ReadFloat( soundSystemLocal.outputLimiterGain );
+	f->Read( soundClassFade, sizeof( soundClassFade ) );
+	f->ReadString( reverbEffectName );
+	f->ReadInt( reverbCachedArea );
+	reverbCachedGen = soundSystemLocal.efxGeneration;
 
 	int count = 0;
 	f->ReadInt( count );
@@ -2405,6 +2448,18 @@ void idSoundWorldLocal::ReadDSPState( idFile *f ) {
 			f->ReadFloat( air );
 			f->ReadInt( airI );
 			f->ReadInt( occI );
+			{
+				bool hasSlow = false;
+				idSlowChannel slow;
+				f->ReadBool( hasSlow );
+				slow.Reset();
+				if ( hasSlow ) {
+					slow.ReadState( f, emitter ? &emitter->channels[c] : NULL );
+				}
+				if ( emitter ) {
+					emitter->SetSlowChannel( &emitter->channels[c], slow );
+				}
+			}
 			int hasHrtf = 0;
 			f->ReadInt( hasHrtf );
 			if ( emitter ) {

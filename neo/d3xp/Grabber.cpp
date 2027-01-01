@@ -124,6 +124,7 @@ void idGrabber::Save( idSaveGame *savefile ) const {
 	savefile->WriteObject( beamTarget );
 
 	savefile->WriteInt( warpId );
+	savefile->WriteInt( oldUcmdFlags );		// since INTERNAL_SAVEGAME_VERSION 2
 }
 
 /*
@@ -162,6 +163,12 @@ void idGrabber::Restore( idRestoreGame *savefile ) {
 	savefile->ReadObject( reinterpret_cast<idClass *&>(beamTarget) );
 
 	savefile->ReadInt( warpId );
+	if ( savefile->GetInternalSavegameVersion() >= 2 ) {
+		savefile->ReadInt( oldUcmdFlags );
+	}
+	if ( !retro_savestate_input ) {
+		oldUcmdFlags = 0;		// as the player's own are then
+	}
 
 	// the beams the save carried are back; spawn only what is missing.
 	// Spawning first, as this used to, made a fresh pair that the reads

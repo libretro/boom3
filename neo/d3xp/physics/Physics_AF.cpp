@@ -253,6 +253,11 @@ idAFConstraint::Save
 */
 void idAFConstraint::Save( idSaveGame *saveFile ) const {
 	saveFile->WriteInt( type );
+	// what held it in the last frame, which the friction of the next is had from
+	saveFile->WriteInt( lm.GetSize() );
+	for ( int i = 0; i < lm.GetSize(); i++ ) {
+		saveFile->WriteFloat( lm[i] );
+	}
 }
 
 /*
@@ -264,6 +269,17 @@ void idAFConstraint::Restore( idRestoreGame *saveFile ) {
 	constraintType_t t;
 	saveFile->ReadInt( (int &)t );
 	assert( t == type );
+	if ( saveFile->GetInternalSavegameVersion() >= 2 ) {
+		int num;
+		saveFile->ReadInt( num );
+		for ( int i = 0; i < num; i++ ) {
+			float f;
+			saveFile->ReadFloat( f );
+			if ( i < lm.GetSize() ) {
+				lm[i] = f;
+			}
+		}
+	}
 }
 
 
@@ -6777,7 +6793,7 @@ void idPhysics_AF::Save( idSaveGame *saveFile ) const {
 		constraints[i]->Save( saveFile );
 	}
 
-	saveFile->WriteBool( changedAF );
+	saveFile->WriteBool( true );		// changedAF: the trees are built again after a load
 
 	saveFile->WriteFloat( linearFriction );
 	saveFile->WriteFloat( angularFriction );
@@ -6940,7 +6956,11 @@ void idPhysics_AF::BuildTrees( void ) {
 		totalMass += b->mass;
 	}
 
-	if ( forceTotalMass > 0.0f ) {
+	// (not when they have it: a sum that is a rounding error off is no reason
+	// to change the masses every time that the trees are built)
+	if ( forceTotalMass > 0.0f && idMath::Fabs( totalMass - forceTotalMass ) <= 1e-5f * forceTotalMass ) {
+		totalMass = forceTotalMass;
+	} else if ( forceTotalMass > 0.0f ) {
 		scale = forceTotalMass / totalMass;
 		for ( i = 0; i < bodies.Num(); i++ ) {
 			b = bodies[i];

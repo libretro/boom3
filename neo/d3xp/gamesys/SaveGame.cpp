@@ -743,6 +743,19 @@ void idSaveGame::WriteTraceModel( const idTraceModel &trace ) {
 
 /*
 ===================
+idSaveGame::WriteMarks
+===================
+*/
+void idSaveGame::WriteMarks( int entityHandle ) {
+	gameRenderWorld->WriteMarksToSaveGame( entityHandle, file );
+}
+
+void idSaveGame::WriteWorldMarks( void ) {
+	gameRenderWorld->WriteWorldMarksToSaveGame( file );
+}
+
+/*
+===================
 idSaveGame::WriteClipModel
 ===================
 */
@@ -1260,7 +1273,12 @@ void idRestoreGame::ReadUserInterface( idUserInterface *&ui ) {
 			if ( ui->ReadFromSaveGame( file ) == false ) {
 				Error( "idSaveGame::ReadUserInterface: ui failed to read properly\n" );
 			} else {
-				ui->StateChanged( gameLocal.time );
+				// a savestate goes on with what the windows had, which is all
+				// in it, if the state behind that is newer or not; and not at
+				// the time of the game: what nobody looks at stands still
+				if ( !retro_savestate_active ) {
+					ui->StateChanged( ui->GetTime() );
+				}
 			}
 		}
 	}
@@ -1517,6 +1535,21 @@ void idRestoreGame::ReadTraceModel( idTraceModel &trace ) {
 	// padding win32 native structs
 	char tmp[3];
 	file->Read( tmp, 3 );
+}
+
+/*
+=====================
+idRestoreGame::ReadMarks
+=====================
+*/
+void idRestoreGame::ReadMarks( int entityHandle ) {
+	if ( GetInternalSavegameVersion() >= 2 ) {
+		gameRenderWorld->ReadMarksFromSaveGame( entityHandle, file );
+	}
+}
+
+void idRestoreGame::ReadWorldMarks( void ) {
+	gameRenderWorld->ReadWorldMarksFromSaveGame( file );
 }
 
 /*

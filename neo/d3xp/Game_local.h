@@ -562,7 +562,8 @@ public:
 
 private:
 	const static int		INITIAL_SPAWN_COUNT = 1;
-	const static int		INTERNAL_SAVEGAME_VERSION = 1; // DG: added this for >= 1305 savegames
+	const static int		INTERNAL_SAVEGAME_VERSION = 2; // DG: added this for >= 1305 savegames
+															// 2: the forces of an articulated figure's joints
 
 	idStr					mapFileName;			// name of the map, empty string if no map loaded
 	idMapFile *				mapFile;				// will be NULL during the game unless in-game editing is used
@@ -696,6 +697,9 @@ private:
 //============================================================================
 
 extern idGameLocal			gameLocal;
+
+extern bool					retro_savestate_active;		// a savestate is made or restored, not a savegame
+extern bool					retro_savestate_input;		// ... that has the state of the input with it
 
 /*
 ===============================================================================

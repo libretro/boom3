@@ -84,6 +84,9 @@ public:
 	void						ReadFromDemoFile( class idDemoFile *f );
 	void						WriteToDemoFile( class idDemoFile *f ) const;
 
+	static void					WriteToSaveGame( const idRenderModelOverlay *overlay, idFile *f );
+	static idRenderModelOverlay *ReadFromSaveGame( idFile *f );
+
 private:
 	idList<overlayMaterial_t *>	materials;
 

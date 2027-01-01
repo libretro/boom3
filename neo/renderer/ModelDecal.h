@@ -93,6 +93,10 @@ public:
 	void						ReadFromDemoFile( class idDemoFile *f );
 	void						WriteToDemoFile( class idDemoFile *f ) const;
 
+								// The whole chain; NULL, or read, is no decal.
+	static void					WriteToSaveGame( const idRenderModelDecal *decals, idFile *f );
+	static idRenderModelDecal *	ReadFromSaveGame( idFile *f );
+
 private:
 	static const int			MAX_DECAL_VERTS = 40;
 	static const int			MAX_DECAL_INDEXES = 60;

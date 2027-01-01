@@ -2194,7 +2194,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( currentLoggedAccel );
 
 	savefile->WriteObject( focusGUIent );
-	// can't save focusUI
+	// (focusUI is behind everything else)
 	savefile->WriteObject( focusCharacter );
 	savefile->WriteInt( talkCursor );
 	savefile->WriteInt( focusTime );
@@ -2227,7 +2227,8 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 
 	savefile->WriteFloat( pm_stamina.GetFloat() );
 
-	if ( hud ) {
+	// (not for a savestate: that is the frontend's to tell, if at all)
+	if ( !retro_savestate_active && hud ) {
 		hud->SetStateString( "message", common->GetLanguageDict()->GetString( "#str_02916" ) );
 		hud->HandleNamedEvent( "Message" );
 	}
@@ -2254,6 +2255,23 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	if ( com_quake4 ) {
 		quake4Guard.Save( savefile );
 	}
+
+	// (since INTERNAL_SAVEGAME_VERSION 2)
+	// which of the screens of focusGUIent it is
+	int focusNum = -1;
+	for ( i = 0; focusGUIent && focusUI && i < MAX_RENDERENTITY_GUI; i++ ) {
+		if ( focusGUIent->GetRenderEntity()->gui[ i ] == focusUI ) {
+			focusNum = i;
+			break;
+		}
+	}
+	savefile->WriteInt( focusNum );
+	// where the frames in between two tics start from
+	savefile->WriteVec3( prevFirstPersonViewOrigin );
+	savefile->WriteInt( com_ticNumber - firstPersonViewTic );
+	savefile->WriteInt( com_ticNumber - prevFirstPersonViewTic );
+	savefile->WriteMat3( quake4Frame );
+	savefile->WriteMat3( quake4FrameBefore );
 }
 
 /*
@@ -2276,16 +2294,20 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadAngles( viewAngles );
 	savefile->ReadAngles( cmdAngles );
 
-	memset( usercmd.angles, 0, sizeof( usercmd.angles ) );
-	SetViewAngles( viewAngles );
+	if ( !retro_savestate_input ) {
+		memset( usercmd.angles, 0, sizeof( usercmd.angles ) );
+		SetViewAngles( viewAngles );
+	}
 	spawnAnglesSet = true;
 
 	savefile->ReadInt( buttonMask );
 	savefile->ReadInt( oldButtons );
 	savefile->ReadInt( oldFlags );
 
-	usercmd.flags = 0;
-	oldFlags = 0;
+	if ( !retro_savestate_input ) {
+		usercmd.flags = 0;
+		oldFlags = 0;
+	}
 
 	savefile->ReadInt( lastHitTime );
 	savefile->ReadInt( lastSndHitTime );
@@ -2468,7 +2490,7 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( currentLoggedAccel );
 
 	savefile->ReadObject( reinterpret_cast<idClass *&>( focusGUIent ) );
-	// can't save focusUI
+	// RestoreFocus()
 	focusUI = NULL;
 	savefile->ReadObject( reinterpret_cast<idClass *&>( focusCharacter ) );
 	savefile->ReadInt( talkCursor );
@@ -2518,7 +2540,10 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	pm_stamina.SetFloat( set );
 
 	// create combat collision hull for exact collision detection
-	SetCombatModel();
+	// (what it is and where, was read with it)
+	if ( !combatModel ) {
+		SetCombatModel();
+	}
 
 	int weaponToggleCount;
 	savefile->ReadInt(weaponToggleCount);
@@ -2553,7 +2578,8 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	// DG: workaround for lingering messages that are shown forever after loading a savegame
 	//     (one way to get them is saving again, while the message from first save is still
 	//      shown, and then load)
-	if ( hud )
+	//     (a savestate goes on with it, and with what takes it away again)
+	if ( hud && !retro_savestate_active )
 		hud->SetStateString( "message", "" );
 
 	CachePDAMedia();
@@ -2563,6 +2589,33 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 #endif
 	if ( com_quake4 ) {
 		quake4Guard.Restore( savefile );
+	}
+
+	restoreFocusNum = -1;
+	if ( savefile->GetInternalSavegameVersion() >= 2 ) {
+		int age;
+
+		savefile->ReadInt( restoreFocusNum );	// (its entity is not read yet)
+		savefile->ReadVec3( prevFirstPersonViewOrigin );
+		savefile->ReadInt( age );
+		firstPersonViewTic = com_ticNumber - age;
+		savefile->ReadInt( age );
+		prevFirstPersonViewTic = com_ticNumber - age;
+		savefile->ReadMat3( quake4Frame );
+		savefile->ReadMat3( quake4FrameBefore );
+	}
+}
+
+/*
+===============
+idPlayer::RestoreFocus
+
+Once everything is restored.
+===============
+*/
+void idPlayer::RestoreFocus( void ) {
+	if ( focusGUIent && restoreFocusNum >= 0 && restoreFocusNum < MAX_RENDERENTITY_GUI ) {
+		focusUI = focusGUIent->GetRenderEntity()->gui[ restoreFocusNum ];
 	}
 }
 

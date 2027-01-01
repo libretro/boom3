@@ -68,10 +68,15 @@ typedef struct singleSmoke_s {
 } singleSmoke_t;
 
 typedef struct {
+	const idDeclParticle *		smoke;				// what the stage is of, and which of it
+	int							stageNum;
 	const idParticleStage *		stage;
 	singleSmoke_t *				smokes;
 } activeSmokeStage_t;
 
+
+class idSaveGame;
+class idRestoreGame;
 
 class idSmokeParticles {
 public:
@@ -87,6 +92,9 @@ public:
 
 	// free old smokes
 	void						FreeSmokes( void );
+
+	void						Save( idSaveGame *savefile ) const;
+	void						Restore( idRestoreGame *savefile );
 
 private:
 	bool						initialized;

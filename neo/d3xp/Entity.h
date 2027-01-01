@@ -77,7 +77,8 @@ enum {
 	TH_PHYSICS				= 2,		// run physics each frame
 	TH_ANIMATE				= 4,		// update animation each frame
 	TH_UPDATEVISUALS		= 8,		// update renderEntity
-	TH_UPDATEPARTICLES		= 16
+	TH_UPDATEPARTICLES		= 16,
+	TH_RESTORING			= 32		// only within RestoreVisuals()
 };
 
 //
@@ -206,6 +207,8 @@ public:
 
 	// visuals
 	virtual void			Present( void );
+	// after a savegame is read: the renderer gets what was saved
+	void					RestoreVisuals( void );
 	virtual renderEntity_t *GetRenderEntity( void );
 	virtual int				GetModelDefHandle( void );
 	virtual void			SetModel( const char *modelname );

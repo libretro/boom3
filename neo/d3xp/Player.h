@@ -367,6 +367,7 @@ public:
 	int						firstPersonViewTic;
 	int						prevFirstPersonViewTic;
 	float					renderViewFraction;		// of the tic, that renderView is for
+	int						restoreFocusNum;		// of a savegame, until RestoreFocus()
 	idMat3					firstPersonViewAxis;
 
 	idDragEntity			dragEntity;
@@ -418,6 +419,7 @@ public:
 	virtual void			Show( void );
 
 	void					Init( void );
+	void					RestoreFocus( void );
 	void					PrepareForRestart( void );
 	virtual void			Restart( void );
 	void					LinkScriptVariables( void );

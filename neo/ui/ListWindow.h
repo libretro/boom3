@@ -60,6 +60,7 @@ public:
 	virtual void		Activate(bool activate, idStr &act);
 	virtual void		HandleBuddyUpdate(idWindow *buddy);
 	virtual void		StateChanged( bool redraw = false );
+	virtual void		ReadFromSaveGame( idFile *savefile );
 	virtual size_t		Allocated(){return idWindow::Allocated();};
 	virtual idWinVar*	GetWinVarByName(const char *_name, bool winLookup = false, drawWin_t** owner = NULL);
 

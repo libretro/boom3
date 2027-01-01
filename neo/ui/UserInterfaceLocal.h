@@ -83,7 +83,7 @@ public:
 	idWindow *					GetDesktop() const { return desktop; }
 	void						SetBindHandler( idWindow *win ) { bindHandler = win; }
 	bool						Active() const { return active; }
-	int							GetTime() const { return time; }
+	virtual int					GetTime( void ) const { return time; }
 	void						SetTime( int _time ) { time = _time; }
 
 	void						ClearRefs() { refs = 0; }

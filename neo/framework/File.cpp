@@ -809,7 +809,9 @@ int idFile_Memory::Write( const void *buffer, int len ) {
 		}
 		filePtr = newPtr;
 	}
-	memcpy( curPtr, buffer, len );
+	if ( len ) {		// (of nothing there may be no buffer)
+		memcpy( curPtr, buffer, len );
+	}
 	curPtr += len;
 	fileSize += len;
 	filePtr[ fileSize ] = 0; // len + 1

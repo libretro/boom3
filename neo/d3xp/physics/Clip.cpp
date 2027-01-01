@@ -286,6 +286,8 @@ void idClipModel::Init( void ) {
 	renderModelHandle = -1;
 	traceModelIndex = -1;
 	clipLinks = NULL;
+	linkSerial = 0;
+	savedLinkAge = 0;
 	touchCount = -1;
 }
 
@@ -352,6 +354,8 @@ idClipModel::idClipModel( const idClipModel *model ) {
 	}
 	renderModelHandle = model->renderModelHandle;
 	clipLinks = NULL;
+	linkSerial = 0;
+	savedLinkAge = 0;
 	touchCount = -1;
 }
 
@@ -390,9 +394,10 @@ void idClipModel::Save( idSaveGame *savefile ) const {
 		savefile->WriteString( "" );
 	}
 	savefile->WriteInt( traceModelIndex );
-	savefile->WriteInt( renderModelHandle );
+	// (this was the renderModelHandle, that is had from the entity again)
+	savefile->WriteInt( clipLinks ? (int)Min( gameLocal.clip.linkSerial - linkSerial, (long long)0x7fffffff ) : 0 );
 	savefile->WriteBool( clipLinks != NULL );
-	savefile->WriteInt( touchCount );
+	savefile->WriteInt( -1 );		// touchCount, of a query that is over
 }
 
 /*
@@ -424,7 +429,7 @@ void idClipModel::Restore( idRestoreGame *savefile ) {
 	if ( traceModelIndex >= 0 ) {
 		traceModelCache[traceModelIndex]->refCount++;
 	}
-	savefile->ReadInt( renderModelHandle );
+	savefile->ReadInt( savedLinkAge );
 	savefile->ReadBool( linked );
 	savefile->ReadInt( touchCount );
 
@@ -574,6 +579,7 @@ void idClipModel::Link( idClip &clp ) {
 	absBounds[0] -= vec3_boxEpsilon;
 	absBounds[1] += vec3_boxEpsilon;
 
+	linkSerial = ++clp.linkSerial;
 	Link_r( clp.clipSectors );
 }
 
@@ -623,6 +629,7 @@ idClip::idClip
 */
 idClip::idClip( void ) {
 	numClipSectors = 0;
+	linkSerial = 0;
 	clipSectors = NULL;
 	worldBounds.Zero();
 	numRotations = numTranslations = numMotions = numRenderModelTraces = numContents = numContacts = 0;
@@ -731,6 +738,40 @@ void idClip::Shutdown( void ) {
 	}
 
 	clipLinkAllocator.Shutdown();
+}
+
+/*
+===============
+idClip::RestoreLinkOrder
+===============
+*/
+int idClip::CompareLinkAge( idClipModel * const *a, idClipModel * const *b ) {
+	if ( (*a)->savedLinkAge != (*b)->savedLinkAge ) {
+		return (*a)->savedLinkAge > (*b)->savedLinkAge ? -1 : 1;
+	}
+	return (*a)->linkSerial < (*b)->linkSerial ? -1 : 1;
+}
+
+void idClip::RestoreLinkOrder( void ) {
+	idList<idClipModel *> linked;
+
+	linked.SetGranularity( 1024 );
+	for ( int i = 0; i < numClipSectors; i++ ) {
+		for ( clipLink_t *link = clipSectors[i].clipLinks; link; link = link->nextInSector ) {
+			// it is in as many sectors as it touches
+			if ( link->clipModel->clipLinks == link ) {
+				linked.Append( link->clipModel );
+			}
+		}
+	}
+	linked.Sort( CompareLinkAge );
+	for ( int i = 0; i < linked.Num(); i++ ) {
+		linked[i]->Link( *this );
+	}
+	for ( int i = 0; i < linked.Num(); i++ ) {
+		linked[i]->linkSerial = linkSerial - linked[i]->savedLinkAge;
+		linked[i]->savedLinkAge = 0;
+	}
 }
 
 /*

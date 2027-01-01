@@ -154,7 +154,7 @@ void idProjectile::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( thrust_end );
 
 	savefile->WriteRenderLight( renderLight );
-	savefile->WriteInt( (int)lightDefHandle );
+	savefile->WriteInt( lightDefHandle != -1 ? 0 : -1 );
 	savefile->WriteVec3( lightOffset );
 	savefile->WriteInt( lightStartTime );
 	savefile->WriteInt( lightEndTime );
@@ -221,10 +221,7 @@ void idProjectile::Restore( idRestoreGame *savefile ) {
 		quake4Aside = Quake4AsideAt( gameLocal.time );
 	}
 
-	if ( smokeFly != NULL ) {
-		idVec3 dir;
-		dir = physicsObj.GetLinearVelocity();
-		dir.NormalizeFast();
+	if ( smokeFly != NULL && savefile->GetInternalSavegameVersion() < 2 ) {		// the smoke is saved since
 		gameLocal.smokeParticles->EmitSmoke( smokeFly, gameLocal.time, gameLocal.random.RandomFloat(), GetPhysics()->GetOrigin(), GetPhysics()->GetAxis(), timeGroup);
 	}
 
@@ -2383,11 +2380,11 @@ void idBFGProjectile::Save( idSaveGame *savefile ) const {
 	for ( i = 0; i < beamTargets.Num(); i++ ) {
 		beamTargets[i].target.Save( savefile );
 		savefile->WriteRenderEntity( beamTargets[i].renderEntity );
-		savefile->WriteInt( beamTargets[i].modelDefHandle );
+		savefile->WriteInt( beamTargets[i].modelDefHandle != -1 ? 0 : -1 );
 	}
 
 	savefile->WriteRenderEntity( secondModel );
-	savefile->WriteInt( secondModelDefHandle );
+	savefile->WriteInt( secondModelDefHandle != -1 ? 0 : -1 );
 	savefile->WriteInt( nextDamageTime );
 	savefile->WriteString( damageFreq );
 }

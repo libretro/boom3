@@ -536,3 +536,81 @@ idRenderModelDecal::WriteToDemoFile
 void idRenderModelDecal::WriteToDemoFile( idDemoFile *f ) const {
 	// FIXME: implement
 }
+
+/*
+====================
+idRenderModelDecal::WriteToSaveGame
+====================
+*/
+void idRenderModelDecal::WriteToSaveGame( const idRenderModelDecal *decals, idFile *f ) {
+	int i;
+
+	for ( const idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		if ( !d->material || !d->tri.numIndexes ) {
+			continue;
+		}
+		f->WriteInt( d->tri.numVerts );
+		f->WriteInt( d->tri.numIndexes );
+		f->WriteString( d->material->GetName() );
+		for ( i = 0; i < d->tri.numVerts; i++ ) {
+			const idDrawVert &v = d->tri.verts[i];
+			f->WriteVec3( v.xyz );
+			f->WriteVec2( v.st );
+			f->Write( v.color, sizeof( v.color ) );
+			f->WriteFloat( d->vertDepthFade[i] );
+		}
+		for ( i = 0; i < d->tri.numIndexes; i++ ) {
+			f->WriteInt( d->tri.indexes[i] );
+			f->WriteInt( d->indexStartTime[i] );
+		}
+	}
+	f->WriteInt( 0 );
+}
+
+/*
+====================
+idRenderModelDecal::ReadFromSaveGame
+====================
+*/
+idRenderModelDecal *idRenderModelDecal::ReadFromSaveGame( idFile *f ) {
+	idRenderModelDecal *first = NULL, **link = &first;
+	idStr name;
+	int i, num;
+
+	for ( ; ; ) {
+		int numIndexes = 0;
+
+		num = 0;
+		f->ReadInt( num );
+		if ( num <= 0 ) {
+			break;
+		}
+		f->ReadInt( numIndexes );
+		if ( num > MAX_DECAL_VERTS || numIndexes < 0 || numIndexes > MAX_DECAL_INDEXES ) {
+			common->Error( "idRenderModelDecal::ReadFromSaveGame: %i vertices, %i indexes", num, numIndexes );
+		}
+		f->ReadString( name );
+
+		idRenderModelDecal *d = Alloc();
+		*link = d;
+		link = &d->nextDecal;
+		d->material = declManager->FindMaterial( name );
+		d->tri.numVerts = num;
+		d->tri.numIndexes = numIndexes;
+		for ( i = 0; i < num; i++ ) {
+			idDrawVert &v = d->tri.verts[i];
+			memset( &v, 0, sizeof( v ) );
+			f->ReadVec3( v.xyz );
+			f->ReadVec2( v.st );
+			f->Read( v.color, sizeof( v.color ) );
+			f->ReadFloat( d->vertDepthFade[i] );
+		}
+		for ( i = 0; i < numIndexes; i++ ) {
+			int index = 0;
+			f->ReadInt( index );
+			f->ReadInt( d->indexStartTime[i] );
+			d->tri.indexes[i] = ( index >= 0 && index < num ) ? index : 0;
+		}
+	}
+	return first;
+}

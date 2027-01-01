@@ -245,7 +245,7 @@ public:
 	virtual void			WriteStreamState( idFile *f );
 	virtual void			ArmPendingStreamState( idFile *f );
 	void					FreePendingStreamState( void );
-	void					InitPendingStreamState( void ) { pendSinc = NULL; pendSincSize = 0; pendCarryFrames = 0; }
+	void					InitPendingStreamState( void ) { pendSinc = NULL; pendSincSize = 0; pendCarryFrames = 0; pendSourceFrame = 0; }
 	virtual int				GetLastDecodeTime( void ) const;
 
 	void					Clear( void );
@@ -258,6 +258,8 @@ private:
 	int						lastFormat;			// last format being decoded
 	idSoundSample *			lastSample;			// last sample being decoded
 	int						lastSampleOffset;	// last offset into the decoded sample
+	uint64_t				sourceFrame;		// that the stream is at
+	uint64_t				pendSourceFrame;	// that of a restored state
 	int						lastDecodeTime;		// last time decoding sound
 
 	void *					atHandle;			// libretro-common audio_transfer OGG handle
@@ -560,6 +562,7 @@ void idSampleDecoderLocal::Clear( void ) {
 	lastFormat = WAVE_FORMAT_TAG_PCM;
 	lastSample = NULL;
 	lastSampleOffset = 0;
+	sourceFrame = 0;
 	lastDecodeTime = 0;
 	atHandle = NULL;
 	rsHandle = NULL;
@@ -618,8 +621,9 @@ fractional-time phase plus the carried-over output frames: a fresh
 resampler starts its output grid at phase zero for an arbitrary offset,
 permanently shifting the resampled voice's subsample alignment. Writing
 that state and re-applying it right after the seek's own reset makes the
-restored stream continue bit-exactly. The vorbis side needs nothing: the
-seek is sample-exact, so the PCM feed equals the continuous timeline's.
+restored stream continue bit-exactly. Of the vorbis side it is the frame
+that is read next: the resampler is fed a little ahead of what it has put
+out, so the offset of the output does not say. The seek is sample-exact.
 ====================
 */
 void idSampleDecoderLocal::WriteStreamState( idFile *f ) {
@@ -638,6 +642,7 @@ void idSampleDecoderLocal::WriteStreamState( idFile *f ) {
 	sinc_resampler.state( rsHandle, tmp, sz, 0 );
 	f->Write( tmp, sz );
 	Mem_Free( tmp );
+	f->WriteInt( (int)sourceFrame );
 	f->WriteInt( rsCarryFrames );
 	if ( rsCarryFrames > 0 ) {
 		f->Write( rsCarry, rsCarryFrames * 2 * sizeof( float ) );
@@ -671,6 +676,9 @@ void idSampleDecoderLocal::ArmPendingStreamState( idFile *f ) {
 	pendSincSize = sz;
 	f->Read( pendSinc, sz );
 	int cf = 0;
+	f->ReadInt( cf );
+	pendSourceFrame = cf;
+	cf = 0;
 	f->ReadInt( cf );
 	if ( cf > 0 && cf <= RESAMPLE_CARRY_FRAMES ) {
 		f->Read( pendCarry, cf * 2 * sizeof( float ) );
@@ -884,6 +892,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 				failed = true;
 				return 0;
 			}
+			srcFrame = 0;
 			/* Warn once per sample: at a loop boundary this would otherwise
 			 * repeat every wrap, for as long as the sound plays. */
 			if ( !warnedSeekWrap ) {
@@ -902,6 +911,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 		   same rate pair at memset cost (the pool's adoption reset), or a
 		   fresh init on a pool miss.
 		*/
+		sourceFrame = srcFrame;
 		rsCarryFrames = 0;
 		if ( rsHandle != NULL ) {
 			RsPool_Retire( rsHandle, rsSrcRate, rsDstRate );
@@ -1002,6 +1012,10 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 					memcpy( rsCarry, pendCarry, pendCarryFrames * 2 * sizeof( float ) );
 					rsCarryFrames = pendCarryFrames;
 				}
+				if ( pendSourceFrame != sourceFrame
+						&& audio_transfer_seek( atHandle, AUDIO_TYPE_VORBIS, pendSourceFrame ) ) {
+					sourceFrame = pendSourceFrame;
+				}
 				Mem_Free( pendSinc );
 				pendSinc = NULL;
 				pendSincSize = 0;
@@ -1055,6 +1069,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 					streamEnded = true;
 					break;
 				}
+				sourceFrame += framesGot;
 
 				/* the resampler works on interleaved stereo; widen mono */
 				if ( ch == 1 ) {

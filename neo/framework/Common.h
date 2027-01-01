@@ -272,6 +272,10 @@ extern bool				com_quake4;
 
 // render-side sub-tic fraction from the deterministic clock (see Common.cpp)
 float Com_GetTicFraction( void );
+// how far into a tic that is, for a savestate
+void Com_SetTicNumber( int tic );
+int  Com_GetTicPhase( void );
+void Com_SetTicPhase( int phase );
 void Com_SetFrameSchedule( int framerateHz );
 
 /* Startup, one step per call, so a caller that must return promptly can

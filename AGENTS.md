@@ -323,6 +323,30 @@ head of the rebuilt state (every entity and thread, by class, in order)
 equals the restored one. Anything written to the state uninitialised, or
 a clock the restore does not carry, shows there or under UBSan.
 
+More than that, a run that is restored goes on as it did the first time:
+the same pictures, and the same sound but for the last bit of a sample
+(where an Ogg stream is entered in its middle). `tools/vk_host` checks it:
+`states=520,120,1 wander=230,3` takes a state ahead of frame 520 while it
+plays by itself, runs 120 frames, restores it, runs them again with the
+same input and exits 3 if a picture or the sound differs. Try several
+frames and seeds, and `doom_framerate=120` with an odd frame, which is one
+in between two tics. What is left of a difference is the order lights are
+drawn in: a few pixels of a few steps. So:
+
+- A new member of a class of the game is in its `Save` and `Restore`, or is
+  worked out anew by every tic. Anything that draws a random number for a
+  while (blood, smoke) makes all that comes after it different if it is not.
+- `Restore` reads; it does not start anything, wake an entity or draw a
+  random number.
+- A handle of the renderer is another one after a restore: saved is whether
+  there is one. A time of the screen's clock is saved as how long ago it was.
+- Taking a state changes nothing. It may be asked for at every frame.
+- A savegame file is another matter where the two differ
+  (`retro_savestate_active`, `retro_savestate_input`): it is entered as a
+  level is, with the keys let go and a message on the hud.
+- What is new in the format is read from `INTERNAL_SAVEGAME_VERSION` 2 on;
+  the next addition is a 3, and older ones still load.
+
 The core has a state from its first frame on. With no map up
 `retro_serialize_size` is not 0: the state is the menu's, and restoring
 it ends the running game and returns to the menu. A 0 there is read by

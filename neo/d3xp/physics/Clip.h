@@ -129,6 +129,8 @@ private:
 	int						renderModelHandle;		// render model def handle
 
 	struct clipLink_s *		clipLinks;				// links into sectors
+	long long				linkSerial;				// clip.linkSerial when it was linked last
+	int						savedLinkAge;			// how many had been linked since, in what was restored
 	int						touchCount;
 
 	void					Init( void );			// initialize
@@ -260,6 +262,10 @@ public:
 	void					Init( void );
 	void					Shutdown( void );
 
+							// what is in a sector is found the last linked first: once a
+							// savegame is read, all are linked again in the order they were
+	void					RestoreLinkOrder( void );
+
 	// clip versus the rest of the world
 	bool					Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
 								const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity );
@@ -312,7 +318,10 @@ public:
 	bool					DrawModelContactFeature( const contactInfo_t &contact, const idClipModel *clipModel, int lifetime ) const;
 
 private:
+	static int				CompareLinkAge( idClipModel * const *a, idClipModel * const *b );
+
 	int						numClipSectors;
+	long long				linkSerial;				// how many times a clip model was linked
 	struct clipSector_s *	clipSectors;
 	idBounds				worldBounds;
 	idClipModel				temporaryClipModel;

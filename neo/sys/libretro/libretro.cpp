@@ -998,7 +998,18 @@ static int analog_deadzone = (int)(0.15f * ANALOG_RANGE);
 
 extern void Key_Event(int button, int val);
 extern void Mouse_Event(int x, int y);
-static uint32_t old_ret; // button bitmask from previous frame (bit 15 = R3, so keep it unsigned/wide)
+
+/* What the frontend's input was a frame ago, which the events are made from
+ * the changes of.  A savestate has it too: what is held in it and is not any
+ * more is let go of the frame after it was restored. */
+static struct {
+   uint32_t pad;          /* bit 15 = R3, so keep it unsigned/wide */
+   bool     mouse[5];
+   bool     kb[256];
+   bool     kb_shift;
+   float    look_mouse[2]; /* too small a part of a turn to be made yet: x, y */
+   float    look_stick[2];
+} input_seen;
 
 typedef struct {
    struct retro_input_descriptor desc[GP_MAXBINDS];
@@ -1022,7 +1033,6 @@ static gp_layout_t kb_mouse = {
    },
 };
 
-static bool kb_mouse_btn[5] = { false, false, false, false, false };
 static const int kb_mouse_keys[5] = {
     K_MOUSE1, K_MOUSE2, K_MOUSE3, K_MOUSE4, K_MOUSE5
 };
@@ -3837,102 +3847,102 @@ void Sys_SetKeys(){
 			}
 
 			// D-Pad
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_UP)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_UP)))
 				Key_Event(K_JOY_DPAD_UP, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_UP)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_UP)))
 				Key_Event(K_JOY_DPAD_UP, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)))
 				Key_Event(K_JOY_DPAD_DOWN, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)))
 				Key_Event(K_JOY_DPAD_DOWN, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)))
 				Key_Event(K_JOY_DPAD_LEFT, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)))
 				Key_Event(K_JOY_DPAD_LEFT, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)))
 				Key_Event(K_JOY_DPAD_RIGHT, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)))
 				Key_Event(K_JOY_DPAD_RIGHT, 0);
 
 			// Face buttons - A and B need to be reversed for menu actions
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_B)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_B)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_B)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_B)))
 				Key_Event(K_JOY_BTN_SOUTH, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_B)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_B)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_B)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_B)))
 				Key_Event(K_JOY_BTN_SOUTH, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_A)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_A)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_A)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_A)))
 				Key_Event(K_JOY_BTN_EAST, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_A)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_A)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_A)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_A)))
 				Key_Event(K_JOY_BTN_EAST, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_X)))
 				Key_Event(K_JOY_BTN_NORTH, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_X)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_X)))
 				Key_Event(K_JOY_BTN_NORTH, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_Y)))
 				Key_Event(K_JOY_BTN_WEST, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_Y)))
 				Key_Event(K_JOY_BTN_WEST, 0);
 
 			// Shoulders
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_L)))
 				Key_Event(K_JOY_BTN_LSHOULDER, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_L)))
 				Key_Event(K_JOY_BTN_LSHOULDER, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_R)))
 				Key_Event(K_JOY_BTN_RSHOULDER, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_R)))
 				Key_Event(K_JOY_BTN_RSHOULDER, 0);
 
 			// Triggers
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_L2)))
 			{
 				Key_Event(K_JOY_TRIGGER1, 1);
 			}
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_L2)))
 			{
 				Key_Event(K_JOY_TRIGGER1, 0);
 			}
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_R2)))
 			{
 				Key_Event(K_JOY_TRIGGER2, 1);
 			}
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R2)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_R2)))
 			{
 				Key_Event(K_JOY_TRIGGER2, 0);
 			}
 
 			// Stick buttons
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L3)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L3)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_L3)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_L3)))
 				Key_Event(K_JOY_BTN_LSTICK, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L3)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_L3)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_L3)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_L3)))
 				Key_Event(K_JOY_BTN_LSTICK, 0);
 
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_R3)))
 				Key_Event(K_JOY_BTN_RSTICK, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_R3)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_R3)))
 				Key_Event(K_JOY_BTN_RSTICK, 0);
 
 			// Start is ESCAPE, which the game and its menus answer to
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_START)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_START))) {
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_START)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_START))) {
 				Key_Event(K_ESCAPE, 1);
 				//Key_Event(K_JOY_BTN_START, 1);
-			} else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_START)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_START))) {
+			} else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_START)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_START))) {
 				Key_Event(K_ESCAPE, 0);
 				//Key_Event(K_JOY_BTN_START, 0);
 			}
 
 			/* Select is a pad key with its own bind: TAB, which it used to
 			 * be sent as, is bound to nothing here */
-			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && !(old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)))
+			if ((ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && !(input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)))
 				Key_Event(K_JOY_BTN_BACK, 1);
-			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && (old_ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)))
+			else if (!(ret & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)) && (input_seen.pad & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT)))
 				Key_Event(K_JOY_BTN_BACK, 0);
 
 			/* The left stick moves the player by how far it is pushed: a
@@ -3959,7 +3969,7 @@ void Sys_SetKeys(){
 				UsercmdGen_SetStickMove( forward, right );
 			}
 
-			old_ret = ret;
+			input_seen.pad = ret;
 		}
 		break;
 		case RETRO_DEVICE_KEYBOARD:
@@ -4044,7 +4054,9 @@ void Sys_SetKeys(){
 			{ RETROK_BACKQUOTE, '`'         },
 		};
 		static const int kb_map_size = sizeof(kb_map) / sizeof(kb_map[0]);
-		static bool kb_prev[sizeof(kb_map) / sizeof(kb_map[0])] = {};
+		bool *kb_prev = input_seen.kb;
+		typedef char kb_map_fits[(sizeof(kb_map) / sizeof(kb_map[0]) <= sizeof(input_seen.kb)) ? 1 : -1];
+		(void)sizeof(kb_map_fits);
 
 		for (int i = 0; i < kb_map_size; i++)
 		{
@@ -4053,7 +4065,7 @@ void Sys_SetKeys(){
 			{
 				Key_Event(kb_map[i].doom_key, now ? 1 : 0);
 
-				static bool kb_shift = false;
+				bool &kb_shift = input_seen.kb_shift;
 				if (kb_map[i].retrok == RETROK_LSHIFT || kb_map[i].retrok == RETROK_RSHIFT)
 					kb_shift = now;
 
@@ -4080,10 +4092,10 @@ void Sys_SetKeys(){
 		for (int i = 0; i < 5; i++)
 		{
 			bool now = !!input_cb(port, RETRO_DEVICE_MOUSE, 0, mouse_buttons[i].retro_id);
-			if (now != kb_mouse_btn[i])
+			if (now != input_seen.mouse[i])
 			{
 				Key_Event(mouse_buttons[i].doom_key, now ? 1 : 0);
-				kb_mouse_btn[i] = now;
+				input_seen.mouse[i] = now;
 			}
 		}
 		// Mouse wheel: the frontend reports a one-frame pulse per detent.
@@ -4102,10 +4114,6 @@ void Sys_SetKeys(){
 		}
 	}
 }
-
-/* What was too small a part of a turn to be made yet: x, y */
-static float look_rem_mouse[2];
-static float look_rem_stick[2];
 
 #ifdef BOOM3_VR
 /* The right stick in VR, as Doom3Quest has it: sideways turns, by
@@ -4219,12 +4227,12 @@ void Sys_SetMouse() {
     // precise aiming lost movement entirely at sensitivity < 1 and gained
     // quantization notchiness at any non-integer sensitivity.
     {
-        float fdx = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouse_sensitivity + look_rem_mouse[0];
-        float fdy = effective_invert * input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouse_sensitivity + look_rem_mouse[1];
+        float fdx = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouse_sensitivity + input_seen.look_mouse[0];
+        float fdy = effective_invert * input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouse_sensitivity + input_seen.look_mouse[1];
         int dx = (int)fdx;
         int dy = (int)fdy;
-        look_rem_mouse[0] = fdx - dx;
-        look_rem_mouse[1] = fdy - dy;
+        input_seen.look_mouse[0] = fdx - dx;
+        input_seen.look_mouse[1] = fdy - dy;
         if (dx || dy)
             Mouse_Event(dx, dy);
     }
@@ -4271,12 +4279,12 @@ void Sys_SetMouse() {
     // full step to zero, adding a huge artificial dead band on top of the
     // configured deadzone and making slow analog aiming skip
     {
-        float fx = rsx / (float)slowdown + look_rem_stick[0];
-        float fy = rsy / (float)slowdown + look_rem_stick[1];
+        float fx = rsx / (float)slowdown + input_seen.look_stick[0];
+        float fy = rsy / (float)slowdown + input_seen.look_stick[1];
         int ix = (int)fx;
         int iy = (int)fy;
-        look_rem_stick[0] = fx - ix;
-        look_rem_stick[1] = fy - iy;
+        input_seen.look_stick[0] = fx - ix;
+        input_seen.look_stick[1] = fy - iy;
         if (ix || iy)
             Mouse_Event(ix, iy);
     }
@@ -5007,8 +5015,8 @@ static bool load_game(const char *content)
 	load_rem_acc = 0;
 	load_frame_carry = 0;
 	/* nor is a part of a turn of the last game's made in this one */
-	memset( look_rem_mouse, 0, sizeof( look_rem_mouse ) );
-	memset( look_rem_stick, 0, sizeof( look_rem_stick ) );
+	memset( input_seen.look_mouse, 0, sizeof( input_seen.look_mouse ) );
+	memset( input_seen.look_stick, 0, sizeof( input_seen.look_stick ) );
 	
 	extract_directory(g_rom_dir, content, sizeof(g_rom_dir));
 	
@@ -11189,8 +11197,7 @@ void retro_unload_game(void)
 	// reset for a potential re-load within the same core instance
 	extern void LibRetro_ResetInputQueues(void);
 	LibRetro_ResetInputQueues();
-	old_ret = 0;
-	memset((void*)kb_mouse_btn, 0, sizeof(kb_mouse_btn));
+	memset(&input_seen, 0, sizeof(input_seen));
 	audio_output_float = false;
 	memset(&audio_float_cb, 0, sizeof(audio_float_cb));
 	first_boot = true;
@@ -11224,7 +11231,9 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
  * which already serializes complete game state (entities, scripts, physics,
  * player). SaveGame is synchronous; LoadGame restores synchronously via
  * ExecuteMapChange. retro_savestate_active suppresses all rendering side
- * effects during both. The state buffer is the .save file's bytes.
+ * effects during both. The state buffer is the .save file's bytes, with
+ * the mixer's, the input's and the motion in between two tics behind them:
+ * a restored run goes on with the same pictures and sound.
  *
  * Properties (declared via serialization quirks): variable size per state,
  * endian- and platform-dependent (the savegame format writes native types),
@@ -11232,6 +11241,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
  * Fast in-memory states for run-ahead remain future work.
  */
 extern bool retro_savestate_active;
+extern bool retro_savestate_input;	/* ... and has the input's state with it */
 #define RETRO_STATE_NAME "retro_state"
 
 /*
@@ -11263,7 +11273,7 @@ extern bool retro_savestate_active;
 class RetroSaveStateScope {
 public:
 	RetroSaveStateScope()  { retro_savestate_active = true; }
-	~RetroSaveStateScope() { retro_savestate_active = false; }
+	~RetroSaveStateScope() { retro_savestate_active = retro_savestate_input = false; }
 };
 
 /* The built state lives in the memory file it was serialized into, and
@@ -11274,7 +11284,9 @@ public:
  * buffer for as long as it lives, so the file is what persists. */
 static idFile_Memory retro_state_file( RETRO_STATE_NAME ".save" );
 static int retro_state_len;
-static int retro_state_cache_tic = -1;
+/* the frame it is of: above 60 fps there are frames without a tic, and the
+ * sound and the input go on in them */
+static uint64_t retro_state_frame = (uint64_t)-1;
 
 /* The state of a session with no map up - the main menu, or a map on
  * its way in: it has no game in it, and restoring it ends the game that
@@ -11287,30 +11299,28 @@ static void RetroReleaseState(void)
 {
 	retro_state_file.Clear( true );
 	retro_state_len = 0;
-	retro_state_cache_tic = -1;
+	retro_state_frame = (uint64_t)-1;
 }
 
 static bool RetroBuildState(void)
 {
-	extern volatile int com_ticNumber;
-
 	if (first_boot || game_failed)
 		return false;	// the engine is not up: nothing to describe yet
 
 	/* mapSpawned gates the cache, not the other way round. A cache entry
 	 * describes a spawned map; if there is no longer one, the entry is
-	 * stale no matter what tic it carries, and serving it would hand the
+	 * stale no matter what frame it is of, and serving it would hand the
 	 * frontend a state for a session that has ended. */
 	if (!sessLocal.mapSpawned) {
 		retro_state_file.Clear(false);
 		retro_state_file.Write(retro_menu_state, sizeof(retro_menu_state));
 		retro_state_len = sizeof(retro_menu_state);
-		retro_state_cache_tic = -1;
+		retro_state_frame = (uint64_t)-1;
 		return true;
 	}
 
-	if (retro_state_cache_tic == com_ticNumber && retro_state_len > 0)
-		return true;	// still current: state can only change on a tic
+	if (retro_state_frame == Core_FrameCount() && retro_state_len > 0)
+		return true;	// still current
 
 	// serialize straight into memory: no disk I/O anywhere in this path
 	/* Reuse the file, keeping its allocation: Clear(false) rewinds it
@@ -11340,7 +11350,7 @@ static bool RetroBuildState(void)
 	int stT1 = Core_Milliseconds();
 	if (ok) {
 		/* Append the mixer's DSP section (see WriteDSPState) with a
-		 * trailing [size]['SND2'] footer. LoadGame reads its own chunks
+		 * trailing [size]['SND4'] footer. LoadGame reads its own chunks
 		 * and ignores trailing bytes, so the savegame parser is
 		 * untouched; unserialize locates the section from the footer. */
 		idSoundWorldLocal *sw = static_cast<idSoundWorldLocal *>(soundSystem->GetPlayingSoundWorld());
@@ -11362,12 +11372,27 @@ static bool RetroBuildState(void)
 			 *    only if the restore happens to land on the same
 			 *    accumulator phase as the save.
 			 */
+			/*
+			 * v4: the input ahead of them, with its size behind it.  What is
+			 * held and where the view is turned to go on from there, in place
+			 * of being started afresh as a loaded savegame's are.
+			 */
+			int input = mem.Length();
+			mem.WriteInt((int)sizeof(input_seen));
+			mem.WriteInt((int)doom_devices[0]);
+			mem.WriteInt(framerate);
+			mem.WriteInt(Com_GetTicPhase());
+			mem.WriteInt(com_ticNumber);
+			mem.Write(&input_seen, sizeof(input_seen));
+			usercmdGen->WriteToSavestate(&mem);
+			sessLocal.rw->WriteMotionToSavestate(&mem);
+			mem.WriteInt(mem.Length() - input);
 			mem.WriteInt((int)sample_rate);
 			mem.WriteInt(audio_rem_acc);
 			mem.WriteInt(audio_frame_carry);
 			int payload = mem.Length() - before;
 			mem.WriteInt(payload);
-			mem.WriteInt(0x33444E53);	/* 'SND3' */
+			mem.WriteInt(0x34444E53);	/* 'SND4' */
 		}
 	}
 	/* the audit numbers for the fast-savestate work: what a state build
@@ -11381,7 +11406,7 @@ static bool RetroBuildState(void)
 	}
 
 	retro_state_len = mem.Length();
-	retro_state_cache_tic = com_ticNumber;
+	retro_state_frame = Core_FrameCount();
 	return true;
 }
 
@@ -11411,7 +11436,7 @@ bool retro_unserialize(const void *data_, size_t size)
 		/* a map on its way in cannot be called off from here */
 		if (sessLocal.MapLoadInProgress())
 			return false;
-		retro_state_cache_tic = -1;
+		retro_state_frame = (uint64_t)-1;
 		if (sessLocal.mapSpawned) {
 			try {
 				RetroSaveStateScope guard;
@@ -11437,16 +11462,52 @@ bool retro_unserialize(const void *data_, size_t size)
 	 * commit to loading, the cache describes a game state that is being
 	 * torn down, and that is true whether LoadGame succeeds, returns
 	 * false, or throws. Doing it on the success path only left the throw
-	 * path holding a cache still stamped with the current tic - and
+	 * path holding a cache still stamped with the current frame - and
 	 * RetroBuildState's cache-hit check would then hand the frontend the
 	 * pre-restore state back, after the engine had already dropped to the
 	 * menu. */
-	retro_state_cache_tic = -1;
+	retro_state_frame = (uint64_t)-1;
+
+	/* The section behind the savegame, by its footer: the player is to know
+	 * while he is read if the input comes with him. */
+	const unsigned char *sect = NULL, *input = NULL;
+	int payload = 0, input_len = 0;
+	if (size >= 8) {
+		const unsigned char *bytes = (const unsigned char *)data_;
+		int magic;
+		memcpy(&magic,   bytes + size - 4, 4);
+		memcpy(&payload, bytes + size - 8, 4);
+		/* 'SND2' footers from older builds fail the magic check and are
+		 * skipped cleanly, which is the correct migration: the DSP
+		 * section is same-binary-contract data anyway. */
+		if ((magic == 0x33444E53 || magic == 0x34444E53) && payload > 32 && (size_t)payload <= size - 8) {
+			sect = bytes + size - 8 - payload;
+			if (magic == 0x34444E53) {
+				memcpy(&input_len, sect + payload - 16, 4);
+				if (input_len > (int)(20 + sizeof(input_seen)) && input_len < payload - 16) {
+					int head[2];
+					input = sect + payload - 16 - input_len;
+					memcpy(head, input, sizeof(head));
+					/* what is held on another device is not held on this one */
+					if (head[0] != (int)sizeof(input_seen) || head[1] != (int)doom_devices[0])
+						input = NULL;
+				}
+			}
+		}
+	}
 
 	int stT0 = Core_Milliseconds();
 	bool ok = false;
 	try {
 		RetroSaveStateScope guard;
+		retro_savestate_input = input != NULL;
+		if (input) {
+			/* the clock of what is drawn on the screen rather than in the
+			 * level: under run-ahead it went at twice its speed */
+			int tic;
+			memcpy(&tic, input + 4 * sizeof(int), sizeof(tic));
+			Com_SetTicNumber(tic);
+		}
 		ok = sessLocal.LoadGame(RETRO_STATE_NAME, mem);
 	} catch ( idException &e ) {
 		/* LoadGame owns mem's lifetime through savegameFile and closes it
@@ -11466,17 +11527,19 @@ bool retro_unserialize(const void *data_, size_t size)
 	if (log_cb) log_cb(RETRO_LOG_INFO, "[boom3] state restore: %dms ok=%d\n",
 			Core_Milliseconds() - stT0, (int)ok);
 
-	if (ok && size >= 8) {
+	if (ok && input) {
+		int head[5];
+		memcpy(head, input, sizeof(head));
+		memcpy(&input_seen, input + sizeof(head), sizeof(input_seen));
+		idFile_Memory cmds("input", (const char *)input + sizeof(head) + sizeof(input_seen), input_len - (int)(sizeof(head) + sizeof(input_seen)));
+		if (usercmdGen->ReadFromSavestate(&cmds) && sessLocal.rw)
+			sessLocal.rw->ReadMotionFromSavestate(&cmds);
+		if (head[2] == framerate)
+			Com_SetTicPhase(head[3]);
+	}
+	if (ok) {
 		/* apply the DSP section after LoadGame has rebuilt the emitters */
-		const unsigned char *bytes = (const unsigned char *)data_;
-		int magic, payload;
-		memcpy(&magic,   bytes + size - 4, 4);
-		memcpy(&payload, bytes + size - 8, 4);
-		/* 'SND2' footers from older builds fail the magic check and are
-		 * skipped cleanly, which is the correct migration: the DSP
-		 * section is same-binary-contract data anyway. */
-		if (magic == 0x33444E53 && payload > 12 && (size_t)payload <= size - 8) {
-			const unsigned char *sect = bytes + size - 8 - payload;
+		if (sect) {
 			int rate = 0, remAcc = 0, carry = 0;
 			memcpy(&rate,   sect + payload - 12, 4);
 			memcpy(&remAcc, sect + payload - 8,  4);

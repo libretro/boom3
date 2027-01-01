@@ -242,6 +242,8 @@ public:
 		if ( len > 0 ) {
 			data.Fill( ' ', len );
 			savefile->Read( &data[0], len );
+		} else {
+			data.Clear();
 		}
 	}
 

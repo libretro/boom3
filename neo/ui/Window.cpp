@@ -3943,6 +3943,8 @@ void idWindow::FixupTransitions() {
 					transitions[i].data = &dw->win->matColor;
 				} else if ( transitions[i].offset == (ptrdiff_t)&this->foreColor - (ptrdiff_t)this ) {
 					transitions[i].data = &dw->win->foreColor;
+				} else if ( transitions[i].offset == (ptrdiff_t)&this->hoverColor - (ptrdiff_t)this ) {
+					transitions[i].data = &dw->win->hoverColor;
 				} else if ( transitions[i].offset == (ptrdiff_t)&this->borderColor - (ptrdiff_t)this ) {
 					transitions[i].data = &dw->win->borderColor;
 				} else if ( transitions[i].offset == (ptrdiff_t)&this->textScale - (ptrdiff_t)this ) {
@@ -3956,23 +3958,24 @@ void idWindow::FixupTransitions() {
 				}
 				//#modified-fva; END
 			} else {
-				if ( transitions[i].offset == (ptrdiff_t)&this->rect - (ptrdiff_t)this ) {
+				// (a simple window has them elsewhere than a window does)
+				if ( transitions[i].offset == (ptrdiff_t)&dw->simp->rect - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->rect;
-				} else if ( transitions[i].offset == (ptrdiff_t)&this->backColor - (ptrdiff_t)this ) {
+				} else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->backColor - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->backColor;
-				} else if ( transitions[i].offset == (ptrdiff_t)&this->matColor - (ptrdiff_t)this ) {
+				} else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->matColor - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->matColor;
-				} else if ( transitions[i].offset == (ptrdiff_t)&this->foreColor - (ptrdiff_t)this ) {
+				} else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->foreColor - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->foreColor;
-				} else if ( transitions[i].offset == (ptrdiff_t)&this->borderColor - (ptrdiff_t)this ) {
+				} else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->borderColor - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->borderColor;
-				} else if ( transitions[i].offset == (ptrdiff_t)&this->textScale - (ptrdiff_t)this ) {
+				} else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->textScale - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->textScale;
-				} else if ( transitions[i].offset == (ptrdiff_t)&this->rotate - (ptrdiff_t)this ) {
+				} else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->rotate - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->rotate;
 				}
 				//#modified-fva; BEGIN
-				else if ( transitions[i].offset == (ptrdiff_t)&this->cstAnchorFactor - (ptrdiff_t)this ) {
+				else if ( transitions[i].offset == (ptrdiff_t)&dw->simp->cstAnchorFactor - (ptrdiff_t)dw->simp ) {
 					transitions[i].data = &dw->simp->cstAnchorFactor;
 				}
 				//#modified-fva; END

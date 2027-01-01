@@ -502,10 +502,10 @@ protected:
 	const char *			Quake4Evade( int action );
 	idStr					Quake4Gun( int action ) const;
 	void					Quake4Circle( idVec3 &vel );
-	int						quake4HitTime;		// all that hits it in one frame is one hit; not saved
+	int						quake4HitTime;		// all that hits it in one frame is one hit
 	int						quake4HitSum;
-	int						quake4SeenTime;		// has only just seen an enemy until then; not saved
-	int						quake4Burst;		// so many more times what it does now; not saved
+	int						quake4SeenTime;		// has only just seen an enemy until then
+	int						quake4Burst;		// so many more times what it does now
 	int						quake4BurstAction;
 	bool					Quake4PartHit( int damage, int location );
 	bool					Quake4Split( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );

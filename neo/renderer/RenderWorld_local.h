@@ -104,6 +104,12 @@ public:
 	virtual void			ProjectDecal( qhandle_t entityHandle, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime );
 	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material );
 	virtual void			RemoveDecals( qhandle_t entityHandle );
+	virtual void			WriteMarksToSaveGame( qhandle_t entityHandle, idFile *f ) const;
+	virtual void			ReadMarksFromSaveGame( qhandle_t entityHandle, idFile *f );
+	virtual void			WriteMotionToSavestate( idFile *f ) const;
+	virtual void			ReadMotionFromSavestate( idFile *f );
+	virtual void			WriteWorldMarksToSaveGame( idFile *f ) const;
+	virtual void			ReadWorldMarksFromSaveGame( idFile *f );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
 	virtual	void			RenderScene( const renderView_t *renderView );

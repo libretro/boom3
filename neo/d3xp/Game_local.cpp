@@ -615,8 +615,6 @@ void idGameLocal::SaveGame( idFile *f ) {
 
 	savegame.WriteString( sessionCommand );
 
-	// FIXME: save smoke particles
-
 	savegame.WriteInt( cinematicSkipTime );
 	savegame.WriteInt( cinematicStopTime );
 	savegame.WriteInt( cinematicMaxSkipTime );
@@ -702,6 +700,10 @@ void idGameLocal::SaveGame( idFile *f ) {
 	if ( quake4Effects ) {
 		quake4Effects->Save( &savegame );
 	}
+
+	// (since INTERNAL_SAVEGAME_VERSION 2)
+	smokeParticles->Save( &savegame );
+	savegame.WriteWorldMarks();
 
 	savegame.Close();
 }
@@ -1852,8 +1854,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		savegame.ReadFloat( globalShaderParms[ i ] );
 	}
 
-	savegame.ReadInt( i );
-	random.SetSeed( i );
+	int seed;
+	savegame.ReadInt( seed );
 
 	savegame.ReadObject( reinterpret_cast<idClass *&>( frameCommandThread ) );
 
@@ -1865,8 +1867,6 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// testFx = "<NULL>"
 
 	savegame.ReadString( sessionCommand );
-
-	// FIXME: save smoke particles
 
 	savegame.ReadInt( cinematicSkipTime );
 	savegame.ReadInt( cinematicStopTime );
@@ -1980,7 +1980,25 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		quake4Effects->Restore( &savegame );
 	}
 
+	if ( savegame.GetInternalSavegameVersion() >= 2 ) {
+		smokeParticles->Restore( &savegame );
+		savegame.ReadWorldMarks();
+	}
+
+	// (before there is a player: it puts things of its own on his hud)
+	mpGame.Reset();
+
+	mpGame.Precache();
+
 	savegame.RestoreObjects();
+
+	clip.RestoreLinkOrder();
+
+	for ( i = 0; i < numClients; i++ ) {
+		if ( entities[ i ] && entities[ i ]->IsType( idPlayer::Type ) ) {
+			static_cast<idPlayer *>( entities[ i ] )->RestoreFocus();
+		}
+	}
 
 	if ( quake4Effects ) {
 		quake4Effects->RestoreSounds();
@@ -1994,14 +2012,13 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	restoreVisualsList = savegame.GetPendingVisuals();
 	restoreVisualsIndex = 0;
 
-	mpGame.Reset();
-
-	mpGame.Precache();
-
 	CacheLevelMedia();
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
+
+	// some of what is restored draws a number on the way
+	random.SetSeed( seed );
 
 	gamestate = GAMESTATE_ACTIVE;
 
@@ -2027,8 +2044,7 @@ bool idGameLocal::RestoreVisualsStep( int maxEntities ) {
 		idEntity *ent = restoreVisualsList[ restoreVisualsIndex ];
 		restoreVisualsIndex++;
 		if ( ent ) {
-			ent->UpdateVisuals();
-			ent->Present();
+			ent->RestoreVisuals();
 		}
 		if ( ++done >= maxEntities ) {
 			break;

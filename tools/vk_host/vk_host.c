@@ -34,6 +34,14 @@
  * of it each frame brings, and a hash of that.  HOST_SYS_DIR in the
  * environment is dir= too.
  *
+ * states=<n>,<len>,<laps> takes a state ahead of frame n, runs len frames,
+ * restores it and runs them again, laps times.  Each time round is held
+ * against the first: how many of its pictures and blocks of sound differ,
+ * and from which frame on, and the host exits 3 if any does.  ahead=<n> is a frontend's run-ahead from frame n
+ * on: a state, a frame nobody sees or hears, and the state back ahead of
+ * every one.  What it prints is to be what a run without it prints.  Both
+ * tell what a state and a restore cost.  ahead=<n>,1 is the state alone.
+ *
  * slow=<ms> tells of every frame that took the main thread more processor
  * time than that, and where it was, sampled every quarter of a
  * millisecond: the innermost frames of the core as offsets into it, for
@@ -617,10 +625,71 @@ static void write_ppm(const char *path, unsigned w, unsigned h)
    fclose(f);
 }
 
+/* states= and ahead= */
+#define STATE_FRAMES 1024
+static int states_at = -1, states_len, states_laps, states_lap;
+static int ahead_from = -1, ahead_state_only;
+static int states_failed;
+static int state_hidden;              /* a frame that is run and not shown */
+static unsigned long state_picture[STATE_FRAMES][2];   /* the first lap's */
+static int16_t *state_sound[STATE_FRAMES];
+static size_t state_sound_len[STATE_FRAMES];
+static int state_differs[2], state_first[2], state_sound_max;
+
+static void state_differ(int what)
+{
+   if (!state_differs[what]++)
+      state_first[what] = frame_index;
+}
+
+static void state_saw_picture(unsigned long a, unsigned long b)
+{
+   const int f = frame_index - states_at;
+   if (f < 0 || f >= states_len)
+      return;
+   if (!states_lap)
+   {
+      state_picture[f][0] = a;
+      state_picture[f][1] = b;
+   }
+   else if (state_picture[f][0] != a || state_picture[f][1] != b)
+      state_differ(0);
+}
+
+/* A streamed sound is decoded from another point after a restore, and its
+ * last bit of a float with it: by one is the same. */
+static void state_saw_sound(const int16_t *d, size_t frames)
+{
+   const int f = frame_index - states_at;
+   int most = 0;
+   size_t i;
+   if (f < 0 || f >= states_len)
+      return;
+   if (!states_lap)
+   {
+      state_sound[f]     = (int16_t *)realloc(state_sound[f], frames * 4 + 1);
+      state_sound_len[f] = frames;
+      memcpy(state_sound[f], d, frames * 4);
+      return;
+   }
+   if (frames != state_sound_len[f])
+      most = 65535;
+   for (i = 0; i < frames * 2 && most < 65535; i++)
+   {
+      const int e = abs((int)d[i] - state_sound[f][i]);
+      most = e > most ? e : most;
+   }
+   state_sound_max = most > state_sound_max ? most : state_sound_max;
+   if (most > 1)
+      state_differ(1);
+}
+
 static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 {
    char hash[17];
    (void)pitch;
+   if (state_hidden)
+      return;
    if (data != RETRO_HW_FRAME_BUFFER_VALID)
       return;
    presented++;
@@ -635,6 +704,13 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
    {
       fprintf(stderr, "vk_host: frame %d: nothing to read back\n", frame_index);
       return;
+   }
+   if (states_at >= 0)
+   {
+      unsigned long a, b;
+      hash_frame(hash);
+      if (sscanf(hash, "%8lx%8lx", &a, &b) == 2)
+         state_saw_picture(a, b);
    }
    if (frame_index >= print_from)
    {
@@ -671,22 +747,26 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
 
 /* sound=1: how much of the sound each frame brings, and a hash of it */
 static int print_sound;
-static void sound_line(const int16_t *d, size_t frames)
+static unsigned long sound_hash(const int16_t *d, size_t frames)
 {
    unsigned long hash = 2166136261ul;
    size_t i;
    for (i = 0; i < frames * 2; i++)
       hash = ((hash ^ (unsigned long)(uint16_t)d[i]) * 16777619ul) & 0xfffffffful;
-   printf("sound %d %lu %08lx\n", frame_index, (unsigned long)frames, hash);
+   return hash;
 }
 /* pcm=<path>: what the core plays, as raw 16 bit stereo */
 static FILE *pcm_file;
 static size_t audio_batch(const int16_t *d, size_t frames)
 {
+   if (state_hidden)
+      return frames;
    if (pcm_file)
       fwrite(d, 4, frames, pcm_file);
    if (print_sound)
-      sound_line(d, frames);
+      printf("sound %d %lu %08lx\n", frame_index, (unsigned long)frames, sound_hash(d, frames));
+   if (states_at >= 0)
+      state_saw_sound(d, frames);
    return frames;
 }
 static void audio_sample(int16_t l, int16_t r) { (void)l; (void)r; }
@@ -1052,6 +1132,13 @@ int main(int argc, char **argv)
    bool (*r_load)(const struct retro_game_info *);
    void (*r_av)(struct retro_system_av_info *);
    void (*r_run)(void);
+   size_t (*r_state_size)(void);
+   bool (*r_state)(void *, size_t);
+   bool (*r_restore)(const void *, size_t);
+   void *state      = NULL;
+   size_t state_len = 0;
+   double state_ms = 0.0, restore_ms = 0.0, restore_max = 0.0;
+   long states_taken = 0, states_restored = 0;
    void (*r_unload)(void);
    void (*r_deinit)(void);
 
@@ -1103,6 +1190,14 @@ int main(int argc, char **argv)
          slow_ms = atof(eq + 1);
       else if (!strcmp(argv[i], "device"))
          pad_device = (unsigned)atoi(eq + 1);
+      else if (!strcmp(argv[i], "states"))
+      {
+         sscanf(eq + 1, "%d,%d,%d", &states_at, &states_len, &states_laps);
+         if (states_len > STATE_FRAMES)
+            states_len = STATE_FRAMES;
+      }
+      else if (!strcmp(argv[i], "ahead"))
+         sscanf(eq + 1, "%d,%d", &ahead_from, &ahead_state_only);
       else if (!strcmp(argv[i], "wander"))
          sscanf(eq + 1, "%d,%u", &wander_from, &wander_seed);
       else if (!strcmp(argv[i], "stick"))
@@ -1142,6 +1237,9 @@ int main(int argc, char **argv)
    *(void **)&r_load   = dlsym(so, "retro_load_game");
    *(void **)&r_av     = dlsym(so, "retro_get_system_av_info");
    *(void **)&r_run    = dlsym(so, "retro_run");
+   *(void **)&r_state_size = dlsym(so, "retro_serialize_size");
+   *(void **)&r_state      = dlsym(so, "retro_serialize");
+   *(void **)&r_restore    = dlsym(so, "retro_unserialize");
    *(void **)&r_unload = dlsym(so, "retro_unload_game");
    *(void **)&r_deinit = dlsym(so, "retro_deinit");
 
@@ -1210,6 +1308,57 @@ int main(int argc, char **argv)
          double began = slow_ms > 0.0 ? slow_now() : 0.0;
          slow_other = 0.0;
          slow_count = 0;
+         if (     (states_at >= 0 && !states_lap && frame_index == states_at)
+               || (ahead_from >= 0 && frame_index >= ahead_from))
+         {
+            double t = slow_now();
+            state_len = r_state_size();
+            state     = realloc(state, state_len + 1);
+            if (!r_state(state, state_len))
+            {
+               fprintf(stderr, "vk_host: no state ahead of frame %d\n", frame_index);
+               return 3;
+            }
+            state_ms += slow_now() - t;
+            states_taken++;
+         }
+         if (     (ahead_from >= 0 && frame_index >= ahead_from && !ahead_state_only)
+               || (states_at >= 0 && states_laps > 0 && frame_index == states_at + states_len))
+         {
+            double t;
+            if (ahead_from >= 0)
+            {
+               state_hidden = 1;
+               r_run();
+               state_hidden = 0;
+            }
+            t = slow_now();
+            if (!r_restore(state, state_len))
+            {
+               fprintf(stderr, "vk_host: the state was refused at frame %d\n", frame_index);
+               return 3;
+            }
+            t = slow_now() - t;
+            restore_ms += t;
+            restore_max = t > restore_max ? t : restore_max;
+            states_restored++;
+            if (states_at >= 0)
+            {
+               if (states_lap)
+               {
+                  printf("lap %d: %d pictures differ, from frame %d; %d of sound, from frame %d, by %d at the most\n",
+                        states_lap, state_differs[0], state_first[0], state_differs[1], state_first[1], state_sound_max);
+                  if (state_differs[0] || state_differs[1])
+                     states_failed = 1;
+                  state_sound_max = 0;
+               }
+               memset(state_differs, 0, sizeof(state_differs));
+               state_first[0] = state_first[1] = -1;
+               frame_index = states_at;
+               if (++states_lap > states_laps)
+                  break;
+            }
+         }
          r_run();
          if (slow_ms > 0.0)
          {
@@ -1222,6 +1371,10 @@ int main(int argc, char **argv)
                   (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
       }
 
+      if (states_taken)
+         fprintf(stderr, "vk_host: a state of %lu bytes in %.2f ms, a restore in %.2f ms, %.2f at the most\n",
+               (unsigned long)state_len, state_ms / states_taken,
+               states_restored ? restore_ms / states_restored : 0.0, restore_max);
       if (ppm_path && presented && !shots)
          write_ppm(ppm_path, frame_w, frame_h);
       if (shutdown_asked)
@@ -1235,6 +1388,11 @@ int main(int argc, char **argv)
       r_unload();
       r_deinit();
       free_device();
+      if (states_failed)
+      {
+         fprintf(stderr, "vk_host: a restored state did not go on as it was\n");
+         return 3;
+      }
       if (draw_path_pipelines < 0)
       {
          fprintf(stderr, "vk_host: the core did not report its draw path pipelines\n");

@@ -356,13 +356,13 @@ void idWeapon::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( brassDelay );
 	savefile->WriteString( icon );
 
-	savefile->WriteInt( guiLightHandle );
+	savefile->WriteInt( guiLightHandle >= 0 ? 0 : -1 );
 	savefile->WriteRenderLight( guiLight );
 
-	savefile->WriteInt( muzzleFlashHandle );
+	savefile->WriteInt( muzzleFlashHandle >= 0 ? 0 : -1 );
 	savefile->WriteRenderLight( muzzleFlash );
 
-	savefile->WriteInt( worldMuzzleFlashHandle );
+	savefile->WriteInt( worldMuzzleFlashHandle >= 0 ? 0 : -1 );
 	savefile->WriteRenderLight( worldMuzzleFlash );
 
 	savefile->WriteVec3( flashColor );
@@ -418,7 +418,7 @@ void idWeapon::Save( idSaveGame *savefile ) const {
 
 	savefile->WriteInt( lastAttack );
 
-	savefile->WriteInt( nozzleGlowHandle );
+	savefile->WriteInt( nozzleGlowHandle != -1 ? 0 : -1 );
 	savefile->WriteRenderLight( nozzleGlow );
 
 	savefile->WriteVec3( nozzleGlowColor );
@@ -459,7 +459,7 @@ void idWeapon::Save( idSaveGame *savefile ) const {
 		savefile->WriteBool( light->active );
 		savefile->WriteInt( light->startTime );
 		savefile->WriteJoint( light->joint );
-		savefile->WriteInt( light->lightHandle );
+		savefile->WriteInt( light->lightHandle != -1 ? 0 : -1 );
 		savefile->WriteRenderLight( light->light );
 	}
 }

@@ -2373,6 +2373,7 @@ idSessionLocal::SaveGame
 // UpdateScreen draws), since libretro HW-render GL is only valid inside
 // retro_run's render phase
 bool retro_savestate_active = false;
+bool retro_savestate_input = false;
 
 bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* saveFileName, idFile *overrideFile ) {
 #ifdef	ID_DEDICATED
@@ -2549,7 +2550,11 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		game->SaveMessage();
 	}
 
-	syncNextGameFrame = true;
+	// writing a savegame takes its time. A savestate is not to change anything:
+	// in a frame in between two tics this is a tic that was not due
+	if ( !retro_savestate_active ) {
+		syncNextGameFrame = true;
+	}
 
 
 	return true;
@@ -2701,7 +2706,7 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 		mapSpawnData.syncedCVars.Clear();
 		mapSpawnData.syncedCVars = *cvarSystem->MoveCVarsToDict( CVAR_NETWORKSYNC );
 
-		mapSpawnData.mapSpawnUsercmd[0] = usercmdGen->TicCmd( latchedTicNumber );
+		mapSpawnData.mapSpawnUsercmd[0] = usercmdGen->TicCmd( com_ticNumber );		// (a savestate's: latchedTicNumber is not yet)
 		// make sure no buttons are pressed
 		mapSpawnData.mapSpawnUsercmd[0].buttons = 0;
 
