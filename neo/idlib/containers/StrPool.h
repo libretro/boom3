@@ -63,7 +63,7 @@ private:
 
 class idStrPool {
 public:
-						idStrPool() { caseSensitive = true; }
+						idStrPool() : poolHash( 8192, 1024 ) { caseSensitive = true; }
 
 	void				SetCaseSensitive( bool caseSensitive );
 
@@ -157,8 +157,18 @@ ID_INLINE void idStrPool::FreeString( const idPoolStr *poolStr ) {
 		assert( i != -1 );
 		assert( pool[i] == poolStr );
 		delete pool[i];
-		pool.RemoveIndex( i );
-		poolHash.RemoveIndex( hash, i );
+		poolHash.Remove( hash, i );
+
+		// the last one takes its place: nobody goes by the order, and closing
+		// the gap took going through all there are, lists and hash
+		const int last = pool.Num() - 1;
+		if ( i != last ) {
+			hash = poolHash.GenerateKey( pool[last]->c_str(), caseSensitive );
+			poolHash.Remove( hash, last );
+			pool[i] = pool[last];
+			poolHash.Add( hash, i );
+		}
+		pool.SetNum( last, false );
 	}
 }
 
