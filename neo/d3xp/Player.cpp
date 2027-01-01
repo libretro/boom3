@@ -1297,6 +1297,7 @@ idPlayer::idPlayer() {
 	firstPersonViewOrigin	= vec3_zero;
 	prevFirstPersonViewOrigin = vec3_zero;
 	firstPersonViewTic = prevFirstPersonViewTic = -1000;
+	renderViewFraction = 1.0f;
 	quake4Frame.Identity();
 	quake4FrameBefore.Identity();
 	firstPersonViewAxis		= mat3_identity;
@@ -9457,6 +9458,7 @@ void idPlayer::CalculateRenderView( void ) {
 		renderView = new renderView_t;
 	}
 	memset( renderView, 0, sizeof( *renderView ) );
+	renderViewFraction = Com_GetTicFraction();
 
 	// copy global shader parms
 	for( i = 0; i < MAX_GLOBAL_SHADER_PARMS; i++ ) {
@@ -9576,6 +9578,20 @@ void idPlayer::CalculateRenderView( void ) {
 
 	if ( g_showviewpos.GetBool() ) {
 		gameLocal.Printf( "%s : %s\n", renderView->vieworg.ToString(), renderView->viewaxis.ToAngles().ToString() );
+	}
+}
+
+/*
+=============
+idPlayer::UpdateRenderView
+
+Above 60 fps there are frames without a tic, and with it without a Think():
+their view is the next part of the way to the last tic's.
+=============
+*/
+void idPlayer::UpdateRenderView( void ) {
+	if ( !renderView || ( g_frameInterpolation.GetBool() && renderViewFraction != Com_GetTicFraction() ) ) {
+		CalculateRenderView();
 	}
 }
 

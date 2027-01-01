@@ -730,6 +730,9 @@ idPlayerView::RenderPlayerView
 ===================
 */
 void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
+	// (also of a frame without a tic)
+	player->UpdateRenderView();
+
 	const renderView_t *view = player->GetRenderView();
 
 	SingleView( hud, view );

@@ -304,6 +304,15 @@ init or at the map load, or from an object made then and reused.
   rising frame after frame, rather than settling, is a leak or a
   per-frame allocation and is fixed before delivery.
 
+## Every frame is another one
+
+Above 60 fps the frames in between two tics are drawn a part of the way to
+the last one (`Com_GetTicFraction`, `idPlayer::UpdateRenderView`). What a
+picture depends on that is only worked out where something thinks is the
+same for two frames or more, and they are then the same picture.
+`tools/vk_host` prints a hash of each from `from=` on: with
+`doom_framerate=120` and something moving no two after each other are equal.
+
 ## Savestates round-trip
 
 `retro_unserialize` followed by `retro_serialize` describes the same

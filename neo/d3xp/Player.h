@@ -366,6 +366,7 @@ public:
 	idVec3					prevFirstPersonViewOrigin;
 	int						firstPersonViewTic;
 	int						prevFirstPersonViewTic;
+	float					renderViewFraction;		// of the tic, that renderView is for
 	idMat3					firstPersonViewAxis;
 
 	idDragEntity			dragEntity;
@@ -465,6 +466,7 @@ public:
 
 	renderView_t *			GetRenderView( void );
 	void					CalculateRenderView( void );	// called every tic by player code
+	void					UpdateRenderView( void );		// for the frame that is drawn, where that is another part of the tic
 	void					CalculateFirstPersonView( void );
 
 	void					DrawHUD( idUserInterface *hud );
