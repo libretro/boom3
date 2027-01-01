@@ -173,24 +173,17 @@ public:
 	// DG: added saveFileName so we can set a sensible filename for autosaves (see comment in MoveToNewMap())
 	bool				SaveGame(const char *saveName, bool autosave = false, const char* saveFileName = NULL, idFile *overrideFile = NULL);
 
-	// A game in play as it is now, in the process' own memory, and back to it:
-	// once, and with no more than frames run in between. What those ask of the
-	// session (another level, the menu, a command) is not done, and neither is
-	// anything in a menu that is up: the frames that are run after it ask
-	// again. See idlib/Heap.h.
-	bool				ImageSave( void );
-	bool				ImageRestore( void );
-	void				ImageDrop( void );
-	bool				imageKept;
-	struct {
-		int				ticNumber, ticPhase;
-		int				latchedTicNumber, lastGameTic, timeHitch;
-		int				logIndex, statIndex;
-		bool			syncNextGameFrame;
-		const idMaterial *wipeMaterial;
-		unsigned		wipeStartTime, wipeStopTime;
-		bool			wipeHold;
-	}					image;
+	// A game in play as it is now, in the process' own memory: an image (see
+	// idlib/Heap.h) has a number, and the last 16 are kept. Going back to one leaves it, and those before it. What is done that can
+	// not be undone (another level, a menu, a command, a saved game) lets go of
+	// all that there are: ImageForget.
+	unsigned int		ImageSave( void );		// MEM_IMAGE_NONE when it can not be
+	bool				ImageRestore( unsigned int image );
+	void				ImageForget( unsigned int oldest = MEM_IMAGE_ALL );
+	// The frames that are run are not going to last: nothing of the kind is
+	// done, and neither is anything in a menu that is up.
+	void				ImageAhead( bool ahead );
+	bool				imageAhead;
 
 	bool				QuickSave();
 	bool				QuickLoad();

@@ -49,6 +49,12 @@
  * the frame itself is not shown, and the last of the k after it is, for what
  * it is of the run.  They get that frame's input, so that it is the picture a
  * run without it has there.
+ * preempt=<n>,<k>,<e> is preemptive frames from frame n on: a state of every
+ * frame is kept for k frames, and every e-th time the oldest is gone back to,
+ * twice: for k frames with input that is not the run's, and for them again
+ * with that which is.  What it prints is what a run without it does.
+ * endstate=<file> writes the state there is after the last frame: that of a
+ * run with any of these is that of the run without.
  * unseen=<n> has the core told from frame n on that two of every three
  * frames are not shown, as it is of a run-ahead's own: the third is to be
  * the picture it is without.
@@ -642,6 +648,9 @@ static int states_at = -1, states_len, states_laps, states_lap;
 static int ahead_from = -1, ahead_state_only, ahead_count = 1, ahead_check;
 static int ahead_context;             /* in a run-ahead's own save or load */
 static int unseen_from = -1;
+static const char *endstate_path;
+static int preempt_from = -1, preempt_frames = 2, preempt_every = 5, preempt_replays;
+#define PREEMPT_MAX 16
 static int leads_from = -1, leads_count = 1, leads_running;
 static int states_failed;
 static int state_hidden;              /* a frame that is run and not shown */
@@ -1127,7 +1136,8 @@ static bool env_cb(unsigned cmd_id, void *data)
       return true;
    case RETRO_ENVIRONMENT_GET_EXECUTION_PHASE:
       if (data)
-         *(int *)data = leads_running || (ahead_from >= 0 && state_hidden)
+         *(int *)data = preempt_replays ? RETRO_EXECUTION_PHASE_REPLAY
+               : leads_running || (ahead_from >= 0 && state_hidden)
                ? RETRO_EXECUTION_PHASE_SPECULATIVE : RETRO_EXECUTION_PHASE_RETAINED;
       return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
@@ -1227,6 +1237,10 @@ int main(int argc, char **argv)
          if (states_len > STATE_FRAMES)
             states_len = STATE_FRAMES;
       }
+      else if (!strcmp(argv[i], "endstate"))
+         endstate_path = eq + 1;
+      else if (!strcmp(argv[i], "preempt"))
+         sscanf(eq + 1, "%d,%d,%d", &preempt_from, &preempt_frames, &preempt_every);
       else if (!strcmp(argv[i], "leads"))
          sscanf(eq + 1, "%d,%d", &leads_from, &leads_count);
       else if (!strcmp(argv[i], "unseen"))
@@ -1447,7 +1461,59 @@ int main(int argc, char **argv)
          }
          state_hidden = unseen_from >= 0 && frame_index >= unseen_from
                && (frame_index - unseen_from) % 3 != 2;
-         if (leads_from >= 0 && frame_index >= leads_from)
+         if (preempt_from >= 0 && frame_index >= preempt_from)
+         {
+            static void *ring[PREEMPT_MAX];
+            static int ring_start, ring_count;
+            const int now = frame_index;
+            int k, turn;
+            double t;
+            ahead_context = 1;
+            if (!state_len)
+               state_len = r_state_size();
+            for (k = 0; k < preempt_frames; k++)
+               if (!ring[k])
+                  ring[k] = malloc(state_len);
+            for (turn = 0; turn < 2 && ring_count >= preempt_frames && now % preempt_every == 0; turn++)
+            {
+               t = slow_now();
+               if (!r_restore(ring[ring_start], state_len))
+               {
+                  printf("frame %d: the oldest state was refused\n", now);
+                  ring_count = 0;
+                  break;
+               }
+               t = slow_now() - t;
+               restore_ms += t;
+               restore_max = t > restore_max ? t : restore_max;
+               states_restored++;
+               preempt_replays = state_hidden = 1;
+               for (k = 0; k < preempt_frames; k++)
+               {
+                  if (k && !r_state(ring[(ring_start + k) % preempt_frames], state_len))
+                     return 3;
+                  frame_index = now - preempt_frames + k;
+                  wander_seed ^= turn ? 0 : 977;
+                  r_run();
+                  wander_seed ^= turn ? 0 : 977;
+               }
+               preempt_replays = state_hidden = 0;
+               frame_index = now;
+            }
+            t = slow_now();
+            if (!r_state(ring[ring_start], state_len))
+            {
+               fprintf(stderr, "vk_host: no state ahead of frame %d\n", now);
+               return 3;
+            }
+            state_ms += slow_now() - t;
+            states_taken++;
+            ring_start = (ring_start + 1) % preempt_frames;
+            ring_count++;
+            ahead_context = 0;
+            r_run();
+         }
+         else if (leads_from >= 0 && frame_index >= leads_from)
          {
             const int now = frame_index;
             double t;
@@ -1504,6 +1570,17 @@ int main(int argc, char **argv)
                   (double)(clock() - before) * 1000.0 / (double)CLOCKS_PER_SEC);
       }
 
+      if (endstate_path)
+      {
+         size_t len = r_state_size();
+         void *last = malloc(len + 1);
+         FILE *f    = fopen(endstate_path, "wb");
+         if (f && r_state(last, len))
+            fwrite(last, 1, len, f);
+         if (f)
+            fclose(f);
+         free(last);
+      }
       if (states_taken)
          fprintf(stderr, "vk_host: a state of %lu bytes in %.2f ms, a restore in %.2f ms, %.2f at the most\n",
                (unsigned long)state_len, state_ms / states_taken,

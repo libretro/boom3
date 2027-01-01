@@ -96,6 +96,10 @@ public:
 								// The whole chain; NULL, or read, is no decal.
 	static void					WriteToSaveGame( const idRenderModelDecal *decals, idFile *f );
 	static idRenderModelDecal *	ReadFromSaveGame( idFile *f );
+								// For an image, which is of this process: the chain as it is, with
+								// what is empty in it. Where a new decal goes depends on that.
+	static void					WriteToImage( const idRenderModelDecal *decals, idFile *f );
+	static idRenderModelDecal *	ReadFromImage( idFile *f );
 								// Something would be written: what has all faded is still a decal.
 	static bool					IsAnyLeft( const idRenderModelDecal *decals );
 

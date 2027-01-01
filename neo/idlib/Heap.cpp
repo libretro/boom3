@@ -1047,11 +1047,13 @@ enum {
 static struct memKept_t {
 	void *	ptr;
 	int		how;
+	unsigned int image;
 } *					mem_kept;
 static int			mem_keptNum, mem_keptMax;
+static unsigned int	mem_imageNewest, mem_imageOldest, mem_imageNext = 1;
 
 static bool Mem_Keep( void *ptr, int how ) {
-	if ( !mem_forGame || !garena_image_kept() ) {
+	if ( !mem_forGame || mem_imageNewest == MEM_IMAGE_NONE ) {
 		return false;
 	}
 	if ( mem_keptNum == mem_keptMax ) {
@@ -1064,21 +1066,26 @@ static bool Mem_Keep( void *ptr, int how ) {
 		mem_keptMax = max;
 	}
 	mem_kept[ mem_keptNum ].ptr = ptr;
+	mem_kept[ mem_keptNum ].image = mem_imageNewest;
 	mem_kept[ mem_keptNum++ ].how = how;
 	return true;
 }
 
-static void Mem_KeptFree( void ) {
+// (they are in the order of their images)
+static void Mem_KeptFree( unsigned int oldest ) {
 	idMemScope memScope( false );
-	const int num = mem_keptNum;
+	int num;
 
-	mem_keptNum = 0;
-	for ( int i = 0; i < num; i++ ) {
-		switch ( mem_kept[ i ].how ) {
-			case MEM_KEPT_FREE:		Mem_Free( mem_kept[ i ].ptr ); break;
-			case MEM_KEPT_FREE16:	Mem_Free16( mem_kept[ i ].ptr ); break;
-			default:				free( mem_kept[ i ].ptr ); break;
+	for ( num = 0; num < mem_keptNum && mem_kept[ num ].image < oldest; num++ ) {
+		switch ( mem_kept[ num ].how ) {
+			case MEM_KEPT_FREE:		Mem_Free( mem_kept[ num ].ptr ); break;
+			case MEM_KEPT_FREE16:	Mem_Free16( mem_kept[ num ].ptr ); break;
+			default:				free( mem_kept[ num ].ptr ); break;
 		}
+	}
+	mem_keptNum -= num;
+	if ( num && mem_keptNum ) {
+		memmove( mem_kept, mem_kept + num, mem_keptNum * sizeof( *mem_kept ) );
 	}
 }
 
@@ -1089,26 +1096,46 @@ void Mem_GameGlobal( void *at, size_t size ) {
 }
 
 bool Mem_GameImageSave( void ) {
-	garena_image_drop();
-	Mem_KeptFree();
-	return garena_image_save() != 0;
-}
-
-bool Mem_GameImageRestore( void ) {
-	if ( !garena_image_restore() ) {
+	if ( !garena_image_save() ) {
+		Mem_GameImageForget( MEM_IMAGE_ALL );
 		return false;
 	}
-	mem_keptNum = 0;		// all of it is in use again
+	mem_imageNewest = mem_imageNext++;
+	Mem_GameImageForget( mem_imageNewest - garena_image_kept() + 1 );
 	return true;
 }
 
-void Mem_GameImageDrop( void ) {
-	garena_image_drop();
-	Mem_KeptFree();
+bool Mem_GameImageRestore( unsigned int image ) {
+	if ( image == MEM_IMAGE_NONE || image < mem_imageOldest || image > mem_imageNewest
+			|| !garena_image_restore( mem_imageNewest - image ) ) {
+		return false;
+	}
+	while ( mem_keptNum && mem_kept[ mem_keptNum - 1 ].image >= image ) {
+		mem_keptNum--;		// it is in use again
+	}
+	mem_imageNewest = image;
+	mem_imageNext = image + 1;
+	return true;
 }
 
-bool Mem_GameImageKept( void ) {
-	return garena_image_kept() != 0;
+void Mem_GameImageForget( unsigned int oldest ) {
+	if ( oldest > mem_imageNewest ) {
+		garena_image_keep( 0 );
+		mem_imageNewest = mem_imageOldest = MEM_IMAGE_NONE;
+		Mem_KeptFree( MEM_IMAGE_ALL );
+		return;
+	}
+	garena_image_keep( mem_imageNewest - oldest + 1 );
+	mem_imageOldest = oldest;
+	Mem_KeptFree( oldest );
+}
+
+unsigned int Mem_GameImageNewest( void ) {
+	return mem_imageNewest;
+}
+
+unsigned int Mem_GameImageOldest( void ) {
+	return mem_imageOldest;
 }
 
 /*
@@ -1154,9 +1181,10 @@ void operator delete[]( void *ptr, size_t ) throw() { Mem_Delete( ptr ); }
 #else
 void Mem_GameGlobal( void *, size_t ) {}
 bool Mem_GameImageSave( void ) { return false; }
-bool Mem_GameImageRestore( void ) { return false; }
-void Mem_GameImageDrop( void ) {}
-bool Mem_GameImageKept( void ) { return false; }
+bool Mem_GameImageRestore( unsigned int ) { return false; }
+void Mem_GameImageForget( unsigned int ) {}
+unsigned int Mem_GameImageNewest( void ) { return MEM_IMAGE_NONE; }
+unsigned int Mem_GameImageOldest( void ) { return MEM_IMAGE_NONE; }
 #endif
 
 /*

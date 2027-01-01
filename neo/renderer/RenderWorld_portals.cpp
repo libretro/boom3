@@ -1006,8 +1006,9 @@ void		idRenderWorldLocal::SetPortalState( qhandle_t portal, int blockTypes ) {
 	if ( old == blockTypes ) {
 		return;
 	}
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		imagePortal_t &was = imagePortals.Alloc();
+		was.image = Mem_GameImageNewest();
 		was.portal = portal;
 		was.blockingBits = old;
 	}

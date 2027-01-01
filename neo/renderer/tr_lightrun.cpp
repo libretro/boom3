@@ -173,6 +173,8 @@ void R_CreateEntityRefs( idRenderEntityLocal *def ) {
 	idVec3		transformed[8];
 	idVec3		v;
 
+	def->refsNumber = def->world->NextRefsNumber();
+
 	if ( !def->parms.hModel ) {
 		def->parms.hModel = renderModelManager->DefaultModel();
 	}
@@ -452,6 +454,7 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 	int		i;
 	srfTriangles_t	*tri;
 
+	light->refsNumber = light->world->NextRefsNumber();
 	tri = light->frustumTris;
 
 	// because a light frustum is made of only six intersecting planes,
@@ -729,7 +732,7 @@ R_FreeEntityDefFadedDecals
 ===================
 */
 void R_FreeEntityDefFadedDecals( idRenderEntityLocal *def, int time ) {
-	if ( def->decals && def->world->imageKept ) {
+	if ( def->decals && def->world->ImageNotes() ) {
 		def->world->ImageTouchEntity( def->index, true );
 	}
 	def->decals = idRenderModelDecal::RemoveFadedDecals( def->decals, time );

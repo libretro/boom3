@@ -415,7 +415,8 @@ public:
 	virtual void			SaveGame( idFile *saveGameFile );
 	virtual void			MapShutdown( void );
 	virtual void			ImageGlobals( void );
-	virtual void			ImageDone( bool restored );
+	virtual void			ImageRestore( unsigned int image );
+	virtual void			ImageForget( unsigned int oldest );
 	virtual void			CacheDictionaryMedia( const idDict *dict );
 	virtual void			SpawnPlayer( int clientNum );
 	virtual gameReturn_t	RunFrame(const usercmd_t* clientCmds );
@@ -732,7 +733,8 @@ private:
 extern idAnimManager		animationLib;
 
 void						AI_PathingImageGlobals( void );		// for Mem_GameImageSave
-void						AAS_ImageDone( bool restored );		// for ImageDone
+void						AAS_ImageRestore( unsigned int image );	// for idGame's
+void						AAS_ImageForget( unsigned int oldest );
 
 // a model the game draws itself
 idRenderModel *				Game_AllocModel( void );

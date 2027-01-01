@@ -237,6 +237,7 @@ public:
 	struct viewLight_s *	viewLight;
 
 	areaReference_t *		references;				// each area the light is present in will have a lightRef
+	uint64_t				refsNumber;				// as an entity's
 	idInteraction *			firstInteraction;		// doubly linked list
 	idInteraction *			lastInteraction;
 
@@ -311,6 +312,7 @@ public:
 	idRenderModelOverlay *	overlay;				// blood overlays on animated models
 
 	areaReference_t *		entityRefs;				// chain of all references
+	uint64_t				refsNumber;				// of when they were made: an area has its own in that order
 	idInteraction *			firstInteraction;		// doubly linked list
 	idInteraction *			lastInteraction;
 
@@ -764,9 +766,10 @@ public:
 	virtual int				GetScreenHeight( void ) const;
 	virtual idRenderWorld *	AllocRenderWorld( void );
 	virtual void			FreeRenderWorld( idRenderWorld *rw );
-	virtual void			ImageSave( void );
-	virtual void			ImageRestore( void );
-	virtual void			ImageDrop( void );
+	void					DeleteRenderWorld( idRenderWorldLocal *rw );
+	virtual void			ImageSave( unsigned int image );
+	virtual void			ImageRestore( unsigned int image );
+	virtual void			ImageForget( unsigned int oldest );
 	virtual void			BeginLevelLoad( void );
 	virtual void			EndLevelLoad( void );
 	virtual void			EndLevelLoadStart( void );
@@ -839,7 +842,6 @@ public:
 	float					sortOffset;				// for determinist sorting of equal sort materials
 
 	idList<idRenderWorldLocal*>worlds;
-	bool					imageKept;			// see ImageSave
 
 	idRenderWorldLocal *	primaryWorld;
 	renderView_t			primaryRenderView;

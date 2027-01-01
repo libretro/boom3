@@ -362,21 +362,22 @@ state from the menu. `HOST_MENU_STATE=100` on the same host run checks
 the menu's state, its restore over the game, and the game state's
 restore from the menu.
 
-### Run-ahead has a state of its own
+### Run-ahead and preemptive frames have a state of their own
 
-For a frontend's run-ahead in the same instance `retro_serialize` writes no
-more than a number: the state stays in the core (`idSessionLocal::ImageSave`),
-is good for one `ImageRestore`, and takes a few milliseconds in place of a
-hundred. It is given once the frontend has run a speculative frame since the
-state before; Preemptive Frames, a second instance and everything else get a
-whole one. It is made of:
+For a frontend's run-ahead in the same instance, and for its preemptive
+frames, `retro_serialize` writes no more than a number: the state stays in the
+core (`idSessionLocal::ImageSave`) and takes a few milliseconds in place of a
+hundred. Up to 16 are kept, and any of them can be gone back to; those after it
+are no more then. A second instance, and a frontend that does not say which
+frames do not last (`GET_EXECUTION_PHASE`), get whole ones. It is made of:
 
 - The memory of the game, its guis and the sound worlds, which is allocated in
   an arena (`neo/idlib/game_arena.c`) and copied with the globals that
-  `ImageGlobals` functions name. Only pages that were written are copied where
-  the system tells which (`page_watch.c`: Windows, Linux from 6.7).
-- What changed since in what is the engine's, noted at the first change and
-  undone: the render worlds (`idRenderWorldLocal::ImageTouchEntity`), the
+  `ImageGlobals` functions name. Of an older image there are the pages that
+  are others in the one after it. The system tells which were written where it
+  can (`page_watch.c`: Windows, Linux from 6.7), else they are compared.
+- What changed since in what is the engine's, noted at the first change after
+  each image, with its number, and undone: the render worlds (`idRenderWorldLocal::ImageTouchEntity`), the
   decoders of sounds, models the game draws itself (`Game_AllocModel`), the
   command buffer, the areas monsters can walk in.
 
@@ -389,14 +390,19 @@ Whose an allocation is goes by `Mem_GameScope` and `Mem_EngineScope`
   allocates on behalf of the game opens with `Mem_EngineScope()`.
 - A global the game or a gui changes in play is named in an `ImageGlobals`.
 - A change the game makes to something of the engine's that lasts is noted
-  while `Mem_GameImageKept()`, and undone.
-- Nothing with an effect outside of the game happens between a save and its
-  restore: no level change, menu or command (`idSessionLocal::imageKept`).
+  while there is an image (`Mem_GameImageNewest()`), and undone.
+- What can not be undone (another level, a menu, a command, a saved game) calls
+  `idSessionLocal::ImageForget`: there is no going back behind it. It does not
+  happen at all in a frame that does not last (`idSessionLocal::imageAhead`).
 
 `ahead=300,0,1,1` on `tools/vk_host` holds a whole state from after every
 restore against the one from before it, byte by byte; `leads=300,1` there, and
 on `tools/d3d11_host`, shows the frames that were run ahead, which are to be
-the pictures of a run without it. `HAVE_GAME_ARENA=0` builds without.
+the pictures of a run without it. `preempt=300,6,1` keeps the states of six
+frames and goes back to the oldest ahead of every one, first with input that
+is not the run's. `endstate=<file>` writes the state at the end, which is the
+same with and without any of them, but for what is a pointer in it.
+`HAVE_GAME_ARENA=0` builds without.
 
 A saved game, and so a checkpoint in the middle of a fight, is put
 together in memory and written by a thread of the work pool

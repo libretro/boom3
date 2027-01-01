@@ -67,9 +67,9 @@ public:
 
 	virtual void			BufferCommandText( cmdExecution_t exec, const char *text );
 	virtual void			ExecuteCommandBuffer( void );
-	virtual void			ImageSave( void );
-	virtual void			ImageRestore( void );
-	virtual void			ImageDrop( void );
+	virtual void			ImageSave( cmdImage_t &image ) const;
+	virtual void			ImageRestore( const cmdImage_t &image );
+	virtual void			Hold( bool hold );
 
 	virtual void			ArgCompletion_FolderExtension( const idCmdArgs &args, void(*callback)( const char *s ), const char *folder, bool stripFolder, ... );
 	virtual void			ArgCompletion_DeclName( const idCmdArgs &args, void(*callback)( const char *s ), int type );
@@ -91,11 +91,7 @@ private:
 	int						textLength;
 	byte					textBuf[MAX_CMD_BUFFER];
 
-	bool					imageKept;			// see ImageSave
-	int						imageWait;
-	int						imageLength;
-	byte					imageBuf[MAX_CMD_BUFFER];
-	idList<idCmdArgs>		imageTokenized;
+	bool					held;				// see Hold
 
 	idStr					completionString;
 	idStrList				completionParms;
@@ -348,7 +344,7 @@ void idCmdSystemLocal::Init( void ) {
 
 	textLength = 0;
 	wait = 0;
-	imageKept = false;
+	held = false;
 	postReload.Clear();
 }
 
@@ -637,13 +633,14 @@ void idCmdSystemLocal::BufferCommandArgs( cmdExecution_t exec, const idCmdArgs &
 idCmdSystemLocal::ImageSave
 ============
 */
-void idCmdSystemLocal::ImageSave( void ) {
-	imageKept = true;
-	imageWait = wait;
-	imageLength = textLength;
-	memcpy( imageBuf, textBuf, textLength );
-	if ( tokenizedCmds.Num() || imageTokenized.Num() ) {
-		imageTokenized = tokenizedCmds;
+void idCmdSystemLocal::ImageSave( cmdImage_t &image ) const {
+	image.wait = wait;
+	image.text.SetNum( textLength, false );
+	if ( textLength ) {
+		memcpy( image.text.Ptr(), textBuf, textLength );
+	}
+	if ( tokenizedCmds.Num() || image.tokenized.Num() ) {
+		image.tokenized = tokenizedCmds;
 	}
 }
 
@@ -652,26 +649,24 @@ void idCmdSystemLocal::ImageSave( void ) {
 idCmdSystemLocal::ImageRestore
 ============
 */
-void idCmdSystemLocal::ImageRestore( void ) {
-	if ( !imageKept ) {
-		return;
+void idCmdSystemLocal::ImageRestore( const cmdImage_t &image ) {
+	wait = image.wait;
+	textLength = image.text.Num();
+	if ( textLength ) {
+		memcpy( textBuf, image.text.Ptr(), textLength );
 	}
-	imageKept = false;
-	wait = imageWait;
-	textLength = imageLength;
-	memcpy( textBuf, imageBuf, imageLength );
-	if ( tokenizedCmds.Num() || imageTokenized.Num() ) {
-		tokenizedCmds = imageTokenized;
+	if ( tokenizedCmds.Num() || image.tokenized.Num() ) {
+		tokenizedCmds = image.tokenized;
 	}
 }
 
 /*
 ============
-idCmdSystemLocal::ImageDrop
+idCmdSystemLocal::Hold
 ============
 */
-void idCmdSystemLocal::ImageDrop( void ) {
-	imageKept = false;
+void idCmdSystemLocal::Hold( bool hold ) {
+	held = hold;
 }
 
 /*
@@ -679,13 +674,15 @@ void idCmdSystemLocal::ImageDrop( void ) {
 idCmdSystemLocal::ExecuteCommandBuffer
 ============
 */
+extern void Session_ImageForget( void );
+
 void idCmdSystemLocal::ExecuteCommandBuffer( void ) {
 	int			i;
 	char *		text;
 	int			quotes;
 	idCmdArgs	args;
 
-	if ( imageKept ) {
+	if ( held ) {
 		return;
 	}
 
@@ -733,6 +730,9 @@ void idCmdSystemLocal::ExecuteCommandBuffer( void ) {
 			textLength -= i;
 			memmove( text, text+i, textLength );
 		}
+
+		// what it does is not undone
+		Session_ImageForget();
 
 		// execute the command line that we have already tokenized
 		ExecuteTokenizedString( args );

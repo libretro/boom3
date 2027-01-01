@@ -1091,7 +1091,7 @@ AllocRenderWorld
 idRenderWorld *idRenderSystemLocal::AllocRenderWorld() {
 	idRenderWorldLocal *rw;
 	rw = new idRenderWorldLocal;
-	rw->imageMade = imageKept;
+	rw->imageMade = Mem_GameImageNewest();
 	worlds.Append( rw );
 	return rw;
 }
@@ -1102,15 +1102,19 @@ FreeRenderWorld
 ==============
 */
 void idRenderSystemLocal::FreeRenderWorld( idRenderWorld *rw ) {
-	if ( imageKept ) {
+	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
 		// the game may come to have it again
-		static_cast<idRenderWorldLocal *>(rw)->imageGone = true;
+		static_cast<idRenderWorldLocal *>(rw)->imageGone = Mem_GameImageNewest();
 		return;
 	}
+	DeleteRenderWorld( static_cast<idRenderWorldLocal *>(rw) );
+}
+
+void idRenderSystemLocal::DeleteRenderWorld( idRenderWorldLocal *rw ) {
 	if ( primaryWorld == rw ) {
 		primaryWorld = NULL;
 	}
-	worlds.Remove( static_cast<idRenderWorldLocal *>(rw) );
+	worlds.Remove( rw );
 	delete rw;
 }
 
@@ -1119,12 +1123,10 @@ void idRenderSystemLocal::FreeRenderWorld( idRenderWorld *rw ) {
 idRenderSystemLocal::ImageSave
 ==============
 */
-void idRenderSystemLocal::ImageSave( void ) {
-	ImageDrop();
+void idRenderSystemLocal::ImageSave( unsigned int image ) {
 	for ( int i = 0; i < worlds.Num(); i++ ) {
-		worlds[i]->ImageSave();
+		worlds[i]->ImageSave( image );
 	}
-	imageKept = true;
 }
 
 /*
@@ -1132,30 +1134,30 @@ void idRenderSystemLocal::ImageSave( void ) {
 idRenderSystemLocal::ImageRestore
 ==============
 */
-void idRenderSystemLocal::ImageRestore( void ) {
-	imageKept = false;
+void idRenderSystemLocal::ImageRestore( unsigned int image ) {
 	for ( int i = worlds.Num() - 1; i >= 0; i-- ) {
-		if ( worlds[i]->imageMade ) {
-			FreeRenderWorld( worlds[i] );
+		if ( worlds[i]->imageMade != MEM_IMAGE_NONE && worlds[i]->imageMade >= image ) {
+			DeleteRenderWorld( worlds[i] );
 			continue;
 		}
-		worlds[i]->imageGone = false;
-		worlds[i]->ImageRestore();
+		if ( worlds[i]->imageGone >= image ) {
+			worlds[i]->imageGone = MEM_IMAGE_NONE;
+		}
+		worlds[i]->ImageRestore( image );
 	}
 }
 
 /*
 ==============
-idRenderSystemLocal::ImageDrop
+idRenderSystemLocal::ImageForget
 ==============
 */
-void idRenderSystemLocal::ImageDrop( void ) {
-	imageKept = false;
+void idRenderSystemLocal::ImageForget( unsigned int oldest ) {
 	for ( int i = worlds.Num() - 1; i >= 0; i-- ) {
-		if ( worlds[i]->imageGone ) {
-			FreeRenderWorld( worlds[i] );
+		if ( worlds[i]->imageGone != MEM_IMAGE_NONE && worlds[i]->imageGone < oldest ) {
+			DeleteRenderWorld( worlds[i] );
 		} else {
-			worlds[i]->ImageDrop();
+			worlds[i]->ImageForget( oldest );
 		}
 	}
 }

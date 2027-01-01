@@ -767,13 +767,14 @@ public:
 	float				outputLimiterAttack;
 	float				outputLimiterRelease;
 
-	void				ImageSave( void );
-	void				ImageRestore( void );
-	void				ImageDrop( void );
-	struct {
+	// The worlds are in the game's memory. This is the rest, for an image of it
+	// (idlib/Heap.h).
+	typedef struct {
 		int				CurrentSoundTime;
 		float			outputLimiterEnv, outputLimiterGain;
-	}					image;
+	}					image_t;
+	void				ImageSave( image_t &image ) const;
+	void				ImageRestore( const image_t &image );
 	float *				finalMixBuffer;			// points inside realAccum at a 16 byte aligned boundary
 
 	s_stats				soundStats;				// NOTE: updated throughout the code, not displayed anywhere
@@ -947,13 +948,16 @@ public:
 	static void *		AllocResampler( int rate );
 	static void			PrepareStreams( const idList<idSoundSample *> &samples );
 	static int			GetNumUsedBlocks( void );
-	// what they do from a Save on is undone by a Restore, or not by a Drop
-	static void			ImageSave( void );
-	static void			ImageRestore( void );
-	static void			ImageDrop( void );
+	// what they did since an image of the game's memory is undone, or is not
+	// going to be (idlib/Heap.h)
+	static void			ImageRestore( unsigned int image );
+	static void			ImageForget( unsigned int oldest );
 	static int			GetUsedBlockMemory( void );
 
 	virtual				~idSampleDecoder( void ) {}
+private:
+	static void			Delete( idSampleDecoder *decoder );
+public:
 	virtual void			Decode( idSoundSample *sample, int outputOffset, int outputCount, float *dest ) = 0;
 	virtual void			ClearDecoder( void ) = 0;
 	virtual idSoundSample *	GetSample( void ) const = 0;

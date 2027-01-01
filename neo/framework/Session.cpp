@@ -340,7 +340,7 @@ idSessionLocal::Clear
 */
 void idSessionLocal::Clear() {
 
-	imageKept = false;
+	imageAhead = false;
 	insideUpdateScreen = false;
 	insideExecuteMapChange = false;
 
@@ -1387,7 +1387,21 @@ void idSessionLocal::TimeCmdDemo( const char *demoName ) {
 	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / 60, sec );
 }
 
-static idFile_Memory sess_image( "image" );		// what ImageSave puts away by way of a file
+// What an image of the game (idlib/Heap.h) has of the session, by its number
+#define SESS_IMAGES	16
+typedef struct {
+	int				ticNumber, ticPhase;
+	int				latchedTicNumber, lastGameTic, timeHitch;
+	int				logIndex, statIndex;
+	bool			syncNextGameFrame;
+	const idMaterial *wipeMaterial;
+	unsigned		wipeStartTime, wipeStopTime;
+	bool			wipeHold;
+	idSoundSystemLocal::image_t sound;
+	cmdImage_t		commands;
+	idFile_Memory	input;
+} sessImage_t;
+static sessImage_t	sess_images[ SESS_IMAGES ];
 
 /*
 ===============
@@ -1399,8 +1413,12 @@ Exits with mapSpawned = false
 ===============
 */
 void idSessionLocal::UnloadMap() {
-	ImageDrop();
-	sess_image.Clear( true );
+	ImageForget();
+	for ( int i = 0; i < SESS_IMAGES; i++ ) {
+		sess_images[i].input.Clear( true );
+		sess_images[i].commands.text.Clear();
+		sess_images[i].commands.tokenized.Clear();
+	}
 	StopPlayingRenderDemo();
 
 	// end the current map in the game
@@ -2437,6 +2455,9 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	// DG: support setting an explicit savename to avoid problems with autosave names
 	idStr gameFile = (saveFileName != NULL) ? saveFileName : saveName;
 
+	if ( !retro_savestate_active ) {
+		ImageForget();
+	}
 	if ( !mapSpawned ) {
 		common->Printf( "Not playing a game.\n" );
 		return false;
@@ -2915,7 +2936,7 @@ idSessionLocal::ProcessEvent
 */
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	// (a menu does things that are not undone, and the console is not put back)
-	if ( imageKept && ( guiActive || console->Active() ) ) {
+	if ( imageAhead && ( guiActive || console->Active() ) ) {
 		return true;
 	}
 
@@ -2945,7 +2966,7 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	}
 
 	// let the pull-down console take it if desired
-	if ( !imageKept && console->ProcessEvent( event, false ) ) {
+	if ( !imageAhead && console->ProcessEvent( event, false ) ) {
 		return true;
 	}
 
@@ -3650,22 +3671,30 @@ static const char *Session_CreditsCommand( const char *menuCommand ) {
 idSessionLocal::ImageSave
 ===============
 */
-bool idSessionLocal::ImageSave( void ) {
+unsigned int idSessionLocal::ImageSave( void ) {
 	static bool named;
 
-	ImageDrop();
+	ImageAhead( false );
 	if ( !mapSpawned || MapLoadInProgress() || loadingSaveGame || savegameFile || msgRunning
 			|| linkGame != LINK_NONE || readDemo || writeDemo || cmdDemoFile || viewMapActive || guiTest ) {
-		return false;
+		ImageForget();
+		return MEM_IMAGE_NONE;
 	}
 	if ( !named ) {
 		game->ImageGlobals();
 		uiManager->ImageGlobals();
 		named = true;
 	}
+	if ( !Mem_GameImageSave() ) {
+		ImageForget();
+		return MEM_IMAGE_NONE;
+	}
 
-	sess_image.Clear( false );
-	usercmdGen->WriteToSavestate( &sess_image );
+	const unsigned int number = Mem_GameImageNewest();
+	sessImage_t &image = sess_images[ number % SESS_IMAGES ];
+
+	// (it may have let go of old ones)
+	ImageForget( Mem_GameImageOldest() );
 
 	image.ticNumber = com_ticNumber;
 	image.ticPhase = Com_GetTicPhase();
@@ -3679,15 +3708,12 @@ bool idSessionLocal::ImageSave( void ) {
 	image.wipeStartTime = wipeStartTime;
 	image.wipeStopTime = wipeStopTime;
 	image.wipeHold = wipeHold;
-
-	if ( !Mem_GameImageSave() ) {
-		return false;
-	}
-	renderSystem->ImageSave();
-	soundSystemLocal.ImageSave();
-	cmdSystem->ImageSave();
-	imageKept = true;
-	return true;
+	image.input.Clear( false );
+	usercmdGen->WriteToSavestate( &image.input );
+	soundSystemLocal.ImageSave( image.sound );
+	cmdSystem->ImageSave( image.commands );
+	renderSystem->ImageSave( number );
+	return number;
 }
 
 /*
@@ -3695,11 +3721,19 @@ bool idSessionLocal::ImageSave( void ) {
 idSessionLocal::ImageRestore
 ===============
 */
-bool idSessionLocal::ImageRestore( void ) {
-	if ( !imageKept ) {
+bool idSessionLocal::ImageRestore( unsigned int number ) {
+	const sessImage_t &image = sess_images[ number % SESS_IMAGES ];
+
+	// the game first: the rest points into it
+	if ( !Mem_GameImageRestore( number ) ) {
 		return false;
 	}
-	imageKept = false;
+	ImageAhead( false );
+	renderSystem->ImageRestore( number );
+	idSampleDecoder::ImageRestore( number );
+	game->ImageRestore( number );
+	soundSystemLocal.ImageRestore( image.sound );
+	cmdSystem->ImageRestore( image.commands );
 
 	Com_SetTicNumber( image.ticNumber );
 	Com_SetTicPhase( image.ticPhase );
@@ -3714,34 +3748,39 @@ bool idSessionLocal::ImageRestore( void ) {
 	wipeStopTime = image.wipeStopTime;
 	wipeHold = image.wipeHold;
 
-	// the game first: the rest points into it
-	Mem_GameImageRestore();
-	Mem_GameImageDrop();
-	renderSystem->ImageRestore();
-	soundSystemLocal.ImageRestore();
-	game->ImageDone( true );
-	cmdSystem->ImageRestore();
-
-	idFile_Memory from( "image", (const char *)sess_image.GetDataPtr(), sess_image.Length() );
+	idFile_Memory from( "image", (const char *)image.input.GetDataPtr(), image.input.Length() );
 	usercmdGen->ReadFromSavestate( &from );
 	return true;
 }
 
 /*
 ===============
-idSessionLocal::ImageDrop
+idSessionLocal::ImageForget
 ===============
 */
-void idSessionLocal::ImageDrop( void ) {
-	if ( !imageKept ) {
+void idSessionLocal::ImageForget( unsigned int oldest ) {
+	if ( Mem_GameImageNewest() == MEM_IMAGE_NONE ) {
 		return;
 	}
-	imageKept = false;
-	Mem_GameImageDrop();
-	renderSystem->ImageDrop();
-	soundSystemLocal.ImageDrop();
-	game->ImageDone( false );
-	cmdSystem->ImageDrop();
+	Mem_GameImageForget( oldest );
+	renderSystem->ImageForget( oldest );
+	idSampleDecoder::ImageForget( oldest );
+	game->ImageForget( oldest );
+}
+
+/*
+===============
+idSessionLocal::ImageAhead
+===============
+*/
+void idSessionLocal::ImageAhead( bool ahead ) {
+	imageAhead = ahead;
+	cmdSystem->Hold( ahead );
+}
+
+// for what has nothing else of the session
+void Session_ImageForget( void ) {
+	sessLocal.ImageForget();
 }
 
 /*
@@ -3816,7 +3855,7 @@ void idSessionLocal::RunGameTic() {
 
 	syncNextGameFrame = ret.syncNextGameFrame;
 
-	if ( ret.sessionCommand[0] && !imageKept ) {
+	if ( ret.sessionCommand[0] && !imageAhead ) {
 		idCmdArgs args;
 
 		args.TokenizeString( ret.sessionCommand, false );

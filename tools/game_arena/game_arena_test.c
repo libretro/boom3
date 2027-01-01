@@ -16,7 +16,7 @@
 #define WATCH_PAGE  4096
 #define WATCH_PAGES (WATCH_BYTES / WATCH_PAGE)
 #define BLOCKS      4000
-#define ROUNDS      400
+#define ROUNDS      1500
 
 static unsigned long seed = 1;
 
@@ -74,7 +74,7 @@ typedef struct
    unsigned char  with;
 } block_t;
 
-static block_t blocks[BLOCKS], kept[BLOCKS];
+static block_t blocks[BLOCKS];
 
 static void play(int steps)
 {
@@ -117,9 +117,12 @@ static int look(void)
    return bad;
 }
 
+/* a run that goes back to one of the last few images and on from there, as
+ * the blocks were at each */
 static int test_arena(void)
 {
-   int r, bad = 0;
+   static block_t kept[GARENA_IMAGES][BLOCKS];
+   int r, bad = 0, count = 0;
    size_t used, copied;
 
    garena_global(blocks, sizeof(blocks));
@@ -127,17 +130,30 @@ static int test_arena(void)
    for (r = 0; r < ROUNDS; r++)
    {
       play((int)draw(200));
-      memcpy(kept, blocks, sizeof(kept));
-      if (!garena_image_save() || !garena_image_kept())
+      if (count == GARENA_IMAGES)
+      {
+         memmove(kept[0], kept[1], sizeof(kept[0]) * (GARENA_IMAGES - 1));
+         count--;
+      }
+      memcpy(kept[count++], blocks, sizeof(blocks));
+      if (!garena_image_save() || garena_image_kept() != count)
          return 1;
       play((int)draw(r % 20 ? 200 : 20000));
-      if (r % 10 == 3)
-         garena_image_drop();
-      else
+      if (draw(3) == 0)
       {
-         bad += !garena_image_restore();
-         garena_image_drop();
-         bad += memcmp(kept, blocks, sizeof(kept)) != 0;
+         int back = (int)draw((unsigned)count);
+         bad     += !garena_image_restore(back);
+         count   -= back;
+         bad     += memcmp(kept[count - 1], blocks, sizeof(blocks)) != 0;
+         bad     += garena_image_kept() != count;
+      }
+      if (draw(10) == 0)
+      {
+         int keep = (int)draw((unsigned)count + 1);
+         garena_image_keep(keep);
+         memmove(kept[0], kept[count - keep], sizeof(kept[0]) * keep);
+         count = keep;
+         bad  += garena_image_restore(count) != 0;
       }
       bad += look();
    }

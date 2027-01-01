@@ -128,7 +128,12 @@ idRenderWorldLocal::idRenderWorldLocal() {
 	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 
 	generateAllInteractionsCalled = false;
-	imageKept = imageMade = imageGone = false;
+	refsNumber = refsAgain = 0;
+	imageUndoing = false;
+	imageMade = imageGone = MEM_IMAGE_NONE;
+	imageEntitiesGone = imageLightsGone = 0;
+	imageEntities.SetGranularity( 256 );
+	imageLights.SetGranularity( 64 );
 
 	areaNodes = NULL;
 	numAreaNodes = 0;
@@ -223,9 +228,9 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 		entityDefs.Append( NULL );
 	}
 
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		const idRenderEntityLocal *was = entityDefs[entityHandle];
-		ImageTouchEntity( entityHandle, was && was->parms.hModel != re->hModel );
+		ImageTouchEntity( entityHandle, was && was->parms.hModel != re->hModel )->updated = true;
 	}
 
 	idRenderEntityLocal	*def = entityDefs[entityHandle];
@@ -330,7 +335,7 @@ void idRenderWorldLocal::FreeEntityDef( qhandle_t entityHandle ) {
 		return;
 	}
 
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		ImageTouchEntity( entityHandle, true )->gone = true;
 	}
 
@@ -419,7 +424,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 		lightDefs.Append( NULL );
 	}
 
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		ImageTouchLight( lightHandle );
 	}
 
@@ -500,7 +505,7 @@ void idRenderWorldLocal::FreeLightDef( qhandle_t lightHandle ) {
 		return;
 	}
 
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		ImageTouchLight( lightHandle )->gone = true;
 	}
 
@@ -587,7 +592,7 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 			idRenderModelDecal::GlobalProjectionInfoToLocal( localInfo, info, def->parms.origin, def->parms.axis );
 			localInfo.force = ( def->parms.customShader != NULL );
 
-			if ( imageKept ) {
+			if ( ImageNotes() ) {
 				ImageTouchEntity( def->index, true );
 			}
 			if ( !def->decals ) {
@@ -638,7 +643,7 @@ void idRenderWorldLocal::ProjectDecal( qhandle_t entityHandle, const idFixedWind
 	idRenderModelDecal::GlobalProjectionInfoToLocal( localInfo, info, def->parms.origin, def->parms.axis );
 	localInfo.force = ( def->parms.customShader != NULL );
 
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		ImageTouchEntity( entityHandle, true );
 	}
 	if ( def->decals == NULL ) {
@@ -670,7 +675,7 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 	if ( model->IsDynamicModel() != DM_CACHED ) {	// FIXME: probably should be MD5 only
 		return;
 	}
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		ImageTouchEntity( entityHandle, true );
 	}
 	model = R_EntityDefDynamicModel( def );
@@ -863,7 +868,7 @@ void idRenderWorldLocal::RemoveDecals( qhandle_t entityHandle ) {
 		return;
 	}
 
-	if ( imageKept ) {
+	if ( ImageNotes() ) {
 		ImageTouchEntity( entityHandle, true );
 	}
 	R_FreeEntityDefDecals( def );
@@ -1650,9 +1655,13 @@ void idRenderWorldLocal::AddEntityRefToArea( idRenderEntityLocal *def, portalAre
 	def->entityRefs = ref;
 
 	// link to end of area list
+	areaReference_t *before = area->entityRefs.areaPrev;
+	while ( before != &area->entityRefs && before->entity->refsNumber > def->refsNumber ) {
+		before = before->areaPrev;		// (when it is put back)
+	}
 	ref->area = area;
-	ref->areaNext = &area->entityRefs;
-	ref->areaPrev = area->entityRefs.areaPrev;
+	ref->areaNext = before->areaNext;
+	ref->areaPrev = before;
 	ref->areaNext->areaPrev = ref;
 	ref->areaPrev->areaNext = ref;
 }
@@ -1675,10 +1684,14 @@ void idRenderWorldLocal::AddLightRefToArea( idRenderLightLocal *light, portalAre
 	tr.pc.c_lightReferences++;
 
 	// doubly linked list so we can free them easily later
-	area->lightRefs.areaNext->areaPrev = lref;
-	lref->areaNext = area->lightRefs.areaNext;
-	lref->areaPrev = &area->lightRefs;
-	area->lightRefs.areaNext = lref;
+	areaReference_t *after = area->lightRefs.areaNext;
+	while ( after != &area->lightRefs && after->light->refsNumber > light->refsNumber ) {
+		after = after->areaNext;		// (when it is put back)
+	}
+	lref->areaNext = after;
+	lref->areaPrev = after->areaPrev;
+	lref->areaPrev->areaNext = lref;
+	after->areaPrev = lref;
 }
 
 /*
@@ -2407,32 +2420,35 @@ const idMaterial *R_RemapShaderBySkin( const idMaterial *shader, const idDeclSki
 idRenderWorldLocal::ImageSave
 ====================
 */
-void idRenderWorldLocal::ImageSave( void ) {
-	ImageDrop();
-	imageKept = true;
+void idRenderWorldLocal::ImageSave( unsigned int image ) {
+	imageMarks[ image % IMAGES ].Clear( false );
 }
 
 /*
 ====================
-idRenderWorldLocal::ImageDrop
+idRenderWorldLocal::ImageForget
 ====================
 */
-void idRenderWorldLocal::ImageDrop( void ) {
-	int i;
+void idRenderWorldLocal::ImageForget( unsigned int oldest ) {
+	int num;
 
-	for ( i = 0; i < imageEntities.Num(); i++ ) {
-		imageEntityAt[ imageEntities[i].handle ] = -1;
+	for ( num = 0; num < imageEntities.Num() && imageEntities[num].image < oldest; num++ ) {
 	}
-	for ( i = 0; i < imageLights.Num(); i++ ) {
-		imageLightAt[ imageLights[i].handle ] = -1;
+	// (the others move up: once there are not more of those)
+	if ( num * 2 >= imageEntities.Num() ) {
+		imageEntities.RemoveFront( num );
+		imageEntitiesGone += num;
 	}
-	// (the next one needs as much)
-	imageEntities.SetNum( 0, false );
-	imageLights.SetNum( 0, false );
-	imagePortals.SetNum( 0, false );
-	imageMarks.Clear( false );
-	imageKept = false;
-	imageMade = false;
+	for ( num = 0; num < imageLights.Num() && imageLights[num].image < oldest; num++ ) {
+	}
+	imageLights.RemoveFront( num );
+	imageLightsGone += num;
+	for ( num = 0; num < imagePortals.Num() && imagePortals[num].image < oldest; num++ ) {
+	}
+	imagePortals.RemoveFront( num );
+	if ( imageMade < oldest ) {
+		imageMade = MEM_IMAGE_NONE;
+	}
 }
 
 /*
@@ -2443,18 +2459,23 @@ Ahead of a change to it, and with marks to its decals or overlay.
 ====================
 */
 idRenderWorldLocal::imageEntity_t *idRenderWorldLocal::ImageTouchEntity( int handle, bool marks ) {
+	const unsigned int image = Mem_GameImageNewest();
 	const idRenderEntityLocal *def = handle < entityDefs.Num() ? entityDefs[ handle ] : NULL;
 
 	while ( handle >= imageEntityAt.Num() ) {
 		imageEntityAt.Append( -1 );
 	}
-	if ( imageEntityAt[ handle ] < 0 ) {
+	int at = imageEntityAt[ handle ] - imageEntitiesGone;
+	if ( at < 0 || at >= imageEntities.Num() || imageEntities[at].handle != handle || imageEntities[at].image != image ) {
 		imageEntity_t &made = imageEntities.Alloc();
 
-		imageEntityAt[ handle ] = imageEntities.Num() - 1;
+		at = imageEntities.Num() - 1;
+		imageEntityAt[ handle ] = at + imageEntitiesGone;
+		made.image = image;
 		made.handle = handle;
 		made.existed = def != NULL;
 		made.gone = false;
+		made.updated = false;
 		made.marks = -1;
 		if ( def ) {
 			made.parms = def->parms;
@@ -2462,14 +2483,19 @@ idRenderWorldLocal::imageEntity_t *idRenderWorldLocal::ImageTouchEntity( int han
 			made.prevTransformAxis = def->prevTransformAxis;
 			made.prevTransformTic = def->prevTransformTic;
 			made.curTransformTic = def->curTransformTic;
+			made.refsNumber = def->refsNumber;
+		} else {
+			memset( (void *)&made.parms, 0, sizeof( made.parms ) );
 		}
 	}
 
-	imageEntity_t *was = &imageEntities[ imageEntityAt[ handle ] ];
+	imageEntity_t *was = &imageEntities[at];
 
 	if ( marks && was->existed && !was->gone && was->marks < 0 ) {
-		was->marks = imageMarks.Length();
-		WriteMarksToSaveGame( handle, &imageMarks );
+		idFile_Memory &file = imageMarks[ image % IMAGES ];
+		was->marks = file.Length();
+		idRenderModelDecal::WriteToImage( def->decals, &file );
+		idRenderModelOverlay::WriteToSaveGame( def->overlay, &file );
 	}
 	return was;
 }
@@ -2480,15 +2506,19 @@ idRenderWorldLocal::ImageTouchLight
 ====================
 */
 idRenderWorldLocal::imageLight_t *idRenderWorldLocal::ImageTouchLight( int handle ) {
+	const unsigned int image = Mem_GameImageNewest();
 	const idRenderLightLocal *light = handle < lightDefs.Num() ? lightDefs[ handle ] : NULL;
 
 	while ( handle >= imageLightAt.Num() ) {
 		imageLightAt.Append( -1 );
 	}
-	if ( imageLightAt[ handle ] < 0 ) {
+	int at = imageLightAt[ handle ] - imageLightsGone;
+	if ( at < 0 || at >= imageLights.Num() || imageLights[at].handle != handle || imageLights[at].image != image ) {
 		imageLight_t &made = imageLights.Alloc();
 
-		imageLightAt[ handle ] = imageLights.Num() - 1;
+		at = imageLights.Num() - 1;
+		imageLightAt[ handle ] = at + imageLightsGone;
+		made.image = image;
 		made.handle = handle;
 		made.existed = light != NULL;
 		made.gone = false;
@@ -2499,9 +2529,12 @@ idRenderWorldLocal::imageLight_t *idRenderWorldLocal::ImageTouchLight( int handl
 			made.prevTransformAxis = light->prevTransformAxis;
 			made.prevTransformTic = light->prevTransformTic;
 			made.curTransformTic = light->curTransformTic;
+			made.refsNumber = light->refsNumber;
+		} else {
+			memset( (void *)&made.parms, 0, sizeof( made.parms ) );
 		}
 	}
-	return &imageLights[ imageLightAt[ handle ] ];
+	return &imageLights[at];
 }
 
 /*
@@ -2511,20 +2544,46 @@ idRenderWorldLocal::ImageRestore
 Once the game's memory is back: what it gave is in there.
 ====================
 */
-void idRenderWorldLocal::ImageRestore( void ) {
-	int i;
+void idRenderWorldLocal::ImageRestore( unsigned int image ) {
+	int i, first;
 
-	if ( !imageKept ) {
-		return;
+	imageUndoing = true;
+
+	for ( i = imagePortals.Num(); i > 0 && imagePortals[i - 1].image >= image; i-- ) {
+		SetPortalState( imagePortals[i - 1].portal, imagePortals[i - 1].blockingBits );
 	}
-	imageKept = false;		// none of this is noted
+	imagePortals.SetNum( i, false );
 
-	for ( i = imagePortals.Num() - 1; i >= 0; i-- ) {
-		SetPortalState( imagePortals[i].portal, imagePortals[i].blockingBits );
+	// Of what changed after several images the first note has how it was. The
+	// later ones may still know that it was let go of, or its marks: those are
+	// as they were if the first change left them alone.
+	for ( first = imageEntities.Num(); first > 0 && imageEntities[first - 1].image >= image; first-- ) {
+		imageEntityAt[ imageEntities[first - 1].handle ] = -1;
 	}
+	for ( i = imageEntities.Num() - 1; i >= first; i-- ) {
+		imageEntity_t &was = imageEntities[i];
+		const int later = imageEntityAt[ was.handle ];
 
-	for ( i = 0; i < imageEntities.Num(); i++ ) {
+		if ( later >= 0 ) {
+			imageEntity_t &after = imageEntities[later];
+			was.gone |= after.gone;
+			was.updated |= after.updated;
+			if ( was.marks < 0 ) {
+				was.marks = after.marks;
+				was.image = after.image;
+			}
+			after.handle = -1;
+		}
+		imageEntityAt[ was.handle ] = i;
+	}
+	for ( i = first; i < imageEntities.Num(); i++ ) {
 		const imageEntity_t &was = imageEntities[i];
+
+		if ( was.handle < 0 ) {
+			continue;
+		}
+		imageEntityAt[ was.handle ] = -1;
+
 		idRenderEntityLocal *def = entityDefs[ was.handle ];
 
 		if ( def && ( was.gone || !was.existed ) ) {
@@ -2534,10 +2593,18 @@ void idRenderWorldLocal::ImageRestore( void ) {
 		if ( !was.existed ) {
 			continue;
 		}
-		if ( def && !memcmp( &def->parms, &was.parms, sizeof( was.parms ) ) ) {
+		refsAgain = was.refsNumber;
+		// (what is between the members of the parms is not copied with them: this
+		// may find two different that are not. An area's model is never updated,
+		// its references are not those an update makes)
+		if ( def && ( !was.updated || ( def->refsNumber == was.refsNumber && !memcmp( &def->parms, &was.parms, sizeof( was.parms ) ) ) ) ) {
 			// but not what it was last animated to
 			R_ClearEntityDefDynamicModel( def );
 		} else {
+			if ( def && def->refsNumber != was.refsNumber ) {
+				// (an update leaves the references of what has not moved)
+				def->parms.origin = was.parms.origin + idVec3( 1.0f, 0.0f, 0.0f );
+			}
 			UpdateEntityDef( was.handle, &was.parms );
 			def = entityDefs[ was.handle ];
 			if ( !def ) {
@@ -2549,16 +2616,39 @@ void idRenderWorldLocal::ImageRestore( void ) {
 		def->prevTransformTic = was.prevTransformTic;
 		def->curTransformTic = was.curTransformTic;
 		if ( was.marks >= 0 ) {
-			idFile_Memory marks( "marks", (const char *)imageMarks.GetDataPtr() + was.marks, imageMarks.Length() - was.marks );
+			const idFile_Memory &file = imageMarks[ was.image % IMAGES ];
+			idFile_Memory marks( "marks", (const char *)file.GetDataPtr() + was.marks, file.Length() - was.marks );
 
 			R_FreeEntityDefDecals( def );
 			R_FreeEntityDefOverlay( def );
-			ReadMarksFromSaveGame( was.handle, &marks );
+			def->decals = idRenderModelDecal::ReadFromImage( &marks );
+			def->overlay = idRenderModelOverlay::ReadFromSaveGame( &marks );
 		}
 	}
+	imageEntities.SetNum( first, false );
+	imageMarks[ image % IMAGES ].Clear( false );
 
-	for ( i = 0; i < imageLights.Num(); i++ ) {
+	for ( first = imageLights.Num(); first > 0 && imageLights[first - 1].image >= image; first-- ) {
+		imageLightAt[ imageLights[first - 1].handle ] = -1;
+	}
+	for ( i = imageLights.Num() - 1; i >= first; i-- ) {
+		imageLight_t &was = imageLights[i];
+		const int later = imageLightAt[ was.handle ];
+
+		if ( later >= 0 ) {
+			was.gone |= imageLights[later].gone;
+			imageLights[later].handle = -1;
+		}
+		imageLightAt[ was.handle ] = i;
+	}
+	for ( i = first; i < imageLights.Num(); i++ ) {
 		const imageLight_t &was = imageLights[i];
+
+		if ( was.handle < 0 ) {
+			continue;
+		}
+		imageLightAt[ was.handle ] = -1;
+
 		idRenderLightLocal *light = lightDefs[ was.handle ];
 
 		if ( light && ( was.gone || !was.existed ) ) {
@@ -2568,7 +2658,8 @@ void idRenderWorldLocal::ImageRestore( void ) {
 		if ( !was.existed ) {
 			continue;
 		}
-		if ( light && light->lightHasMoved != was.hasMoved ) {
+		refsAgain = was.refsNumber;
+		if ( light && ( light->lightHasMoved != was.hasMoved || light->refsNumber != was.refsNumber ) ) {
 			// it is lit from where it was made again, with what is there for that
 			R_FreeLightDefDerivedData( light );
 			light->parms = was.parms;
@@ -2590,5 +2681,8 @@ void idRenderWorldLocal::ImageRestore( void ) {
 		light->prevTransformTic = was.prevTransformTic;
 		light->curTransformTic = was.curTransformTic;
 	}
-	ImageDrop();
+	imageLights.SetNum( first, false );
+
+	refsAgain = 0;
+	imageUndoing = false;
 }

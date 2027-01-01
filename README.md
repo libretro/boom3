@@ -143,9 +143,9 @@ again in-game). States are platform- and endian-dependent, and multiple
 megabytes each, which is why rewind remains impractical regardless of
 support being declared.
 
-**Run-ahead.** In the same instance it has a faster way: the game's memory
-is copied and put back in place, in a few milliseconds a frame, on Windows
-and Linux. Elsewhere, and for Preemptive Frames, whole states are used.
+**Run-ahead and Preemptive Frames.** In the same instance both have a faster
+way: the game's memory is copied and put back in place, in a few milliseconds
+a frame, on Windows and Linux. Elsewhere whole states are used.
 
 **Input latency.** One core frame input-to-photon; input is polled every
 frame including zero-tic frames, mouse wheel maps to the game's wheel keys,

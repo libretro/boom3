@@ -163,6 +163,12 @@ public:
 
 	idList<idRenderModel *>	localModels;
 
+	// Traces and drawing go by the order of an area's references, so what an
+	// image puts back gets the place it had: refsAgain is that, or 0
+	uint64_t				refsNumber;
+	uint64_t				refsAgain;
+	uint64_t				NextRefsNumber( void ) { return refsAgain ? refsAgain : ++refsNumber; }
+
 	idList<idRenderEntityLocal*>	entityDefs;
 	idList<idRenderLightLocal*>		lightDefs;
 
@@ -183,22 +189,27 @@ public:
 	bool					generateAllInteractionsCalled;
 
 	//-----------------------
-	// RenderWorld.cpp: what changed since the copy of the game's memory
-	// (idlib/Heap.h) was taken, as it was, for it to be put back with it
+	// RenderWorld.cpp: what changed since an image of the game's memory
+	// (idlib/Heap.h), as it was, for it to be put back with it. Each is noted
+	// at the first change after an image, with the image's number.
 
 	typedef struct {
+		unsigned int		image;
 		int					handle;
 		bool				existed;
 		bool				gone;			// freed since, whatever is there now
-		int					marks;			// where its decals and overlay are in imageMarks, -1 is as they were
+		bool				updated;		// or given other parms: not only its marks are others
+		int					marks;			// where its decals and overlay are in the image's imageMarks, -1 is as they were
 		renderEntity_t		parms;
 		idVec3				prevTransformOrigin;
 		idMat3				prevTransformAxis;
 		int					prevTransformTic;
 		int					curTransformTic;
+		uint64_t			refsNumber;
 	} imageEntity_t;
 
 	typedef struct {
+		unsigned int		image;
 		int					handle;
 		bool				existed;
 		bool				gone;
@@ -208,26 +219,33 @@ public:
 		idMat3				prevTransformAxis;
 		int					prevTransformTic;
 		int					curTransformTic;
+		uint64_t			refsNumber;
 	} imageLight_t;
 
 	typedef struct {
+		unsigned int		image;
 		qhandle_t			portal;
 		int					blockingBits;
 	} imagePortal_t;
 
-	bool					imageKept;
-	bool					imageMade;		// the world itself is from after it
-	bool					imageGone;		// and let go of
+	static const int		IMAGES = 16;	// no more than there can be
+
+	bool					imageUndoing;	// nothing is noted
+	unsigned int			imageMade;		// the world itself is from after this one
+	unsigned int			imageGone;		// and was let go of after this one
 	idList<imageEntity_t>	imageEntities;
 	idList<imageLight_t>	imageLights;
 	idList<imagePortal_t>	imagePortals;
-	idList<int>				imageEntityAt;	// by handle, in the lists above; -1 is none
+	idList<int>				imageEntityAt;	// by handle, the last in the lists above and what went from them
 	idList<int>				imageLightAt;
-	idFile_Memory			imageMarks;
+	int						imageEntitiesGone;
+	int						imageLightsGone;
+	idFile_Memory			imageMarks[IMAGES];	// by the image's number
 
-	void					ImageSave( void );
-	void					ImageRestore( void );
-	void					ImageDrop( void );
+	bool					ImageNotes( void ) const { return !imageUndoing && Mem_GameImageNewest() != MEM_IMAGE_NONE; }
+	void					ImageSave( unsigned int image );
+	void					ImageRestore( unsigned int image );
+	void					ImageForget( unsigned int oldest );
 	imageEntity_t *			ImageTouchEntity( int handle, bool marks = false );
 	imageLight_t *			ImageTouchLight( int handle );
 

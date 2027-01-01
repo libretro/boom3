@@ -81,8 +81,8 @@ void		Mem_Free16( void *ptr );
 	ways into the game and the guis have a Mem_GameScope, and what they call
 	of the engine goes through one of the other kind (idEngineCall).
 
-	For a savestate of the process' own (retro_serialize for a run-ahead) the
-	arena is copied away and back. See Mem_GameImage*.
+	For savestates of the process' own (retro_serialize for a run-ahead or for
+	preemptive frames) the arena is copied away and back. See Mem_GameImage*.
 
 ===============================================================================
 */
@@ -136,13 +136,21 @@ inline type *Mem_EngineCall( type *p ) { return p; }
 // a global of the game's, that is copied with its memory
 void		Mem_GameGlobal( void *at, size_t size );
 
-// Between a save and the restore that follows, what the game lets go of that is
-// not in the arena is kept: the image may still point to it. false if there is
-// no arena or no memory for a copy.
+// The images there are have numbers, each one more than that before it. What is
+// done from one on, and is not the arena's, is noted with the number of the
+// newest: a restore of an image undoes all that has its number or a later one,
+// and there are none after it then. What has an earlier number than the oldest
+// is not gone back behind. So with what the game lets go of that is not in the
+// arena: that is kept for as long as an image may point to it.
+// Save returns false if there is no arena or no memory for it; it may have to
+// let go of old ones.
+#define MEM_IMAGE_NONE	0u
+#define MEM_IMAGE_ALL	0xffffffffu
 bool		Mem_GameImageSave( void );
-bool		Mem_GameImageRestore( void );
-void		Mem_GameImageDrop( void );		// there is no restore coming
-bool		Mem_GameImageKept( void );
+bool		Mem_GameImageRestore( unsigned int image );
+void		Mem_GameImageForget( unsigned int oldest );		// all before it, or MEM_IMAGE_ALL
+unsigned int Mem_GameImageNewest( void );					// or MEM_IMAGE_NONE
+unsigned int Mem_GameImageOldest( void );
 
 // allocate SIZE bytes, aligned to 16 bytes - possibly on the stack (like _alloca16())
 // if it's too big (> ID_MAX_ALLOCA_SIZE, 1MB), it gets allocated on the Heap instead.

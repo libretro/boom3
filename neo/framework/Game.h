@@ -152,9 +152,10 @@ public:
 	// Names all globals of the game for a copy of its memory (idlib/Heap.h)
 	virtual void				ImageGlobals( void ) = 0;
 
-	// What it did to the engine since the copy was taken: once that is put back,
-	// or is not going to be
-	virtual void				ImageDone( bool restored ) = 0;
+	// What it did to the engine since an image (idlib/Heap.h) is undone, and
+	// what it did before the oldest is not going to be
+	virtual void				ImageRestore( unsigned int image ) = 0;
+	virtual void				ImageForget( unsigned int oldest ) = 0;
 
 	// Caches media referenced from in key/value pairs in the given dictionary.
 	virtual void				CacheDictionaryMedia( const idDict *dict ) = 0;

@@ -70,6 +70,11 @@ typedef void (*cmdFunction_t)( const idCmdArgs &args );
 // argument completion function
 typedef void (*argCompletion_t)( const idCmdArgs &args, void(*callback)( const char *s ) );
 
+typedef struct {
+	int					wait;
+	idList<byte>		text;
+	idList<idCmdArgs>	tokenized;
+} cmdImage_t;
 
 class idCmdSystem {
 public:
@@ -96,11 +101,11 @@ public:
 						// Normally called once per frame, but may be explicitly invoked.
 	virtual void		ExecuteCommandBuffer( void ) = 0;
 
-						// From a Save on nothing of the buffer is run. A Restore takes out what
-						// has come in since, a Drop leaves it to be run.
-	virtual void		ImageSave( void ) = 0;
-	virtual void		ImageRestore( void ) = 0;
-	virtual void		ImageDrop( void ) = 0;
+						// What is in the buffer, for an image of the game (idlib/Heap.h)
+	virtual void		ImageSave( cmdImage_t &image ) const = 0;
+	virtual void		ImageRestore( const cmdImage_t &image ) = 0;
+						// Nothing of it is run while this is on
+	virtual void		Hold( bool hold ) = 0;
 
 						// Base for path/file auto-completion.
 	virtual void		ArgCompletion_FolderExtension( const idCmdArgs &args, void(*callback)( const char *s ), const char *folder, bool stripFolder, ... ) = 0;

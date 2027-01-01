@@ -5663,9 +5663,22 @@ idGameLocal::GetMapLoadingGUI
 */
 void idGameLocal::GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] ) { }
 
-// none of it is the game's memory
-static idList<idRenderModel *>	imageModelsMade;
-static idList<idRenderModel *>	imageModelsFreed;
+// Models that were made or let go of since an image. None of it is the game's
+// memory, and it is in the order of the images.
+typedef struct {
+	idRenderModel *	model;
+	unsigned int	image;
+} imageModel_t;
+
+static idList<imageModel_t>	imageModelsMade;
+static idList<imageModel_t>	imageModelsFreed;
+
+static void Game_NoteModel( idList<imageModel_t> &list, idRenderModel *model ) {
+	Mem_EngineScope();
+	imageModel_t &note = list.Alloc();
+	note.model = model;
+	note.image = Mem_GameImageNewest();
+}
 
 /*
 ================
@@ -5675,9 +5688,8 @@ Game_AllocModel
 idRenderModel *Game_AllocModel( void ) {
 	idRenderModel *model = renderModelManager->AllocModel();
 
-	if ( Mem_GameImageKept() ) {
-		Mem_EngineScope();
-		imageModelsMade.Append( model );
+	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
+		Game_NoteModel( imageModelsMade, model );
 	}
 	return model;
 }
@@ -5688,9 +5700,8 @@ Game_FreeModel
 ================
 */
 void Game_FreeModel( idRenderModel *model ) {
-	if ( Mem_GameImageKept() ) {
-		Mem_EngineScope();
-		imageModelsFreed.Append( model );
+	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
+		Game_NoteModel( imageModelsFreed, model );
 		return;
 	}
 	renderModelManager->FreeModel( model );
@@ -5698,19 +5709,40 @@ void Game_FreeModel( idRenderModel *model ) {
 
 /*
 ================
-idGameLocal::ImageDone
+idGameLocal::ImageRestore
 ================
 */
-void idGameLocal::ImageDone( bool restored ) {
-	const idList<idRenderModel *> &gone = restored ? imageModelsMade : imageModelsFreed;
+void idGameLocal::ImageRestore( unsigned int image ) {
+	int num;
 
 	Mem_EngineScope();
-	AAS_ImageDone( restored );
-	for ( int i = 0; i < gone.Num(); i++ ) {
-		renderModelManager->FreeModel( gone[i] );
+	AAS_ImageRestore( image );
+	for ( num = imageModelsMade.Num(); num > 0 && imageModelsMade[num - 1].image >= image; num-- ) {
+		renderModelManager->FreeModel( imageModelsMade[num - 1].model );
 	}
-	imageModelsMade.SetNum( 0, false );
-	imageModelsFreed.SetNum( 0, false );
+	imageModelsMade.SetNum( num, false );
+	for ( num = imageModelsFreed.Num(); num > 0 && imageModelsFreed[num - 1].image >= image; num-- ) {
+	}
+	imageModelsFreed.SetNum( num, false );
+}
+
+/*
+================
+idGameLocal::ImageForget
+================
+*/
+void idGameLocal::ImageForget( unsigned int oldest ) {
+	int num;
+
+	Mem_EngineScope();
+	AAS_ImageForget( oldest );
+	for ( num = 0; num < imageModelsMade.Num() && imageModelsMade[num].image < oldest; num++ ) {
+	}
+	imageModelsMade.RemoveFront( num );
+	for ( num = 0; num < imageModelsFreed.Num() && imageModelsFreed[num].image < oldest; num++ ) {
+		renderModelManager->FreeModel( imageModelsFreed[num].model );
+	}
+	imageModelsFreed.RemoveFront( num );
 }
 
 /*

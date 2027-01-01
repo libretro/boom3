@@ -61,9 +61,10 @@ idSessionLocal::StartMainMenu
 ==============
 */
 void idSessionLocal::StartMenu( bool playIntro ) {
-	if ( guiActive == guiMainMenu || imageKept ) {
+	if ( guiActive == guiMainMenu || imageAhead ) {
 		return;
 	}
+	ImageForget();
 
 	if ( readDemo ) {
 		// if we're playing a demo, esc kills it
@@ -133,8 +134,11 @@ idSessionLocal::SetGUI
 =================
 */
 void idSessionLocal::SetGUI( idUserInterface *gui, HandleGuiCommand_t handle ) {
-	if ( gui && imageKept ) {
-		return;
+	if ( gui != guiActive ) {
+		if ( imageAhead ) {
+			return;
+		}
+		ImageForget();
 	}
 	guiActive = gui;
 	guiHandle = handle;
@@ -168,6 +172,10 @@ idSessionLocal::ExitMenu
 ===============
 */
 void idSessionLocal::ExitMenu( void ) {
+	if ( imageAhead ) {
+		return;
+	}
+	ImageForget();
 	guiActive = NULL;
 
 	// go back to the game sounds
@@ -1371,7 +1379,7 @@ void idSessionLocal::GuiFrameEvents() {
 		usercmdGen->InhibitUsercmd( INHIBIT_SESSION, false );
 	}
 
-	if ( imageKept ) {
+	if ( imageAhead ) {
 		return;
 	}
 	if ( guiTest ) {

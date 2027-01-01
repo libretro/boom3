@@ -315,6 +315,11 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 			continue;
 		}
 
+		// whether a light has come to it yet is not to say what is back facing
+		if ( !stri->facePlanes || !stri->facePlanesCalculated ) {
+			R_DeriveFacePlanes( stri );
+		}
+
 		// allocate memory for the cull bits
 		byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );
 
@@ -333,8 +338,7 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 			}
 
 			// skip back facing triangles
-			if ( stri->facePlanes && stri->facePlanesCalculated &&
-					stri->facePlanes[triNum].Normal() * localInfo.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 2].Normal() < -0.1f ) {
+			if ( stri->facePlanes[triNum].Normal() * localInfo.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 2].Normal() < -0.1f ) {
 				continue;
 			}
 
@@ -565,6 +569,49 @@ void idRenderModelDecal::WriteToSaveGame( const idRenderModelDecal *decals, idFi
 		}
 	}
 	f->WriteInt( 0 );
+}
+
+/*
+====================
+idRenderModelDecal::WriteToImage
+====================
+*/
+void idRenderModelDecal::WriteToImage( const idRenderModelDecal *decals, idFile *f ) {
+	for ( const idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		f->WriteInt( 1 );
+		f->Write( &d->material, sizeof( d->material ) );
+		f->WriteInt( d->tri.numVerts );
+		f->WriteInt( d->tri.numIndexes );
+		f->Write( d->verts, d->tri.numVerts * sizeof( d->verts[0] ) );
+		f->Write( d->vertDepthFade, d->tri.numVerts * sizeof( d->vertDepthFade[0] ) );
+		f->Write( d->indexes, d->tri.numIndexes * sizeof( d->indexes[0] ) );
+		f->Write( d->indexStartTime, d->tri.numIndexes * sizeof( d->indexStartTime[0] ) );
+	}
+	f->WriteInt( 0 );
+}
+
+/*
+====================
+idRenderModelDecal::ReadFromImage
+====================
+*/
+idRenderModelDecal *idRenderModelDecal::ReadFromImage( idFile *f ) {
+	idRenderModelDecal *first = NULL, **link = &first;
+	int more = 0;
+
+	for ( f->ReadInt( more ); more; more = 0, f->ReadInt( more ) ) {
+		idRenderModelDecal *d = Alloc();
+		*link = d;
+		link = &d->nextDecal;
+		f->Read( &d->material, sizeof( d->material ) );
+		f->ReadInt( d->tri.numVerts );
+		f->ReadInt( d->tri.numIndexes );
+		f->Read( d->verts, d->tri.numVerts * sizeof( d->verts[0] ) );
+		f->Read( d->vertDepthFade, d->tri.numVerts * sizeof( d->vertDepthFade[0] ) );
+		f->Read( d->indexes, d->tri.numIndexes * sizeof( d->indexes[0] ) );
+		f->Read( d->indexStartTime, d->tri.numIndexes * sizeof( d->indexStartTime[0] ) );
+	}
+	return first;
 }
 
 /*

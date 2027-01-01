@@ -126,6 +126,7 @@ public:
 	int				FindNull( void ) const;								// find the index for the first NULL pointer in the list
 	int				IndexOf( const type *obj ) const;					// returns the index for the pointer to an element in the list
 	bool			RemoveIndex( int index );							// remove the element at the given index
+	void			RemoveFront( int count );							// remove the first so many
 	bool			Remove( const type & obj );							// remove the element
 	void			Sort( cmp_t *compare = ( cmp_t * )&idListSortCompare<type> );
 	void			SortSubSection( int startIndex, int endIndex, cmp_t *compare = ( cmp_t * )&idListSortCompare<type> );
@@ -894,6 +895,24 @@ ID_INLINE bool idList<type>::RemoveIndex( int index ) {
 	}
 
 	return true;
+}
+
+/*
+================
+idList<type>::RemoveFront
+
+The elements are not destroyed, see RemoveIndex.
+================
+*/
+template< class type >
+ID_INLINE void idList<type>::RemoveFront( int count ) {
+	if ( count <= 0 ) {
+		return;
+	}
+	num = count < num ? num - count : 0;
+	for( int i = 0; i < num; i++ ) {
+		list[ i ] = list[ i + count ];
+	}
 }
 
 /*

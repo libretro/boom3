@@ -301,21 +301,16 @@ private:
 	int						rsCarryFrames;
 
 	/*
-	   For an image (idSampleDecoder::ImageSave). How a decoder was is kept at
-	   the first it does after one; going back to it is its fields, and the
-	   resampler's state. What was read of the stream in between is kept too and
-	   read again: a seek back would have to set the vorbis decoder up afresh.
+	   For the images of the game's memory (idlib/Heap.h). How a decoder was is
+	   noted at the first it does after each; going back to that is its fields,
+	   and the resampler's state. What was read of the stream since the oldest
+	   is kept too and read again: a seek back would have to set the vorbis
+	   decoder up afresh.
 	*/
 public:
-	void					ImageTouch( void );
-	void					ImageUndo( void );
-	void					ImageFree( void );
-	void					ImageInit( void ) { imageSerial = 0; imageState = NULL; imageStateRoom = 0; replay = NULL; replayRoom = replayFrames = replayAt = replayChannels = 0; }
-private:
-	int						ReadSource( int channels, float *dest, size_t frames, size_t *got );
-	void					DropReplay( void ) { replayFrames = replayAt = 0; imageSeeked = true; }
-
-	struct {
+	typedef struct {
+		unsigned int		image;
+		idSampleDecoderLocal *of;
 		bool				failed, warnedSeekWrap;
 		int					lastFormat;
 		idSoundSample *		lastSample;
@@ -325,25 +320,51 @@ private:
 		void *				atHandle;
 		int					rsSrcRate, rsDstRate;
 		int					rsCarryFrames;
-		bool				pending;		// imageState is pendSinc
+		bool				pending;		// state is pendSinc
 		int					stateSize;		// 0 is no resampler
+		int					stateRoom;
+		byte *				state;
+		unsigned int		replayEpoch;
+		uint64_t			replayFrame;
 		float				rsCarry[RESAMPLE_CARRY_FRAMES * 2];
-	}						image;
-	unsigned int			imageSerial;	// of the one that image is of
-	bool					imageSeeked;	// the stream was, since: it is not where replay is
-	byte *					imageState;
-	int						imageStateRoom;
+	}						imageNote_t;
+
+	void					ImageTouch( void );
+	void					ImageUndo( const imageNote_t &was );
+	void					ImageInit( void );
+	void					ImageFree( void );
+
+	unsigned int			imageNoted;		// the last it has a note of
+	const imageNote_t *		imageFirst;		// during a restore
+private:
+	int						ReadSource( int channels, float *dest, size_t frames, size_t *got );
+	void					DropReplay( void ) { replayFrames = replayAt = 0; replayEpoch++; }
+	void					ReplayRoom( int channels, int more );
+
 	float *					replay;
-	int						replayRoom, replayFrames, replayAt, replayChannels;
+	int						replayRoom, replayFrames, replayAt;
+	unsigned int			replayEpoch;	// another one is another place or stream
+	uint64_t				replayBase;		// what the first of it is counted as
 };
 
 idBlockAlloc<idSampleDecoderLocal, 64>		sampleDecoderAllocator;
 
-static bool								decoderImageKept;
-static unsigned int						decoderImageSerial;
-static idList<idSampleDecoderLocal *>	decoderImageTouched;
-static idList<idSampleDecoderLocal *>	decoderImageMade;
-static idList<idSampleDecoderLocal *>	decoderImageFreed;
+typedef struct {
+	idSampleDecoderLocal *	decoder;
+	unsigned int			image;
+} decoderImage_t;
+
+// all in the order of the images
+static idList<idSampleDecoderLocal::imageNote_t *>	decoderNotes;
+static idList<idSampleDecoderLocal::imageNote_t *>	decoderNotesFree;
+static idList<decoderImage_t>						decoderImageMade;
+static idList<decoderImage_t>						decoderImageFreed;
+
+static void Decoder_ImageNote( idList<decoderImage_t> &list, idSampleDecoderLocal *decoder ) {
+	decoderImage_t &note = list.Alloc();
+	note.decoder = decoder;
+	note.image = Mem_GameImageNewest();
+}
 
 /*
    Sinc resampler handles. Building the filter table costs ~3 ms at the
@@ -544,8 +565,13 @@ void idSampleDecoder::Shutdown( void ) {
 		audio_transfer_free( oggPool[--oggPoolCount].handle, AUDIO_TYPE_VORBIS );
 	}
 	sampleDecoderAllocator.Shutdown();
-	decoderImageKept = false;
-	decoderImageTouched.Clear();
+	decoderNotesFree.Append( decoderNotes );
+	for ( int i = 0; i < decoderNotesFree.Num(); i++ ) {
+		Mem_Free( decoderNotesFree[i]->state );
+		delete decoderNotesFree[i];
+	}
+	decoderNotes.Clear();
+	decoderNotesFree.Clear();
 	decoderImageMade.Clear();
 	decoderImageFreed.Clear();
 }
@@ -561,8 +587,8 @@ idSampleDecoder *idSampleDecoder::Alloc( void ) {
 	decoder->InitPendingStreamState();	// fresh slot: pointer is garbage
 	decoder->ImageInit();
 	decoder->Clear();
-	if ( decoderImageKept ) {
-		decoderImageMade.Append( decoder );
+	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
+		Decoder_ImageNote( decoderImageMade, decoder );
 	}
 	return decoder;
 }
@@ -575,10 +601,15 @@ idSampleDecoder::Free
 void idSampleDecoder::Free( idSampleDecoder *decoder ) {
 	Mem_EngineScope();
 	idSampleDecoderLocal *localDecoder = static_cast<idSampleDecoderLocal *>( decoder );
-	if ( decoderImageKept ) {
-		decoderImageFreed.Append( localDecoder );
+	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
+		Decoder_ImageNote( decoderImageFreed, localDecoder );
 		return;
 	}
+	Delete( localDecoder );
+}
+
+void idSampleDecoder::Delete( idSampleDecoder *decoder ) {
+	idSampleDecoderLocal *localDecoder = static_cast<idSampleDecoderLocal *>( decoder );
 	localDecoder->ImageFree();
 	localDecoder->FreePendingStreamState();
 	localDecoder->ClearDecoder();
@@ -665,57 +696,57 @@ void idSampleDecoderLocal::ClearDecoder( void ) {
 
 /*
 ====================
-idSampleDecoder::ImageSave
-====================
-*/
-void idSampleDecoder::ImageSave( void ) {
-	Mem_EngineScope();
-
-	ImageDrop();
-	decoderImageKept = true;
-	if ( ++decoderImageSerial == 0 ) {
-		decoderImageSerial = 1;
-	}
-}
-
-/*
-====================
 idSampleDecoder::ImageRestore
 ====================
 */
-void idSampleDecoder::ImageRestore( void ) {
-	int i;
+void idSampleDecoder::ImageRestore( unsigned int image ) {
+	int i, num;
 
 	Mem_EngineScope();
-	if ( !decoderImageKept ) {
-		return;
+
+	// of several notes of one the first has how it was
+	for ( num = decoderNotes.Num(); num > 0 && decoderNotes[num - 1]->image >= image; num-- ) {
+		decoderNotes[num - 1]->of->imageFirst = decoderNotes[num - 1];
 	}
-	decoderImageKept = false;
-	for ( i = 0; i < decoderImageTouched.Num(); i++ ) {
-		decoderImageTouched[i]->ImageUndo();
+	for ( i = num; i < decoderNotes.Num(); i++ ) {
+		if ( decoderNotes[i]->of->imageFirst == decoderNotes[i] ) {
+			decoderNotes[i]->of->ImageUndo( *decoderNotes[i] );
+		}
+		decoderNotesFree.Append( decoderNotes[i] );
 	}
-	for ( i = 0; i < decoderImageMade.Num(); i++ ) {
-		Free( decoderImageMade[i] );
+	decoderNotes.SetNum( num, false );
+
+	for ( num = decoderImageMade.Num(); num > 0 && decoderImageMade[num - 1].image >= image; num-- ) {
+		Delete( decoderImageMade[num - 1].decoder );
 	}
-	decoderImageTouched.SetNum( 0, false );
-	decoderImageMade.SetNum( 0, false );
-	decoderImageFreed.SetNum( 0, false );		// they are in use again, or among the made
+	decoderImageMade.SetNum( num, false );
+
+	// they are in use again, or were among the made
+	for ( num = decoderImageFreed.Num(); num > 0 && decoderImageFreed[num - 1].image >= image; num-- ) {
+	}
+	decoderImageFreed.SetNum( num, false );
 }
 
 /*
 ====================
-idSampleDecoder::ImageDrop
+idSampleDecoder::ImageForget
 ====================
 */
-void idSampleDecoder::ImageDrop( void ) {
+void idSampleDecoder::ImageForget( unsigned int oldest ) {
+	int num;
+
 	Mem_EngineScope();
-	decoderImageKept = false;
-	for ( int i = 0; i < decoderImageFreed.Num(); i++ ) {
-		Free( decoderImageFreed[i] );
+	for ( num = 0; num < decoderNotes.Num() && decoderNotes[num]->image < oldest; num++ ) {
+		decoderNotesFree.Append( decoderNotes[num] );
 	}
-	decoderImageTouched.SetNum( 0, false );
-	decoderImageMade.SetNum( 0, false );
-	decoderImageFreed.SetNum( 0, false );
+	decoderNotes.RemoveFront( num );
+	for ( num = 0; num < decoderImageMade.Num() && decoderImageMade[num].image < oldest; num++ ) {
+	}
+	decoderImageMade.RemoveFront( num );
+	for ( num = 0; num < decoderImageFreed.Num() && decoderImageFreed[num].image < oldest; num++ ) {
+		Delete( decoderImageFreed[num].decoder );
+	}
+	decoderImageFreed.RemoveFront( num );
 }
 
 /*
@@ -726,52 +757,59 @@ Ahead of a change to it.
 ====================
 */
 void idSampleDecoderLocal::ImageTouch( void ) {
-	if ( !decoderImageKept || imageSerial == decoderImageSerial ) {
+	const unsigned int newest = Mem_GameImageNewest();
+	imageNote_t *note;
+
+	if ( newest == MEM_IMAGE_NONE || imageNoted == newest ) {
 		return;
 	}
-	imageSerial = decoderImageSerial;
-	imageSeeked = false;
-	decoderImageTouched.Append( this );
-
-	image.failed = failed;
-	image.warnedSeekWrap = warnedSeekWrap;
-	image.lastFormat = lastFormat;
-	image.lastSample = lastSample;
-	image.lastSampleOffset = lastSampleOffset;
-	image.sourceFrame = sourceFrame;
-	image.lastDecodeTime = lastDecodeTime;
-	image.atHandle = atHandle;
-	image.pending = pendSinc != NULL;
-	if ( image.pending ) {
-		image.rsSrcRate = pendSrcRate;
-		image.rsDstRate = pendDstRate;
-		image.pendSourceFrame = pendSourceFrame;
-		image.rsCarryFrames = pendCarryFrames;
-		memcpy( image.rsCarry, pendCarry, pendCarryFrames * 2 * sizeof( float ) );
-		image.stateSize = pendSincSize;
+	imageNoted = newest;
+	if ( decoderNotesFree.Num() ) {
+		note = decoderNotesFree[ decoderNotesFree.Num() - 1 ];
+		decoderNotesFree.SetNum( decoderNotesFree.Num() - 1, false );
 	} else {
-		image.rsSrcRate = rsSrcRate;
-		image.rsDstRate = rsDstRate;
-		image.rsCarryFrames = rsCarryFrames;
-		memcpy( image.rsCarry, rsCarry, rsCarryFrames * 2 * sizeof( float ) );
-		image.stateSize = rsHandle ? (int)sinc_resampler.state( rsHandle, NULL, 0, 0 ) : 0;
+		note = new imageNote_t;
+		note->state = NULL;
+		note->stateRoom = 0;
 	}
-	if ( image.stateSize > imageStateRoom ) {
-		Mem_Free( imageState );
-		imageState = (byte *)Mem_Alloc( image.stateSize );
-		imageStateRoom = image.stateSize;
-	}
-	if ( image.pending ) {
-		memcpy( imageState, pendSinc, image.stateSize );
-	} else if ( image.stateSize ) {
-		sinc_resampler.state( rsHandle, imageState, image.stateSize, 0 );
-	}
+	decoderNotes.Append( note );
 
-	// what has been read again of the last one's is done with
-	if ( replayAt ) {
-		replayFrames -= replayAt;
-		memmove( replay, replay + replayAt * replayChannels, replayFrames * replayChannels * sizeof( float ) );
-		replayAt = 0;
+	note->image = newest;
+	note->of = this;
+	note->failed = failed;
+	note->warnedSeekWrap = warnedSeekWrap;
+	note->lastFormat = lastFormat;
+	note->lastSample = lastSample;
+	note->lastSampleOffset = lastSampleOffset;
+	note->sourceFrame = sourceFrame;
+	note->lastDecodeTime = lastDecodeTime;
+	note->atHandle = atHandle;
+	note->replayEpoch = replayEpoch;
+	note->replayFrame = replayBase + replayAt;
+	note->pending = pendSinc != NULL;
+	if ( note->pending ) {
+		note->rsSrcRate = pendSrcRate;
+		note->rsDstRate = pendDstRate;
+		note->pendSourceFrame = pendSourceFrame;
+		note->rsCarryFrames = pendCarryFrames;
+		memcpy( note->rsCarry, pendCarry, pendCarryFrames * 2 * sizeof( float ) );
+		note->stateSize = pendSincSize;
+	} else {
+		note->rsSrcRate = rsSrcRate;
+		note->rsDstRate = rsDstRate;
+		note->rsCarryFrames = rsCarryFrames;
+		memcpy( note->rsCarry, rsCarry, rsCarryFrames * 2 * sizeof( float ) );
+		note->stateSize = rsHandle ? (int)sinc_resampler.state( rsHandle, NULL, 0, 0 ) : 0;
+	}
+	if ( note->stateSize > note->stateRoom ) {
+		Mem_Free( note->state );
+		note->state = (byte *)Mem_Alloc( note->stateSize );
+		note->stateRoom = note->stateSize;
+	}
+	if ( note->pending ) {
+		memcpy( note->state, pendSinc, note->stateSize );
+	} else if ( note->stateSize ) {
+		sinc_resampler.state( rsHandle, note->state, note->stateSize, 0 );
 	}
 }
 
@@ -780,44 +818,59 @@ void idSampleDecoderLocal::ImageTouch( void ) {
 idSampleDecoderLocal::ImageUndo
 ====================
 */
-void idSampleDecoderLocal::ImageUndo( void ) {
-	const bool same = !image.pending && !imageSeeked && atHandle == image.atHandle && lastSample == image.lastSample
-			&& lastFormat == image.lastFormat && pendSinc == NULL;
+void idSampleDecoderLocal::ImageUndo( const imageNote_t &was ) {
+	const bool same = !was.pending && replayEpoch == was.replayEpoch && atHandle == was.atHandle && lastSample == was.lastSample
+			&& lastFormat == was.lastFormat && pendSinc == NULL;
 
-	if ( same && image.stateSize && rsHandle && rsSrcRate == image.rsSrcRate && rsDstRate == image.rsDstRate ) {
-		sinc_resampler.state( rsHandle, imageState, image.stateSize, 1 );
-	} else if ( !same || image.stateSize || rsHandle ) {
+	imageNoted = MEM_IMAGE_NONE;
+	if ( same && was.stateSize && rsHandle && rsSrcRate == was.rsSrcRate && rsDstRate == was.rsDstRate ) {
+		sinc_resampler.state( rsHandle, was.state, was.stateSize, 1 );
+	} else if ( !same || was.stateSize || rsHandle ) {
 		// another sound since, or another place in this one. As from a savestate:
 		// it is opened again, and goes on from where it was
 		FreePendingStreamState();
 		ClearDecoder();
 		DropReplay();
-		if ( image.stateSize ) {
-			pendSinc = (byte *)Mem_Alloc( image.stateSize );
-			memcpy( pendSinc, imageState, image.stateSize );
-			pendSincSize = image.stateSize;
-			pendSrcRate = image.rsSrcRate;
-			pendDstRate = image.rsDstRate;
-			pendSourceFrame = image.pending ? image.pendSourceFrame : image.sourceFrame;
-			pendCarryFrames = image.rsCarryFrames;
-			memcpy( pendCarry, image.rsCarry, image.rsCarryFrames * 2 * sizeof( float ) );
+		if ( was.stateSize ) {
+			pendSinc = (byte *)Mem_Alloc( was.stateSize );
+			memcpy( pendSinc, was.state, was.stateSize );
+			pendSincSize = was.stateSize;
+			pendSrcRate = was.rsSrcRate;
+			pendDstRate = was.rsDstRate;
+			pendSourceFrame = was.pending ? was.pendSourceFrame : was.sourceFrame;
+			pendCarryFrames = was.rsCarryFrames;
+			memcpy( pendCarry, was.rsCarry, was.rsCarryFrames * 2 * sizeof( float ) );
 		}
-		if ( image.failed ) {
+		if ( was.failed ) {
 			failed = true;
-			lastSample = image.lastSample;
-			lastFormat = image.lastFormat;
+			lastSample = was.lastSample;
+			lastFormat = was.lastFormat;
 		}
-		lastDecodeTime = image.lastDecodeTime;
+		lastDecodeTime = was.lastDecodeTime;
 		return;
 	}
-	failed = image.failed;
-	warnedSeekWrap = image.warnedSeekWrap;
-	lastSampleOffset = image.lastSampleOffset;
-	sourceFrame = image.sourceFrame;
-	lastDecodeTime = image.lastDecodeTime;
-	rsCarryFrames = image.rsCarryFrames;
-	memcpy( rsCarry, image.rsCarry, rsCarryFrames * 2 * sizeof( float ) );
-	replayAt = 0;
+	failed = was.failed;
+	warnedSeekWrap = was.warnedSeekWrap;
+	lastSampleOffset = was.lastSampleOffset;
+	sourceFrame = was.sourceFrame;
+	lastDecodeTime = was.lastDecodeTime;
+	rsCarryFrames = was.rsCarryFrames;
+	memcpy( rsCarry, was.rsCarry, rsCarryFrames * 2 * sizeof( float ) );
+	replayAt = (int)( was.replayFrame - replayBase );
+}
+
+/*
+====================
+idSampleDecoderLocal::ImageInit
+====================
+*/
+void idSampleDecoderLocal::ImageInit( void ) {
+	imageNoted = MEM_IMAGE_NONE;
+	imageFirst = NULL;
+	replay = NULL;
+	replayRoom = replayFrames = replayAt = 0;
+	replayEpoch = 0;
+	replayBase = 0;
 }
 
 /*
@@ -826,9 +879,45 @@ idSampleDecoderLocal::ImageFree
 ====================
 */
 void idSampleDecoderLocal::ImageFree( void ) {
-	Mem_Free( imageState );
 	Mem_Free( replay );
 	ImageInit();
+}
+
+/*
+====================
+idSampleDecoderLocal::ReplayRoom
+
+For more frames behind what there is. What is ahead of the oldest note is done
+with.
+====================
+*/
+void idSampleDecoderLocal::ReplayRoom( int channels, int more ) {
+	uint64_t from = replayBase + replayAt;
+
+	for ( int i = 0; i < decoderNotes.Num(); i++ ) {
+		if ( decoderNotes[i]->of == this && decoderNotes[i]->replayEpoch == replayEpoch ) {
+			from = Min( from, decoderNotes[i]->replayFrame );
+		}
+	}
+
+	const int done = (int)( from - replayBase );
+	if ( done ) {
+		replayFrames -= done;
+		replayAt -= done;
+		replayBase = from;
+		memmove( replay, replay + done * channels, replayFrames * channels * sizeof( float ) );
+	}
+	if ( replayFrames + more > replayRoom ) {
+		const int room = ( replayFrames + more ) * 2 + 1024;
+		float *larger = (float *)Mem_Alloc( room * 2 * sizeof( float ) );
+
+		if ( replayFrames ) {
+			memcpy( larger, replay, replayFrames * channels * sizeof( float ) );
+		}
+		Mem_Free( replay );
+		replay = larger;
+		replayRoom = room;
+	}
 }
 
 /*
@@ -853,22 +942,15 @@ int idSampleDecoderLocal::ReadSource( int channels, float *dest, size_t frames, 
 			more = 0;
 			ret = AUDIO_PROCESS_NEXT;		// it says so again when nothing is ahead of it
 		}
-		if ( !decoderImageKept ) {
+		if ( Mem_GameImageNewest() == MEM_IMAGE_NONE ) {
+			replayBase += replayFrames + more;
 			replayFrames = replayAt = 0;
 		} else if ( more ) {
 			if ( replayFrames + (int)more > replayRoom ) {
-				const int room = replayFrames + (int)more + 1024;
-				float *larger = (float *)Mem_Alloc( room * 2 * sizeof( float ) );
-				if ( replayFrames ) {
-					memcpy( larger, replay, replayFrames * channels * sizeof( float ) );
-				}
-				Mem_Free( replay );
-				replay = larger;
-				replayRoom = room;
+				ReplayRoom( channels, (int)more );
 			}
 			memcpy( replay + replayFrames * channels, dest + again * channels, more * channels * sizeof( float ) );
 			replayFrames += (int)more;
-			replayChannels = channels;	// (one stream's, all of it)
 			replayAt = replayFrames;
 		}
 	}

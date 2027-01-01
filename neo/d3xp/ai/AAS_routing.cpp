@@ -358,35 +358,52 @@ typedef struct {
 	idAASFile *	file;
 	int			area;
 	bool		closed;
+	unsigned int image;
 } aasImageArea_t;
 
 static idList<aasImageArea_t> aasImageAreas;
 
 static void AAS_ImageArea( idAASFile *file, int area ) {
-	if ( Mem_GameImageKept() ) {
+	if ( Mem_GameImageNewest() != MEM_IMAGE_NONE ) {
 		Mem_EngineScope();
 		aasImageArea_t &was = aasImageAreas.Alloc();
 		was.file = file;
 		was.area = area;
+		was.image = Mem_GameImageNewest();
 		was.closed = ( file->GetArea( area ).travelFlags & TFL_INVALID ) != 0;
 	}
 }
 
 /*
 ============
-AAS_ImageDone
+AAS_ImageRestore
 ============
 */
-void AAS_ImageDone( bool restored ) {
-	for ( int i = aasImageAreas.Num() - 1; i >= 0 && restored; i-- ) {
-		const aasImageArea_t &was = aasImageAreas[i];
+void AAS_ImageRestore( unsigned int image ) {
+	int num;
+
+	for ( num = aasImageAreas.Num(); num > 0 && aasImageAreas[num - 1].image >= image; num-- ) {
+		const aasImageArea_t &was = aasImageAreas[num - 1];
 		if ( was.closed ) {
 			was.file->SetAreaTravelFlag( was.area, TFL_INVALID );
 		} else {
 			was.file->RemoveAreaTravelFlag( was.area, TFL_INVALID );
 		}
 	}
-	aasImageAreas.SetNum( 0, false );
+	aasImageAreas.SetNum( num, false );
+}
+
+/*
+============
+AAS_ImageForget
+============
+*/
+void AAS_ImageForget( unsigned int oldest ) {
+	int num;
+
+	for ( num = 0; num < aasImageAreas.Num() && aasImageAreas[num].image < oldest; num++ ) {
+	}
+	aasImageAreas.RemoveFront( num );
 }
 
 /*
