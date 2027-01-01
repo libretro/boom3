@@ -236,6 +236,8 @@ public:
 
 	// returns the underlying libretro-common file stream
 	RFILE *					GetFilePtr( void ) { return o; }
+	// the same, and it is the caller's to close from here on
+	RFILE *					TakeFilePtr( void ) { RFILE *taken = o; o = NULL; return taken; }
 
 private:
 	idStr					name;			// relative path of the file - relative path

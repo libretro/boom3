@@ -100,7 +100,7 @@ public:
 
 private:
 	idFile *				file;
-	idFile_Memory *			memory;			// that it is for a savestate
+	idFile_Memory *			memory;			// that it is, or NULL
 
 	idList<const idClass *>	objects;
 	idHashIndex				objectHash;

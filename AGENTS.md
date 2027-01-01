@@ -362,6 +362,12 @@ state from the menu. `HOST_MENU_STATE=100` on the same host run checks
 the menu's state, its restore over the game, and the game state's
 restore from the menu.
 
+A saved game, and so a checkpoint in the middle of a fight, is put
+together in memory and written by a thread of the work pool
+(`savejob_run`), never by the frame. Whatever looks at saved games calls
+`idSessionLocal::FinishSaveGame` first, so that the one on its way is
+there.
+
 ## Sanitizers
 
 Before a commit: ASan, UBSan and LeakSan over a level load, a thousand

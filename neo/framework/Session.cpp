@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/libretro/link_port.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
+#include "framework/save_job.h"
 #include "framework/EventLoop.h"
 #include "renderer/ModelManager.h"
 
@@ -474,6 +475,16 @@ extern void Session_ForgetSaveName( void );	// Session_menu.cpp
 
 /*
 ===============
+The save that is being written. It is put together in memory, where it stays,
+and a thread writes it from there: a checkpoint is in the middle of the game.
+===============
+*/
+static idFile_Memory	session_saveFile( "save" );
+static savejob_t		session_saveJob;
+static bool				session_saveOut;
+
+/*
+===============
 idSessionLocal::Shutdown
 ===============
 */
@@ -485,6 +496,9 @@ void idSessionLocal::Shutdown() {
 		// else the game freezes when showing the timedemo results
 		timeDemo = TD_YES_THEN_QUIT;
 	}
+
+	FinishSaveGame();
+	session_saveFile.Clear( true );
 
 	if ( linkGame == LINK_COOP ) {
 		common->Printf( "co-operative: %d tics run, %d comparisons agreed%s\n", coopTic, coopAgreed, coopParted ? ", then the two games differed" : "" );
@@ -2360,7 +2374,39 @@ static idStr SaveGame_Sum( idFile *f ) {
 	}
 	f->Seek( 0, FS_SEEK_SET );
 	Mem_Free( buf );
-	return va( "%i:%08x", done, (unsigned)sum );
+	char text[ 32 ];
+	savejob_sum( text, done, sum );
+	return text;
+}
+
+// takes the job back if it is done. Never waits
+static void SaveGame_Poll( void ) {
+	if ( !session_saveOut || workjob_state( &session_saveJob.work ) == WORKJOB_OUT ) {
+		return;
+	}
+	if ( workjob_state( &session_saveJob.work ) != WORKJOB_DONE ) {
+		// the pool stopped before it came to this
+		savejob_run( &session_saveJob.work, 0 );
+	}
+	session_saveOut = false;
+	if ( !session_saveJob.save_ok ) {
+		common->Warning( "The saved game could not be written" );
+	}
+}
+
+/*
+===============
+idSessionLocal::FinishSaveGame
+
+Before saved games are looked at: the one on its way is to be there. Not for a
+frame of the game
+===============
+*/
+void idSessionLocal::FinishSaveGame( void ) {
+	if ( session_saveOut && workjob_state( &session_saveJob.work ) == WORKJOB_OUT && !workpool_take( &session_saveJob.work ) ) {
+		workpool_stop();
+	}
+	SaveGame_Poll();
 }
 
 /*
@@ -2382,7 +2428,6 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 #else
 	int i;
 	idStr previewFile, descriptionFile, mapName;
-	const idStr savedIn = cvarSystem->GetCVarString( "fs_game" );
 	// DG: support setting an explicit savename to avoid problems with autosave names
 	idStr gameFile = (saveFileName != NULL) ? saveFileName : saveName;
 
@@ -2428,14 +2473,20 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 
 	// Open savegame file (or write into the caller-provided file, e.g. an
 	// idFile_Memory for libretro savestates - no disk I/O in that path)
-	idFile *fileOut = overrideFile ? overrideFile : fileSystem->OpenFileWrite( gameFile );
-	if ( fileOut == NULL ) {
+	FinishSaveGame();
+	idFile *fileSave = overrideFile ? NULL : fileSystem->OpenFileWrite( gameFile );
+	idFile *fileOut = overrideFile ? overrideFile : &session_saveFile;
+	if ( !overrideFile && fileSave == NULL ) {
 		common->Warning( "Failed to open save file '%s'\n", gameFile.c_str() );
 		if ( pauseWorld ) {
 			soundSystem->SetPlayingSoundWorld( pauseWorld );
 			pauseWorld->UnPause();
 		}
 		return false;
+	}
+
+	if ( !overrideFile ) {
+		session_saveFile.Clear( false );
 	}
 
 	// Write SaveGame Header:
@@ -2461,11 +2512,6 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	// let the game save its state
 	game->SaveGame( fileOut );
 
-	// close the sava game file (caller owns and reads back memory targets)
-	if ( !overrideFile ) {
-		fileSystem->CloseFile( fileOut );
-	}
-
 	// Write screenshot (never for memory targets: no files, and HW-render
 	// GL may not be available outside the render phase)
 	if ( !autosave && !overrideFile ) {
@@ -2490,6 +2536,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		idFile *fileDesc = fileSystem->OpenFileWrite( descriptionFile );
 		if ( fileDesc == NULL ) {
 			common->Warning( "Failed to open description file '%s'\n", descriptionFile.c_str() );
+			fileSystem->CloseFile( fileSave );
 			if ( pauseWorld ) {
 				soundSystem->SetPlayingSoundWorld( pauseWorld );
 				pauseWorld->UnPause();
@@ -2506,16 +2553,16 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 			mapName = common->GetLanguageDict()->GetString( mapDef->dict.GetString( "name", mapName ) );
 		}
 
-		fileDesc->Printf( "\"%s\"\n", description.c_str() );
-		fileDesc->Printf( "\"%s\"\n", mapName.c_str());
+		idStr text = va( "\"%s\"\n", description.c_str() );
+		text += va( "\"%s\"\n", mapName.c_str() );
 
 		if ( autosave ) {
 			idStr sshot = mapSpawnData.serverInfo.GetString( "si_map" );
 			sshot.StripPath();
 			sshot.StripFileExtension();
-			fileDesc->Printf( "\"guis/assets/autosave/%s\"\n", sshot.c_str() );
+			text += va( "\"guis/assets/autosave/%s\"\n", sshot.c_str() );
 		} else {
-			fileDesc->Printf( "\"\"\n" );
+			text += "\"\"\n";
 		}
 
 		/* The tick this save was taken at, as a third token.  A save
@@ -2527,18 +2574,26 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		 * and every existing save would have to move; a sidecar without
 		 * this token is simply read as the standard rate, which is what
 		 * every save written before now was. */
-		fileDesc->Printf( "%d\n", USERCMD_HZ );
+		text += va( "%d\n", USERCMD_HZ );
 
 		/* And what its file is told by, so that a damaged one is refused:
 		 * all of the game's objects are read from it as they were, and
-		 * nothing in there can be told from what it was. */
-		idFile *fileSaved = fileSystem->OpenFileRead( gameFile, true, savedIn.Length() ? savedIn.c_str() : NULL );
-		if ( fileSaved ) {
-			fileDesc->Printf( "\"%s\"\n", SaveGame_Sum( fileSaved ).c_str() );
-			fileSystem->CloseFile( fileSaved );
-		}
-
+		 * nothing in there can be told from what it was. The job adds
+		 * that, and writes both. */
+		idStr::Copynz( session_saveJob.save_text, text, sizeof( session_saveJob.save_text ) );
+		session_saveJob.work.run = savejob_run;
+		session_saveJob.save_file = static_cast<idFile_Permanent *>( fileSave )->TakeFilePtr();
+		session_saveJob.save_text_file = static_cast<idFile_Permanent *>( fileDesc )->TakeFilePtr();
+		session_saveJob.save_data = session_saveFile.GetDataPtr();
+		session_saveJob.save_size = session_saveFile.Length();
+		session_saveJob.save_ok = 0;
+		fileSystem->CloseFile( fileSave );
 		fileSystem->CloseFile( fileDesc );
+		session_saveOut = true;
+		if ( !workpool_submit( &session_saveJob.work ) ) {
+			retro_atomic_store_release_int( &session_saveJob.work.state, WORKJOB_IDLE );
+			SaveGame_Poll();
+		}
 	}
 
 	if ( pauseWorld ) {
@@ -2581,6 +2636,10 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 
 	//Hide the dialog box if it is up.
 	StopBox();
+
+	if ( !overrideFile ) {
+		FinishSaveGame();
+	}
 
 	if ( overrideFile ) {
 		// caller-provided file (e.g. an idFile_Memory wrapping a libretro
@@ -2745,6 +2804,7 @@ bool idSessionLocal::LoadGame( const char *saveName, idFile *overrideFile ) {
 
 bool idSessionLocal::QuickSave()
 {
+	FinishSaveGame();
 	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
 
 	idStr saveFilePathBase = saveName;
@@ -2798,6 +2858,7 @@ bool idSessionLocal::QuickSave()
 
 bool idSessionLocal::QuickLoad()
 {
+	FinishSaveGame();
 	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
 
 	idStr saveFilePathBase = saveName;
@@ -3354,6 +3415,8 @@ idSessionLocal::Frame
 ===============
 */
 void idSessionLocal::Frame() {
+	SaveGame_Poll();
+
 	// libretro: all sound mixing happens per-frame in retro_run via
 	// MixFrameFloat/MixFrameS16; there is no async update, no wall clock
 	// and no device to babysit.

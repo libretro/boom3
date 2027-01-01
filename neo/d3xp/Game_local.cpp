@@ -2363,6 +2363,9 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 				|| !idStr::Icmpn( kv->GetKey(), "gui_parm", 8 )
 				|| !idStr::Icmp( kv->GetKey(), "gui_inventory" ) ) {
 				// unfortunate flag names, they aren't actually a gui
+			} else if ( com_quake4 && !idStr::Icmp( kv->GetKey(), "gui_zoom" ) ) {
+				// a weapon finds this one when it is taken out: it stays
+				uiManager->FindGui( kv->GetValue(), true );
 			} else {
 				declManager->MediaPrint( "Precaching gui %s\n", kv->GetValue().c_str() );
 				idUserInterface *gui = uiManager->Alloc();

@@ -72,7 +72,8 @@ idSaveGame::idSaveGame()
 idSaveGame::idSaveGame( idFile *savefile ) {
 
 	file = savefile;
-	memory = retro_savestate_active ? static_cast<idFile_Memory *>( savefile ) : NULL;
+	// idSessionLocal::SaveGame puts all of them together in memory
+	memory = static_cast<idFile_Memory *>( savefile );
 
 	// Put NULL at the start of the list so we can skip over it.
 	objects.Clear();

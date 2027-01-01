@@ -109,6 +109,7 @@ void Session_ForgetSaveName( void ) {
 }
 
 static void Session_SuggestSaveName( idUserInterface *gui ) {
+	sessLocal.FinishSaveGame();
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
 	for ( int n = 1; n < 1000; n++ ) {
 		session_suggestedSaveName = va( "Save %d", n );
@@ -217,6 +218,7 @@ idSessionLocal::GetSaveGameList
 ===============
 */
 void idSessionLocal::GetSaveGameList( idStrList &fileList, idList<fileTIME_T> &fileTimes ) {
+	FinishSaveGame();
 	int i;
 	idFileList *files;
 
@@ -453,6 +455,7 @@ idSessionLocal::HandleSaveGameMenuCommands
 ==============
 */
 bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
+	FinishSaveGame();
 
 	const char *cmd = args.Argv(icmd-1);
 

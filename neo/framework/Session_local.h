@@ -166,6 +166,7 @@ public:
 	void				ShowLoadingGui();
 
 	void				ScrubSaveGameFileName( idStr &saveFileName ) const;
+	void				FinishSaveGame( void );
 	idStr				GetAutoSaveName( const char *mapName ) const;
 
 	bool				LoadGame(const char *saveName, idFile *overrideFile = NULL);
