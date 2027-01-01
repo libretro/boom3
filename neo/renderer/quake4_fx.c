@@ -433,6 +433,39 @@ static void quake4fx_read_values( quake4fx_reader_t *r, quake4fx_segment_t *s, i
    }
 }
 
+static void quake4fx_read_impact( quake4fx_reader_t *r, quake4fx_segment_t *s )
+{
+   float much = 0.0f;
+
+   if ( !quake4fx_open( r ) )
+      return;
+   while ( !r->error && quake4fx_read( r ) && r->token[0] != '}' )
+   {
+      if ( quake4fx_is( r, "bounce" ) )
+      {
+         quake4fx_numbers( r, &much, 1 );
+         s->bounce = much < 0.0f ? 0.0f : much > 0.95f ? 0.95f : much;
+         s->lands  = 2;
+      }
+      else if ( quake4fx_is( r, "remove" ) )
+      {
+         quake4fx_numbers( r, &much, 1 );
+         if ( much > 0.0f )
+            s->lands = 1;
+      }
+      else if ( quake4fx_is( r, "effect" ) )
+      {
+         /* the first, where there is a choice */
+         if ( s->splat[0] )
+            quake4fx_read( r );
+         else
+            quake4fx_read_name( r, s->splat, sizeof( s->splat ) );
+      }
+      else if ( r->token[0] == '{' && !r->quoted )
+         quake4fx_leave( r );
+   }
+}
+
 static void quake4fx_read_particle( quake4fx_reader_t *r, quake4fx_segment_t *s )
 {
    if ( !quake4fx_open( r ) )
@@ -513,6 +546,8 @@ static void quake4fx_read_particle( quake4fx_reader_t *r, quake4fx_segment_t *s 
          quake4fx_read_values( r, s, 1 );
       else if ( quake4fx_is( r, "end" ) )
          quake4fx_read_values( r, s, 2 );
+      else if ( quake4fx_is( r, "impact" ) )
+         quake4fx_read_impact( r, s );
       else if ( r->token[0] == '{' && !r->quoted )
          quake4fx_leave( r );
    }
@@ -607,6 +642,7 @@ static int quake4fx_quads_each( const quake4fx_segment_t *s )
       case QUAKE4FX_ORIENTED:
       case QUAKE4FX_LINE_PARTICLE:
       case QUAKE4FX_LINKED:
+      case QUAKE4FX_MODEL:
          return 1;
       case QUAKE4FX_ELECTRICITY:
          return QUAKE4FX_NODES + s->fork * ( QUAKE4FX_NODES / 2 );
@@ -824,6 +860,17 @@ void quake4fx_free( quake4fx_def_t *def )
 
 /* ------------------------------------------------------------ particles */
 
+#define QUAKE4FX_LEGS  4               /* and where it is after so many it stays */
+#define QUAKE4FX_NEVER 1.0e30f
+
+/* the way of a particle from where it bounced on, in the effect's space */
+typedef struct quake4fx_leg_s
+{
+   float age;
+   float position[3];
+   float velocity[3];
+} quake4fx_leg_t;
+
 typedef struct quake4fx_one_s
 {
    const quake4fx_segment_t *segment;
@@ -842,6 +889,11 @@ typedef struct quake4fx_one_s
    float turn[9];                      /* from where it was born to the effect's space now */
    float move[3];
    int   moved;
+   int   numLegs;
+   float rest;                         /* the age it lies still from */
+   float gone;                         /* the age it landed at, for good */
+   float pull[3];                      /* on it after a bounce, in the effect's space */
+   quake4fx_leg_t legs[QUAKE4FX_LEGS];
    unsigned seed;
 } quake4fx_one_t;
 
@@ -994,6 +1046,120 @@ static void quake4fx_normal_frame( const quake4fx_segment_t *s, const float *pos
    quake4fx_frame( n, frame );
 }
 
+/* a way in the space it was born in, to one in the effect's */
+static void quake4fx_way( const quake4fx_one_t *one, const float *v, float *out )
+{
+   if ( one->moved )
+      quake4fx_out( one->turn, v, out );
+   else
+      memcpy( out, v, 3 * sizeof( float ) );
+}
+
+/* When what is so high over something, and goes up so fast, is down on it */
+static float quake4fx_down( float height, float speed, float pull )
+{
+   float root;
+
+   if ( fabs( pull ) < 0.01f )
+      return speed < -0.01f ? -height / speed : QUAKE4FX_NEVER;
+   root = speed * speed - 2.0f * pull * height;
+   if ( root < 0.0f || ( pull > 0.0f && speed >= 0.0f ) )
+      return QUAKE4FX_NEVER;
+   return ( -speed - (float)sqrt( root ) ) / pull;
+}
+
+static float quake4fx_dot( const float *a, const float *b )
+{
+   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/* Where it comes down, and how it goes on. All of it follows from how it was
+ * born and from the floor, so it is the same at any age. */
+static void quake4fx_land( const quake4fx_view_t *view, quake4fx_one_t *one )
+{
+   const quake4fx_floor_t *ground = view->floor;
+   float                   up[3], at[3], way[3];
+   float                   height, speed, pulls, age, when = 0.0f;
+   int                     cell = 4, i, pass;
+
+   for ( i = 0; i < 3; i++ )
+      up[i] = view->now.axis[i * 3 + 2];
+   quake4fx_way( one, one->position, at );
+   quake4fx_way( one, one->velocity, way );
+   quake4fx_way( one, one->acceleration, one->pull );
+   for ( i = 0; i < 3; i++ )
+   {
+      if ( one->moved )
+         at[i] += one->move[i];
+      one->pull[i] += view->gravity[i] * one->gravity;
+   }
+   speed = quake4fx_dot( way, up );
+   pulls = quake4fx_dot( one->pull, up );
+
+   /* the floor is not as high everywhere: that where it would come down */
+   for ( pass = 0; pass < 2; pass++ )
+   {
+      float there[3], world[3];
+
+      if ( ground->height[cell] <= QUAKE4FX_NO_FLOOR )
+         return;
+      height = quake4fx_dot( at, up ) + view->now.origin[2] - ground->height[cell];
+      if ( height < -2.0f )
+         return;
+      when = quake4fx_down( height > 0.0f ? height : 0.0f, speed, pulls );
+      if ( when > one->life )
+         return;
+      if ( pass )
+         break;
+      for ( i = 0; i < 3; i++ )
+         there[i] = at[i] + way[i] * when + one->pull[i] * 0.5f * when * when;
+      quake4fx_out( view->now.axis, there, world );
+      cell = 0;
+      for ( i = 0; i < 2; i++ )
+      {
+         const float off = world[i] + view->now.origin[i] - ground->origin[i];
+
+         cell += ( off < -0.5f * ground->step ? 0 : off > 0.5f * ground->step ? 2 : 1 ) * ( i ? 3 : 1 );
+      }
+   }
+   if ( when < 0.0f )
+      when = 0.0f;
+   if ( one->segment->lands == 1 )
+   {
+      one->gone = when;
+      return;
+   }
+
+   for ( age = when; one->numLegs < QUAKE4FX_LEGS; age += when )
+   {
+      quake4fx_leg_t *leg = &one->legs[one->numLegs++];
+      float           off;
+
+      for ( i = 0; i < 3; i++ )
+      {
+         at[i]  += way[i] * when + one->pull[i] * 0.5f * when * when;
+         way[i] += one->pull[i] * when;
+      }
+      speed = quake4fx_dot( way, up );
+      off   = -speed * one->segment->bounce;
+      /* and it rubs on the floor */
+      for ( i = 0; i < 3; i++ )
+         way[i] = ( way[i] - up[i] * speed ) * 0.7f + up[i] * off;
+      leg->age = age;
+      memcpy( leg->position, at, sizeof( at ) );
+      if ( pulls < 0.0f && ( off < 20.0f || one->numLegs == QUAKE4FX_LEGS ) )
+      {
+         memset( leg->velocity, 0, sizeof( leg->velocity ) );
+         one->rest = age;
+         return;
+      }
+      memcpy( leg->velocity, way, sizeof( way ) );
+      when = quake4fx_down( 0.0f, off, pulls );
+      if ( age + when > one->life )
+         return;
+   }
+}
+
 static void quake4fx_make( const quake4fx_view_t *view, const quake4fx_segment_t *s, unsigned seed,
       float along, float born, quake4fx_one_t *one )
 {
@@ -1006,6 +1172,9 @@ static void quake4fx_make( const quake4fx_view_t *view, const quake4fx_segment_t
    one->life     = quake4fx_between( &seed, s->life );
    one->gravity  = quake4fx_between( &seed, s->gravity );
    one->moved    = 0;
+   one->numLegs  = 0;
+   one->rest     = QUAKE4FX_NEVER;
+   one->gone     = QUAKE4FX_NEVER;
    one->friction = 0.0f;
    quake4fx_sample( &s->position, &seed, along, view->end, one->position, shape );
    quake4fx_normal_frame( s, one->position, shape, one->frame );
@@ -1080,6 +1249,8 @@ static void quake4fx_make( const quake4fx_view_t *view, const quake4fx_segment_t
          quake4fx_in( view->now.axis, place.axis + i * 3, one->turn + i * 3 );
       one->moved = 1;
    }
+   if ( s->lands && s->kind != QUAKE4FX_TRAIL && view->floor && view->floor->known && one->friction <= 0.0f )
+      quake4fx_land( view, one );
 }
 
 static void quake4fx_value( const quake4fx_view_t *view, const quake4fx_one_t *one, int property, float age,
@@ -1098,26 +1269,20 @@ static void quake4fx_value( const quake4fx_view_t *view, const quake4fx_one_t *o
       out[i] += ( one->to[property][i] - out[i] ) * w;
 }
 
-/* a way in the space it was born in, to one in the effect's */
-static void quake4fx_way( const quake4fx_one_t *one, const float *v, float *out )
-{
-   if ( one->moved )
-      quake4fx_out( one->turn, v, out );
-   else
-      memcpy( out, v, 3 * sizeof( float ) );
-}
-
 static void quake4fx_position( const quake4fx_view_t *view, const quake4fx_one_t *one, float age, float *out )
 {
    const quake4fx_segment_t *s = one->segment;
+   const quake4fx_leg_t     *leg = NULL;
    float p[3];
    float t = age;
    int   i;
 
+   for ( i = 0; i < one->numLegs && age >= one->legs[i].age; i++ )
+      leg = &one->legs[i];
    if ( one->friction > 0.0f )
       t = ( 1.0f - (float)exp( -one->friction * age ) ) / one->friction;
    for ( i = 0; i < 3; i++ )
-      p[i] = one->position[i] + one->velocity[i] * t + one->acceleration[i] * 0.5f * age * age;
+      p[i] = leg ? 0.0f : one->position[i] + one->velocity[i] * t + one->acceleration[i] * 0.5f * age * age;
    if ( s->from[QUAKE4FX_OFFSET].shape || s->envelope[QUAKE4FX_OFFSET].used )
    {
       float offset[3], turns[3], axis[9], v[3];
@@ -1134,6 +1299,14 @@ static void quake4fx_position( const quake4fx_view_t *view, const quake4fx_one_t
          p[i] += offset[i];
    }
    quake4fx_way( one, p, out );
+   if ( leg )
+   {
+      t = age - leg->age;
+      for ( i = 0; i < 3; i++ )
+         out[i] += leg->position[i] + leg->velocity[i] * t
+            + ( age < one->rest ? one->pull[i] * 0.5f * t * t : 0.0f );
+      return;
+   }
    for ( i = 0; i < 3; i++ )
    {
       if ( one->moved )
@@ -1155,6 +1328,9 @@ typedef struct quake4fx_canvas_s
    int                       trail;
    float                     previous[3];       /* a linked one's */
    int                       linked;
+   quake4fx_solid_t         *solids;
+   float                    *landed;            /* asks where they landed, and draws none */
+   float                     before;
 } quake4fx_canvas_t;
 
 static void quake4fx_color( const quake4fx_canvas_t *c, const quake4fx_one_t *one, float age, unsigned char *out )
@@ -1293,7 +1469,7 @@ static void quake4fx_draw_one( quake4fx_canvas_t *c, const quake4fx_one_t *one, 
    float                     p[3], size[3], turns[3], v[3], w[3];
    int                       i;
 
-   if ( age < 0.0f || age > one->life )
+   if ( age < 0.0f || age > one->life || age >= one->gone )
    {
       c->linked = 0;
       return;
@@ -1333,7 +1509,7 @@ static void quake4fx_draw_one( quake4fx_canvas_t *c, const quake4fx_one_t *one, 
       {
          float sine, cosine;
 
-         quake4fx_value( view, one, QUAKE4FX_ROTATE, age, turns );
+         quake4fx_value( view, one, QUAKE4FX_ROTATE, age < one->rest ? age : one->rest, turns );
          sine   = (float)sin( turns[0] * QUAKE4FX_TURN );
          cosine = (float)cos( turns[0] * QUAKE4FX_TURN );
          for ( i = 0; i < 3; i++ )
@@ -1348,7 +1524,7 @@ static void quake4fx_draw_one( quake4fx_canvas_t *c, const quake4fx_one_t *one, 
       {
          float axis[9], left[3], up[3];
 
-         quake4fx_value( view, one, QUAKE4FX_ROTATE, age, turns );
+         quake4fx_value( view, one, QUAKE4FX_ROTATE, age < one->rest ? age : one->rest, turns );
          if ( s->from[QUAKE4FX_ROTATE].dims == 1 )
          {
             turns[2] = turns[0];
@@ -1410,6 +1586,24 @@ static void quake4fx_draw_one( quake4fx_canvas_t *c, const quake4fx_one_t *one, 
          memcpy( c->previous, p, sizeof( p ) );
          c->linked++;
          break;
+      case QUAKE4FX_MODEL:
+         if ( c->solids && c->numQuads < c->maxQuads )
+         {
+            quake4fx_solid_t *solid = &c->solids[c->numQuads++];
+            float             axis[9];
+
+            quake4fx_value( view, one, QUAKE4FX_ROTATE, age < one->rest ? age : one->rest, turns );
+            quake4fx_turned( turns, axis );
+            for ( i = 0; i < 3; i++ )
+            {
+               quake4fx_out( one->frame, axis + i * 3, v );
+               quake4fx_way( one, v, solid->axis + i * 3 );
+               solid->origin[i] = p[i];
+               solid->size[i]   = size[i];
+            }
+            memcpy( solid->color, color, sizeof( color ) );
+         }
+         break;
       default:
          break;
    }
@@ -1426,6 +1620,8 @@ static void quake4fx_draw_left( quake4fx_canvas_t *c, const quake4fx_one_t *pare
       return;
    i    = (int)ceil( ( age - s->life[1] ) * rate );
    last = (int)floor( ( age < parent->life ? age : parent->life ) * rate );
+   if ( parent->gone * rate < (float)last )
+      last = (int)( parent->gone * rate );
    if ( i < 0 )
       i = 0;
    if ( last - i > QUAKE4FX_TRAIL_CAP )
@@ -1539,7 +1735,12 @@ static void quake4fx_each( quake4fx_canvas_t *c, int segment, float after )
                total > 1 ? (float)i / (float)( total - 1 ) : 0.0f, born, &one );
          if ( s->constant && view->loop )
             age = (float)fmod( age, one.life );
-         if ( c->draws != s )
+         if ( c->landed )
+         {
+            if ( one.gone <= one.life && born + one.gone > c->before && born + one.gone <= view->age )
+               quake4fx_position( view, &one, one.gone, c->landed + 3 * c->numQuads++ );
+         }
+         else if ( c->draws != s )
             quake4fx_draw_left( c, &one, age );
          else
             quake4fx_draw_one( c, &one, age );
@@ -1562,6 +1763,9 @@ int quake4fx_draw( const quake4fx_view_t *view, int segment, int trail, int add,
    c.add      = add;
    c.trail    = trail;
    c.linked   = 0;
+   c.solids   = NULL;
+   c.landed   = NULL;
+   c.before   = 0.0f;
    if ( s->kind == QUAKE4FX_TRAIL )
    {
       for ( i = 0; i < view->def->numSegments; i++ )
@@ -1575,7 +1779,44 @@ int quake4fx_draw( const quake4fx_view_t *view, int segment, int trail, int add,
    return c.numQuads;
 }
 
-/* ---------------------------------------------------------- what it throws */
+int quake4fx_solids( const quake4fx_view_t *view, int segment, int add, quake4fx_solid_t *solids, int most )
+{
+   const quake4fx_segment_t *s = &view->def->segments[segment];
+   quake4fx_canvas_t         c;
+
+   if ( s->particle != QUAKE4FX_MODEL || ( s->kind != QUAKE4FX_SPAWNER && s->kind != QUAKE4FX_EMITTER ) )
+      return 0;
+   memset( &c, 0, sizeof( c ) );
+   c.view     = view;
+   c.draws    = s;
+   c.maxQuads = most;
+   c.add      = add;
+   c.solids   = solids;
+   quake4fx_each( &c, segment, 0.0f );
+   return c.numQuads;
+}
+
+/* -------------------------------------------- where it lands, what it throws */
+
+int quake4fx_landed( const quake4fx_view_t *view, int segment, float before, float now,
+      float *places, int most )
+{
+   const quake4fx_segment_t *s    = &view->def->segments[segment];
+   quake4fx_view_t           then = *view;
+   quake4fx_canvas_t         c;
+
+   if ( s->lands != 1 || ( s->kind != QUAKE4FX_SPAWNER && s->kind != QUAKE4FX_EMITTER ) )
+      return 0;
+   then.age = now;
+   memset( &c, 0, sizeof( c ) );
+   c.view     = &then;
+   c.draws    = s;
+   c.maxQuads = most;
+   c.landed   = places;
+   c.before   = before;
+   quake4fx_each( &c, segment, 0.05f );
+   return c.numQuads;
+}
 
 int quake4fx_throws( const quake4fx_view_t *view, int segment, float before, float now,
       quake4fx_thrown_t *thrown, int most )

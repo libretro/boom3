@@ -923,7 +923,7 @@ const char *idQuake4Effects::ImpactName( const idDict &dict, const trace_t &hit 
 idQuake4Effects::Precache
 ================
 */
-void idQuake4Effects::Precache( const char *name ) {
+void idQuake4Effects::Precache( const char *name, int depth ) {
 	const idRenderModel *model = Find( name );
 
 	if ( !model ) {
@@ -933,6 +933,9 @@ void idQuake4Effects::Precache( const char *name ) {
 	for ( int i = 0; i < def->numSegments; i++ ) {
 		const quake4fx_segment_t &segment = def->segments[ i ];
 
+		if ( segment.splat[ 0 ] && idStr::Icmp( segment.splat, name ) && depth < 4 ) {
+			Precache( segment.splat, depth + 1 );
+		}
 		if ( segment.particle == QUAKE4FX_DEBRIS && segment.other[ 0 ] ) {
 			gameLocal.FindEntityDef( segment.other, false );
 		} else if ( segment.kind == QUAKE4FX_EFFECT && segment.other[ 0 ] && idStr::Icmp( segment.other, name ) ) {
@@ -1150,6 +1153,7 @@ int idQuake4Effects::Start( const char *name, bool loop ) {
 	effect.axis.Identity();
 	effect.bound = false;
 	effect.leaves = false;
+	effect.lands = false;
 	effect.aims = false;
 	effect.keepUntil = 0;
 	effect.seenTime = gameLocal.time - 1;
@@ -1162,6 +1166,9 @@ int idQuake4Effects::Start( const char *name, bool loop ) {
 		if ( def->segments[ j ].kind == QUAKE4FX_EMITTER && !def->segments[ j ].locked ) {
 			effect.leaves = true;
 		}
+		if ( def->segments[ j ].lands ) {
+			effect.lands = true;
+		}
 	}
 	memset( &effect.renderEntity, 0, sizeof( effect.renderEntity ) );
 	effect.renderEntity.hModel = model;
@@ -1171,6 +1178,8 @@ int idQuake4Effects::Start( const char *name, bool loop ) {
 	effect.renderEntity.quake4Fx = &effect.run;
 	memset( &effect.run, 0, sizeof( effect.run ) );
 	effect.run.places = effect.places;
+	effect.run.floor = effect.lands ? &effect.ground : NULL;
+	effect.ground.known = 0;
 	effect.run.loop = loop;
 	effect.run.seed = (unsigned)( lastSerial * 7919 + i );
 	effect.run.began = MS2SEC( gameLocal.time );
@@ -1362,6 +1371,101 @@ void idQuake4Effects::Place( quake4Effect_t &effect ) {
 
 /*
 ================
+idQuake4Effects::FindFloor
+
+How high the ground is under it and around it, for what falls out of it: also
+that which is an entity, as terrain often is. It is
+the same for the same place, as a save does not have it. Under what moves it is
+only looked for in the middle, as that is every frame.
+================
+*/
+void idQuake4Effects::FindFloor( quake4Effect_t &effect ) {
+	const float			step = 64.0f;
+	quake4fx_floor_t &	ground = effect.ground;
+	const idVec3		origin = effect.renderEntity.origin;
+	const idVec3		from = origin + effect.renderEntity.axis[ 0 ] * 2.0f + idVec3( 0.0f, 0.0f, 2.0f );
+	trace_t				tr;
+
+	if ( ground.known && origin.Compare( idVec3( ground.origin[ 0 ], ground.origin[ 1 ], ground.origin[ 2 ] ) ) ) {
+		return;
+	}
+	const idEntity *owner = effect.owner.GetEntity();
+	const bool moves = effect.owner.GetSpawnId() && !( owner && owner->IsType( idQuake4FxEntity::Type ) && !owner->GetBindMaster() );
+	ground.known = 1;
+	ground.step = step;
+	memcpy( ground.origin, origin.ToFloatPtr(), sizeof( ground.origin ) );
+	gameLocal.clip.TracePoint( tr, from, from - idVec3( 0.0f, 0.0f, 1024.0f ), CONTENTS_SOLID, NULL );
+	const float middle = tr.fraction > 0.0f && tr.fraction < 1.0f ? tr.endpos.z : QUAKE4FX_NO_FLOOR;
+	for ( int i = 0; i < 9; i++ ) {
+		ground.height[ i ] = middle;
+		if ( i == 4 || moves ) {
+			continue;
+		}
+		const idVec3 there = from + idVec3( ( i % 3 - 1 ) * step, ( i / 3 - 1 ) * step, 0.0f );
+		gameLocal.clip.TracePoint( tr, from, there, CONTENTS_SOLID, NULL );
+		if ( tr.fraction < 1.0f ) {
+			continue;		// it does not get there
+		}
+		gameLocal.clip.TracePoint( tr, there, there - idVec3( 0.0f, 0.0f, 1024.0f ), CONTENTS_SOLID, NULL );
+		ground.height[ i ] = tr.fraction < 1.0f ? tr.endpos.z : QUAKE4FX_NO_FLOOR;
+	}
+}
+
+/*
+================
+idQuake4Effects::Land
+
+What came down since the last frame leaves its mark, or splashes
+================
+*/
+void idQuake4Effects::Land( quake4Effect_t &effect, float before, float now ) {
+	const quake4fx_def_t *	def = effect.model->Quake4Effect();
+	const idVec3			origin = effect.renderEntity.origin;
+	const idMat3			axis = effect.renderEntity.axis;
+	const int				serial = effect.serial;
+
+	for ( int i = 0; i < def->numSegments && effect.serial == serial; i++ ) {
+		const quake4fx_segment_t &segment = def->segments[ i ];
+		const int most = 4;
+		float places[ most * 3 ];
+		quake4fx_view_t view;
+
+		if ( !segment.splat[ 0 ] || numUsed > QUAKE4_MAX_EFFECTS / 2 ) {
+			continue;
+		}
+		const idVec3 gravity = idVec3( 0.0f, 0.0f, -1066.0f ) * axis.Transpose();
+		const idVec3 end = ( idVec3( effect.run.end[ 0 ], effect.run.end[ 1 ], effect.run.end[ 2 ] ) - origin ) * axis.Transpose();
+		memset( &view, 0, sizeof( view ) );
+		view.def = def;
+		view.table = Table;
+		view.places = effect.run.places;
+		view.numPlaces = effect.run.numPlaces;
+		view.floor = effect.run.floor;
+		view.now.time = MS2SEC( gameLocal.time );
+		memcpy( view.now.origin, origin.ToFloatPtr(), sizeof( view.now.origin ) );
+		memcpy( view.now.axis, axis.ToFloatPtr(), sizeof( view.now.axis ) );
+		memcpy( view.gravity, gravity.ToFloatPtr(), sizeof( view.gravity ) );
+		memcpy( view.end, end.ToFloatPtr(), sizeof( view.end ) );
+		view.age = now;
+		view.stopped = effect.run.stopped > 0.0f ? effect.run.stopped - effect.run.began : -1.0f;
+		view.strength = effect.run.strength;
+		view.seed = effect.run.seed;
+		view.loop = effect.run.loop;
+
+		const int num = quake4fx_landed( &view, i, before, now, places, most );
+		for ( int j = 0; j < num; j++ ) {
+			const idVec3 at = origin + idVec3( places[ j * 3 ], places[ j * 3 + 1 ], places[ j * 3 + 2 ] ) * axis;
+			trace_t tr;
+			gameLocal.clip.TracePoint( tr, at + idVec3( 0.0f, 0.0f, 12.0f ), at - idVec3( 0.0f, 0.0f, 12.0f ), CONTENTS_SOLID, NULL );
+			if ( tr.fraction > 0.0f && tr.fraction < 1.0f ) {
+				Play( segment.splat, tr.endpos, tr.c.normal.ToMat3() );
+			}
+		}
+	}
+}
+
+/*
+================
 idQuake4Effects::Happen
 
 What began since the last frame
@@ -1377,6 +1481,13 @@ void idQuake4Effects::Happen( quake4Effect_t &effect ) {
 	const int				serial = effect.serial;
 
 	effect.seenTime = gameLocal.time;
+	if ( effect.lands ) {
+		// also what was on its way when it was stopped
+		Land( effect, before, now );
+		if ( effect.serial != serial ) {
+			return;
+		}
+	}
 	if ( effect.run.stopped > 0.0f ) {
 		return;
 	}
@@ -1502,6 +1613,9 @@ void idQuake4Effects::Present( quake4Effect_t &effect ) {
 	const idBounds wasBounds = effect.renderEntity.bounds;
 
 	Place( effect );
+	if ( effect.lands ) {
+		FindFloor( effect );
+	}
 	Happen( effect );
 	if ( effect.serial != serial ) {
 		return;

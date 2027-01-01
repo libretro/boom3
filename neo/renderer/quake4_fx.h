@@ -132,6 +132,7 @@ typedef struct quake4fx_segment_s
    char                material[QUAKE4FX_NAME];
    char                trailMaterial[QUAKE4FX_NAME];
    char                other[QUAKE4FX_NAME];    /* sound, effect, model or entity def */
+   char                splat[QUAKE4FX_NAME];    /* the effect where one of it lands */
    char                trailName[48];
    float               start[2];
    float               duration[2];
@@ -146,6 +147,7 @@ typedef struct quake4fx_segment_s
    float               jitterRate;
    quake4fx_envelope_t jitterTable;             /* how far along the bolt */
    float               tiling;
+   float               bounce;                  /* what is left of its speed */
    quake4fx_domain_t   position;
    quake4fx_domain_t   velocity;
    quake4fx_domain_t   acceleration;
@@ -170,6 +172,7 @@ typedef struct quake4fx_segment_s
    char                alongVelocity;
    char                motionTrail;
    char                shadows;
+   char                lands;                   /* 1 is gone where it lands, 2 bounces */
 } quake4fx_segment_t;
 
 typedef struct quake4fx_def_s
@@ -189,10 +192,24 @@ typedef struct quake4fx_place_s
    float axis[9];                               /* its x, y and z in the world */
 } quake4fx_place_t;
 
+#define QUAKE4FX_NO_FLOOR    -1.0e30f
+
+/* How high the floor is about an effect, in the world: three by three places,
+ * those of the lowest x and y first. Who knows the world fills it in, and it is
+ * the same again for the same place. */
+typedef struct quake4fx_floor_s
+{
+   float origin[3];                             /* of the one in the middle */
+   float step;
+   float height[9];                             /* or QUAKE4FX_NO_FLOOR */
+   int   known;
+} quake4fx_floor_t;
+
 /* an effect that runs, as the game keeps it for the renderer */
 typedef struct quake4fx_run_s
 {
    const quake4fx_place_t *places;
+   const quake4fx_floor_t *floor;               /* NULL for one that falls through */
    int                     numPlaces;
    int                     loop;
    unsigned                seed;
@@ -217,6 +234,7 @@ typedef struct quake4fx_view_s
    const quake4fx_def_t   *def;
    float                 (*table)( const void *table, float x );
    const quake4fx_place_t *places;              /* the oldest first */
+   const quake4fx_floor_t *floor;               /* NULL if it is not known */
    int                     numPlaces;
    quake4fx_place_t        now;
    float                   age;                 /* since it began */
@@ -253,6 +271,20 @@ void quake4fx_free( quake4fx_def_t *def );
 int quake4fx_draw( const quake4fx_view_t *view, int segment, int trail, int add,
       quake4fx_vertex_t *verts, int maxQuads );
 
+#define QUAKE4FX_MAX_MODELS  64      /* of one segment */
+
+/* a particle that has a shape of its own, in the effect's space */
+typedef struct quake4fx_solid_s
+{
+   float         origin[3];
+   float         axis[9];                       /* its x, y and z */
+   float         size[3];
+   unsigned char color[4];
+} quake4fx_solid_t;
+
+/* those of a segment that there are now; how many */
+int quake4fx_solids( const quake4fx_view_t *view, int segment, int add, quake4fx_solid_t *solids, int most );
+
 /* a piece of debris, as it is thrown: in the effect's space */
 typedef struct quake4fx_thrown_s
 {
@@ -267,6 +299,11 @@ typedef struct quake4fx_thrown_s
 /* what a segment throws after one time and until another; how many */
 int quake4fx_throws( const quake4fx_view_t *view, int segment, float before, float now,
       quake4fx_thrown_t *thrown, int most );
+
+/* Where particles of a segment that are gone where they land did so, after one
+ * time and until another: in the effect's space. How many. */
+int quake4fx_landed( const quake4fx_view_t *view, int segment, float before, float now,
+      float *places, int most );
 
 /* 0 if there is none at this time */
 int quake4fx_state( const quake4fx_view_t *view, int segment, quake4fx_state_t *state );

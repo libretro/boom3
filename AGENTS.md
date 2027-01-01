@@ -672,6 +672,16 @@ reference frames stay the same.
   way (`idAI::FlyTurn`).
 - **Ramming** (`idQuake4Vehicle::Crush`): `vehicle_damage_scale` is for what an
   enemy takes, `vehicle_impact_damage` is what the vehicle takes from it.
+- **Particles land** where their effect has an `impact` block: they bounce, or are
+  gone and leave a splash (`quake4fx_land`, `quake4fx_landed`). Nothing is kept
+  of it: the game measures the floor at nine places when the effect starts
+  (`idQuake4Effects::FindFloor`), and the rest follows from seed and age. Only
+  floors, not walls. The floor is not in a save, so it may depend on nothing but
+  where the effect is.
+- **`model` particles** are one surface for a segment (`R_Quake4FxShapes`). Those
+  whose model is not in the game (`rock_chunk.ASE`) stay invisible.
+- The blur of medlabs and the heat of the tram gun are switched off in the
+  game's own files.
 - **Who is left in a lift shaft walks out of it.** Obstacles over lifts
   (`func_aas_obstacle`, `start_on`) are never lifted.
   Who stands in one is found by `Quake4ClosedAreaNum`, for his own place only,

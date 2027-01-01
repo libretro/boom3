@@ -126,6 +126,7 @@ typedef struct quake4Effect_s {
 	bool					bound;
 	bool					aims;			// points to its end
 	bool					leaves;			// has particles that stay where they were born
+	bool					lands;			// has some that stop at the floor
 	int						keepUntil;		// a beam's, that is made as long as it is asked for
 	int						seenTime;		// what it did until then has been done
 	qhandle_t				entityHandle;
@@ -134,6 +135,7 @@ typedef struct quake4Effect_s {
 	int						soundIndex;		// as a save says it, until there are any
 	renderEntity_t			renderEntity;
 	quake4fx_run_t			run;
+	quake4fx_floor_t		ground;			// not in a save: it is found again
 	quake4fx_place_t		places[ QUAKE4_MAX_PLACES ];
 } quake4Effect_t;
 
@@ -185,7 +187,7 @@ public:
 	// as the def throws it itself, seen from what throws it
 	void					Eject( const idDict *def, const idVec3 &origin, const idMat3 &view, const idVec3 &velocity );
 	// all an effect needs later on
-	static void				Precache( const char *name );
+	static void				Precache( const char *name, int depth = 0 );
 	bool					IsPlaying( int handle ) const;
 	// one of that name there that goes on, or 0
 	int						Playing( const char *name, const idEntity *owner, jointHandle_t joint ) const;
@@ -209,6 +211,8 @@ private:
 	void					Place( quake4Effect_t &effect );
 	void					Present( quake4Effect_t &effect );
 	void					Happen( quake4Effect_t &effect );
+	void					FindFloor( quake4Effect_t &effect );
+	void					Land( quake4Effect_t &effect, float before, float now );
 	static float			Table( const void *table, float x );
 };
 

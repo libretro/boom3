@@ -361,6 +361,7 @@ public:
 
 private:
 	struct quake4fx_def_s *		effect;
+	idList<const idRenderModel *>	shapes;		// for each segment, NULL for one without
 	idList<const idMaterial *>	drawn;			// two for each segment: its particles', and that of the trails they have
 };
 

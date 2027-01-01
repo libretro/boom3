@@ -231,6 +231,75 @@ int main( void ) {
 			quake4fx_free( def );
 		}
 	}
+
+	/* what comes down on a floor: bounces and then lies there, or is gone and says where */
+	{
+		static const char text[] = "effect effects/lands.fx { size 300\n"
+			"spawner \"bits\" { count 1,1 sprite { duration 5,5 gravity 1,1 start { position { point 0,0,50 } velocity { point 20,0,0 } size { point 2,2 } } impact { bounce 0.5 } } }\n"
+			"emitter \"drips\" { duration 1,1 count 10,10 sprite { duration 2,2 gravity 1,1 start { position { box -5,-5,50,5,5,50 } size { point 1,1 } }\n"
+			"impact { remove 1 effect \"effects/a\" effect \"effects/b\" } } } }";
+		quake4fx_floor_t floor;
+		float            places[96], was = 1000.0f, high = 0.0f, most = 0.0f, x = 0.0f, t;
+		int              k, num = 0, slow;
+
+		def = quake4fx_parse( text, (int)sizeof( text ) - 1, name, sizeof( name ), error, sizeof( error ) );
+		CHECK( def != NULL );
+		if ( def ) {
+			CHECK( def->segments[0].lands == 2 && def->segments[0].bounce == 0.5f );
+			CHECK( def->segments[1].lands == 1 && !strcmp( def->segments[1].splat, "effects/a" ) );
+			memset( &floor, 0, sizeof( floor ) );
+			floor.step = 64.0f;
+			floor.known = 1;
+			for ( k = 0; k < 9; k++ )
+				floor.height[k] = 100.0f;
+			floor.origin[2] = 110.0f;
+			memset( &view, 0, sizeof( view ) );
+			view.def = def;
+			view.table = quake4_fx_table;
+			view.floor = &floor;
+			view.stopped = -1.0f;
+			view.strength = 1.0f;
+			view.seed = 5;
+			view.now.axis[0] = view.now.axis[4] = view.now.axis[8] = 1.0f;
+			view.now.origin[2] = 110.0f;
+			view.gravity[2] = -1066.0f;
+			view.left[1] = view.up[2] = 1.0f;
+			view.color[0] = view.color[1] = view.color[2] = view.color[3] = 1.0f;
+			/* from 60 over it, half of its speed is a quarter of the height */
+			for ( k = 0; k <= 600; k++ ) {
+				t = (float)k / 200.0f;
+				view.age = view.now.time = t;
+				CHECK( quake4fx_draw( &view, 0, 0, 0, quake4_fx_verts, 4 ) == 1 );
+				high = 0.5f * ( quake4_fx_verts[0].xyz[2] + quake4_fx_verts[2].xyz[2] ) + 10.0f;
+				CHECK( high > -0.05f && fabs( high - was ) < 2.5f + ( k ? 0.0f : 1000.0f ) );
+				if ( t > 0.34f && high > most )
+					most = high;
+				was = high;
+				if ( k == 500 )
+					x = quake4_fx_verts[0].xyz[0];
+			}
+			CHECK( fabs( most - 15.0f ) < 0.2f );
+			CHECK( fabs( high ) < 0.05f && quake4_fx_verts[0].xyz[0] == x && x > 5.0f );
+			/* each once, at any frame rate */
+			for ( slow = 0; slow < 2; slow++ ) {
+				num = 0;
+				for ( k = 1; k <= ( slow ? 60 : 600 ); k++ ) {
+					const float step = slow ? 0.05f : 0.005f;
+					view.now.time = (float)k * step;
+					num += quake4fx_landed( &view, 1, (float)( k - 1 ) * step, (float)k * step, places + num * 3, 32 - num );
+				}
+				CHECK( num >= 9 && num <= 11 );
+				CHECK( fabs( places[2] + 10.0f ) < 0.05f && fabs( places[num * 3 - 1] + 10.0f ) < 0.05f );
+			}
+			view.age = view.now.time = 2.0f;
+			CHECK( quake4fx_draw( &view, 1, 0, 0, quake4_fx_verts, 64 ) == 0 );
+			/* and where there is no floor it falls on */
+			floor.known = 0;
+			CHECK( quake4fx_landed( &view, 1, 0.0f, 2.0f, places, 32 ) == 0 );
+			CHECK( quake4fx_draw( &view, 1, 0, 0, quake4_fx_verts, 64 ) > 5 );
+			quake4fx_free( def );
+		}
+	}
 	printf( "quake4_fx: %s\n", quake4_fx_failed ? "FAILED" : "ok" );
 	return quake4_fx_failed;
 }

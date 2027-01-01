@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/Model_local.h"
+#include "renderer/ModelManager.h"
 #include "renderer/quake4_fx.h"
 
 static const char *parametricParticle_SnapshotName = "_ParametricParticle_Snapshot_";
@@ -433,6 +434,7 @@ void idRenderModelQuake4Fx::PurgeModel() {
 	quake4fx_free( effect );
 	effect = NULL;
 	drawn.Clear();
+	shapes.Clear();
 }
 
 void idRenderModelQuake4Fx::LoadModel() {
@@ -458,6 +460,7 @@ void idRenderModelQuake4Fx::LoadModel() {
 	}
 
 	drawn.SetNum( effect->numSegments * 2 );
+	shapes.SetNum( effect->numSegments );
 	for ( int i = 0; i < effect->numSegments; i++ ) {
 		quake4fx_segment_t &segment = effect->segments[ i ];
 
@@ -467,6 +470,16 @@ void idRenderModelQuake4Fx::LoadModel() {
 		R_Quake4FxEnvelope( &segment.jitterTable );
 		drawn[ i * 2 ] = segment.quads && segment.material[ 0 ] ? declManager->FindMaterial( segment.material ) : NULL;
 		drawn[ i * 2 + 1 ] = segment.trailQuads ? declManager->FindMaterial( segment.trailMaterial ) : NULL;
+		shapes[ i ] = NULL;
+		if ( segment.particle == QUAKE4FX_MODEL ) {
+			// there are some whose model is not in the game
+			if ( drawn[ i * 2 ] && segment.other[ 0 ] && fileSystem->ReadFile( segment.other, NULL, NULL ) > 0 ) {
+				shapes[ i ] = renderModelManager->FindModel( segment.other );
+			}
+			if ( !shapes[ i ] ) {
+				drawn[ i * 2 ] = NULL;
+			}
+		}
 	}
 	TouchData();
 }
@@ -483,6 +496,9 @@ void idRenderModelQuake4Fx::TouchData() {
 		}
 		if ( drawn[ i * 2 + 1 ] ) {
 			declManager->FindMaterial( segment.trailMaterial );
+		}
+		if ( shapes[ i ] ) {
+			renderModelManager->FindModel( segment.other );
 		}
 		// what the game does when it runs
 		switch ( segment.kind ) {
@@ -525,6 +541,81 @@ idBounds idRenderModelQuake4Fx::Bounds( const struct renderEntity_s *ent ) const
 	return bounds.Expand( radius );
 }
 
+/*
+====================
+R_Quake4FxShapes
+
+Particles that are models: all those of a segment in one surface
+====================
+*/
+static void R_Quake4FxShapes( idRenderModelStatic *staticModel, const quake4fx_view_t *view, int id, const idRenderModel *shape, const idMaterial *material ) {
+	quake4fx_solid_t		solids[ QUAKE4FX_MAX_MODELS ];
+	const int				most = idMath::ClampInt( 1, QUAKE4FX_MAX_MODELS, view->def->segments[ id >> 1 ].quads );
+	const srfTriangles_t *	from = shape->NumSurfaces() ? shape->Surface( 0 )->geometry : NULL;
+	srfTriangles_t *		tri;
+	int						surfaceNum;
+
+	if ( !from || !from->verts || !from->indexes ) {
+		return;
+	}
+	const int num = quake4fx_solids( view, id >> 1, R_Quake4FxAdds( &view->def->segments[ id >> 1 ], material ), solids, most );
+
+	if ( staticModel->FindSurfaceWithId( id, surfaceNum ) ) {
+		tri = staticModel->surfaces[ surfaceNum ].geometry;
+		struct vertCache_s *indexCache = tri->indexCache;
+		tri->indexCache = NULL;
+		R_FreeStaticTriSurfVertexCaches( tri );
+		tri->indexCache = indexCache;
+	} else {
+		if ( !num ) {
+			return;
+		}
+		modelSurface_t &surf = staticModel->surfaces.Alloc();
+		surf.id = id;
+		surf.shader = material;
+		surf.geometry = tri = R_AllocStaticTriSurf();
+		tri->streamedVerts = true;
+		R_AllocStaticTriSurfVerts( tri, from->numVerts * most );
+		R_AllocStaticTriSurfIndexes( tri, from->numIndexes * most );
+		R_AllocStaticTriSurfPlanes( tri, from->numIndexes * most );
+		for ( int i = 0; i < most; i++ ) {
+			for ( int j = 0; j < from->numIndexes; j++ ) {
+				tri->indexes[ i * from->numIndexes + j ] = from->indexes[ j ] + i * from->numVerts;
+			}
+		}
+	}
+
+	tri->bounds.Clear();
+	idDrawVert *out = tri->verts;
+	for ( int i = 0; i < num; i++ ) {
+		const quake4fx_solid_t &solid = solids[ i ];
+		const idVec3 origin( solid.origin[ 0 ], solid.origin[ 1 ], solid.origin[ 2 ] );
+		const idVec3 size( solid.size[ 0 ], solid.size[ 1 ], solid.size[ 2 ] );
+		const idMat3 axis( solid.axis[ 0 ], solid.axis[ 1 ], solid.axis[ 2 ], solid.axis[ 3 ], solid.axis[ 4 ], solid.axis[ 5 ], solid.axis[ 6 ], solid.axis[ 7 ], solid.axis[ 8 ] );
+
+		for ( int j = 0; j < from->numVerts; j++, out++ ) {
+			*out = from->verts[ j ];
+			const idVec3 at( out->xyz.x * size.x, out->xyz.y * size.y, out->xyz.z * size.z );
+			out->xyz = origin + at * axis;
+			out->normal = idVec3( out->normal ) * axis;
+			out->tangents[ 0 ] = idVec3( out->tangents[ 0 ] ) * axis;
+			out->tangents[ 1 ] = idVec3( out->tangents[ 1 ] ) * axis;
+			memcpy( out->color, solid.color, 4 );
+			tri->bounds.AddPoint( out->xyz );
+		}
+	}
+	if ( tri->indexCache
+		&& tri->indexCache->size / ( tri->indexCache->indexType == GL_UNSIGNED_SHORT
+			? (int)sizeof( unsigned short ) : (int)sizeof( glIndex_t ) ) < num * from->numIndexes ) {
+		vertexCache.Free( tri->indexCache );
+		tri->indexCache = NULL;
+	}
+	tri->tangentsCalculated = from->tangentsCalculated;
+	tri->facePlanesCalculated = false;
+	tri->numVerts = num * from->numVerts;
+	tri->numIndexes = num * from->numIndexes;
+}
+
 idRenderModel *idRenderModelQuake4Fx::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *viewDef, idRenderModel *cachedModel ) {
 	// in the order of a strip's vertexes, those the renderer's are written from
 	static quake4fx_vertex_t	quads[ QUAKE4FX_MAX_QUADS * 4 ];
@@ -558,6 +649,7 @@ idRenderModel *idRenderModelQuake4Fx::InstantiateDynamicModel( const struct rend
 	view.table = R_Quake4FxTable;
 	view.places = run->places;
 	view.numPlaces = run->numPlaces;
+	view.floor = run->floor;
 	view.now.time = time;
 	view.age = time - run->began;
 	view.stopped = run->stopped > 0.0f ? run->stopped - run->began : -1.0f;
@@ -575,12 +667,17 @@ idRenderModel *idRenderModelQuake4Fx::InstantiateDynamicModel( const struct rend
 
 	for ( int id = 0; id < drawn.Num(); id++ ) {
 		const quake4fx_segment_t &	segment = effect->segments[ id >> 1 ];
+		const idRenderModel *		shape = ( id & 1 ) ? NULL : shapes[ id >> 1 ];
 		const int					most = ( id & 1 ) ? segment.trailQuads : segment.quads;
 		int							surfaceNum;
 		modelSurface_t *			surf;
 		srfTriangles_t *			tri;
 
 		if ( !drawn[ id ] || !most ) {
+			continue;
+		}
+		if ( shape ) {
+			R_Quake4FxShapes( staticModel, &view, id, shape, drawn[ id ] );
 			continue;
 		}
 		const int numQuads = quake4fx_draw( &view, id >> 1, id & 1, R_Quake4FxAdds( &segment, drawn[ id ] ), quads, most );
