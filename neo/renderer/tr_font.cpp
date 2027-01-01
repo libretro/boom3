@@ -298,6 +298,10 @@ static bool R_RegisterFontQ4( const char *fontName, fontInfoEx_t &font ) {
 			glyph.imageWidth = idMath::Ftoi( readFloat() + 0.5f );
 			glyph.imageHeight = idMath::Ftoi( readFloat() + 0.5f );
 			glyph.xSkip = idMath::Ftoi( readFloat() + 0.5f );
+			if ( i == ' ' && glyph.xSkip == 0 ) {
+				// one font's has no width in the file; this is every other's
+				glyph.xSkip = pointSizes[size] / 2;
+			}
 			readFloat();
 			glyph.top = idMath::Ftoi( readFloat() + 0.5f );
 			glyph.height = glyph.imageHeight;

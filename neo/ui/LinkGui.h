@@ -25,6 +25,43 @@ static const char linkEntrySource[] =
 	"	onAction { set \"cmd\" \"play guisounds_menuclickup ; linkMenu\" ; }\n"
 	"}\n";
 
+/* and in Quake 4's, in the place of "quit current game", which is not there
+ * while this is */
+static const char linkEntrySourceQ4[] =
+	"LinkPlayEntry {\n"
+	"	rect		0, 322, 413, 52\n"
+	"	background	\"gfx/guis/mainmenu/b1_dark\"\n"
+	"	matcolor	1, 1, 1, 0.4\n"
+	"	noevents	1\n"
+	"	visible		( \"desktop::curr\" == 0 && \"desktop::active\" == 0 && \"gui::inGame\" == 0 && \"desktop::video_check\" == 0 )\n"
+	"	windowDef LinkPlayCorner {\n"
+	"		rect		32, 19, 12, 12\n"
+	"		background	\"gfx/guis/mainmenu/corner\"\n"
+	"		matcolor	0.564, 0.603, 0.286, 0.4\n"
+	"		noevents	1\n"
+	"	}\n"
+	"}\n"
+	"LinkPlayButton {\n"
+	"	rect		44, 334, 314, 23\n"
+	"	text		\"LINK PLAY\"\n"
+	"	textscale	0.33\n"
+	"	font		\"fonts/marine\"\n"
+	"	forecolor	1, 1, 1, 0.8\n"
+	"	visible		( \"desktop::curr\" == 0 && \"desktop::active\" == 0 && \"gui::inGame\" == 0 && \"desktop::video_check\" == 0 )\n"
+	"	onMouseEnter {\n"
+	"		set \"forecolor\" \"0.89 0.537 0 1\" ;\n"
+	"		set \"LinkPlayEntry::matcolor_w\" \"0.8\" ;\n"
+	"		set \"textscale\" \"0.34\" ;\n"
+	"		set \"cmd\" \"play main_menu_mouseover\" ;\n"
+	"	}\n"
+	"	onMouseExit {\n"
+	"		set \"forecolor\" \"1 1 1 0.8\" ;\n"
+	"		set \"LinkPlayEntry::matcolor_w\" \"0.4\" ;\n"
+	"		set \"textscale\" \"0.33\" ;\n"
+	"	}\n"
+	"	onAction { set \"cmd\" \"play main_menu_selection ; linkMenu\" ; }\n"
+	"}\n";
+
 /* a line of the page: its name on the left, its value on the right, and a bar
  * behind the one that is chosen */
 #define LINK_GUI_ROW( n, y ) \

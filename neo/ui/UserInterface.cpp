@@ -374,7 +374,12 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 
 		if ( idStr::Icmp( qpath, "guis/mainmenu.gui" ) == 0 || idStr::Icmp( qpath, "guis/demo_mainmenu.gui" ) == 0 ) {
 			idParser entry( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
-			entry.LoadMemory( linkEntrySource, sizeof( linkEntrySource ) - 1, LINK_GUI_NAME );
+			if ( com_quake4 ) {
+				entry.LoadMemory( linkEntrySourceQ4, sizeof( linkEntrySourceQ4 ) - 1, LINK_GUI_NAME );
+				desktop->ParseChild( &entry, rebuild );
+			} else {
+				entry.LoadMemory( linkEntrySource, sizeof( linkEntrySource ) - 1, LINK_GUI_NAME );
+			}
 			desktop->ParseChild( &entry, rebuild );
 		}
 

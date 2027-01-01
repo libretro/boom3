@@ -170,6 +170,17 @@ const char *idLangDict::GetString( const char *str ) const {
 		}
 	}
 
+	// Quake 4 has the texts of Doom 3's code with a 1 before the number:
+	// #str_07021 is #str_107021 there
+	if ( str[STRTABLE_ID_LENGTH] == '0' ) {
+		const idStr other = idStr( STRTABLE_ID "1" ) + ( str + STRTABLE_ID_LENGTH );
+		for ( int i = hash.First( GetHashKey( other ) ); i != -1; i = hash.Next( i ) ) {
+			if ( args[i].key.Cmp( other ) == 0 ) {
+				return args[i].value;
+			}
+		}
+	}
+
 	/*
 	   Warn once per id: every menu redraw re-queries, so an id missing
 	   from the language file (retail pre-1.3.1 data lacks the
