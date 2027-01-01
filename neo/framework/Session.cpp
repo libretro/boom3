@@ -1475,6 +1475,9 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	} else {
 		guiLoading = uiManager->FindGui( com_quake4 ? "guis/loading/generic.gui" : "guis/map/loading.gui", true, false, true );
 	}
+	if ( !guiLoading ) {
+		return;		// none for this map in the data, and no general one
+	}
 	guiLoading->SetStateFloat( "map_loading", 0.0f );
 	if ( com_quake4 ) {
 		// one page for all of them, with the level's own picture and name

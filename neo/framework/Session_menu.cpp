@@ -1810,6 +1810,8 @@ enum {
 	LINK_GAME_ROWS
 };
 
+#define LINK_NO_MAP "-"		// there is none to play
+
 static const int linkFragLimits[] = { 0, 5, 10, 15, 20, 25, 30, 50 };
 static const int linkTimeLimits[] = { 0, 5, 10, 15, 20, 30, 60 };
 
@@ -1831,33 +1833,46 @@ static int LinkStep( const int *values, int num, int value, int dir ) {
 =================
 LinkMaps
 
-The maps of a mode, in the order the paks declare them, as indexes for
-idFileSystem::GetMapDecl.  Returns where the map named stands, or -1.
+The maps of a mode, in the order the paks declare them.  The paks can declare
+some that they do not hold, as a demo's do, and hold some they do not declare:
+those are for a campaign when there is nothing else.
+Returns where the map named stands, or -1.
 =================
 */
-static int LinkMaps( unsigned mode, const char *map, idList<int> &maps ) {
+static int LinkMaps( unsigned mode, const char *map, idStrList &maps ) {
 	const char *key = mode == B3MENU_COOPERATIVE ? "singleplayer" : "Deathmatch";
-	int found = -1;
 
 	maps.Clear();
+	if ( com_quake4 && mode != B3MENU_COOPERATIVE ) {
+		return -1;	// its entities do not go over the cable
+	}
 	for ( int i = 0; i < fileSystem->GetNumMaps(); i++ ) {
 		const idDict *dict = fileSystem->GetMapDecl( i );
 		if ( dict && dict->GetBool( key ) ) {
-			if ( !idStr::Icmp( dict->GetString( "path" ), map ) ) {
-				found = maps.Num();
+			const idStr path = dict->GetString( "path" );
+			if ( fileSystem->ReadFile( va( "maps/%s.map", path.c_str() ), NULL ) > 0 ) {
+				maps.Append( path );
 			}
-			maps.Append( i );
 		}
 	}
-	return found;
+	if ( !maps.Num() && mode == B3MENU_COOPERATIVE ) {
+		idFileList *files = fileSystem->ListFiles( "maps/game", ".map", true );
+		for ( int i = 0; i < files->GetNumFiles(); i++ ) {
+			idStr path = idStr( "game/" ) + files->GetFile( i );
+			maps.Append( path.StripFileExtension() );
+		}
+		fileSystem->FreeFileList( files );
+	}
+	for ( int i = 0; i < maps.Num(); i++ ) {
+		if ( !maps[ i ].Icmp( map ) ) {
+			return i;
+		}
+	}
+	return -1;
 }
 
-static void LinkSetMap( b3menu_rules &rules, const idList<int> &maps, int num ) {
-	rules.map[ 0 ] = '\0';
-	if ( maps.Num() ) {
-		const idDict *dict = fileSystem->GetMapDecl( maps[ num ] );
-		idStr::Copynz( rules.map, dict->GetString( "path" ), sizeof( rules.map ) );
-	}
+static void LinkSetMap( b3menu_rules &rules, const idStrList &maps, int num ) {
+	idStr::Copynz( rules.map, maps.Num() ? maps[ num ].c_str() : LINK_NO_MAP, sizeof( rules.map ) );
 }
 
 /*
@@ -1890,6 +1905,9 @@ Why not, for the page to say, or NULL
 const char *idSessionLocal::LinkCannotStart( void ) {
 	const b3menu_console *peer = b3menu_peer();
 
+	if ( !idStr::Cmp( b3menu_get_rules()->map, LINK_NO_MAP ) ) {
+		return "There is no map for this in the game data.";
+	}
 	if ( b3link_get_state() != B3LINK_CONNECTED ) {
 		return "Both consoles have to be on the cable first.";
 	}
@@ -1971,6 +1989,7 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 
 	guiLink->SetStateString( "link_name1", "MAP" );
 	value = rules->map;
+	value.StripPath();
 	for ( int i = 0; i < fileSystem->GetNumMaps(); i++ ) {
 		const idDict *dict = fileSystem->GetMapDecl( i );
 		if ( dict && !idStr::Icmp( dict->GetString( "path" ), rules->map ) ) {
@@ -1985,7 +2004,9 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 
 	if ( coop ) {
 		// the names the new game menu has for them
-		static const char *skills[] = { "#str_04089", "#str_04091", "#str_04093", "#str_04095" };
+		static const char *doom3Skills[] = { "#str_04089", "#str_04091", "#str_04093", "#str_04095" };
+		static const char *quake4Skills[] = { "#str_200014", "#str_200015", "#str_200016", "#str_200017" };
+		const char * const *skills = com_quake4 ? quake4Skills : doom3Skills;
 		guiLink->SetStateString( "link_name2", "DIFFICULTY" );
 		guiLink->SetStateString( "link_value2", common->GetLanguageDict()->GetString( skills[ rules->skill & 3 ] ) );
 	} else {
@@ -2010,7 +2031,7 @@ idSessionLocal::LinkMenuChange
 void idSessionLocal::LinkMenuChange( int row, int dir ) {
 	b3menu_rules rules = *b3menu_get_rules();
 	const bool coop = rules.mode == B3MENU_COOPERATIVE;
-	idList<int> maps;
+	idStrList maps;
 	int num;
 
 	if ( linkGame != LINK_NONE ) {
@@ -2021,6 +2042,11 @@ void idSessionLocal::LinkMenuChange( int row, int dir ) {
 	case LINK_ROW_MODE:
 		rules.mode = coop ? B3MENU_DEATHMATCH : B3MENU_COOPERATIVE;
 		LinkMaps( rules.mode, "", maps );
+		if ( !maps.Num() ) {
+			linkMessage = coop && com_quake4 ? "Quake 4 can only be played co-operatively here." : coop ? "This game data has no map for a deathmatch." : "This game data has no map for a co-operative game.";
+			menuSoundWorld->PlayShaderDirectly( "guisounds_menuclickdown" );
+			return;
+		}
 		LinkSetMap( rules, maps, 0 );
 		break;
 	case LINK_ROW_MAP:
@@ -2336,7 +2362,7 @@ void idSessionLocal::LinkFrame( void ) {
 	}
 	if ( b3menu_get_rules()->map[ 0 ] == '\0' ) {
 		b3menu_rules rules;
-		idList<int> maps;
+		idStrList maps;
 
 		memset( &rules, 0, sizeof( rules ) );
 		rules.mode = B3MENU_DEATHMATCH;
@@ -2344,6 +2370,10 @@ void idSessionLocal::LinkFrame( void ) {
 		rules.time_limit = 10;
 		rules.skill = 1;
 		LinkMaps( rules.mode, "", maps );
+		if ( !maps.Num() ) {
+			rules.mode = B3MENU_COOPERATIVE;
+			LinkMaps( rules.mode, "", maps );
+		}
 		LinkSetMap( rules, maps, 0 );
 		b3menu_set_rules( &rules );
 		linkDataChecksum = (unsigned int)declManager->GetChecksum();
@@ -2699,7 +2729,7 @@ Both know of each other what the game has to know: the same new game on both
 */
 void idSessionLocal::CoopStart( void ) {
 	const b3menu_rules *rules = b3menu_get_rules();
-	idList<int> maps;
+	idStrList maps;
 
 	coopStarted = true;
 	cvarSystem->ClearModifiedFlags( CVAR_USERINFO );
