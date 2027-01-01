@@ -739,6 +739,23 @@ reference frames stay the same.
   stay as they are. When what is saved for Quake 4 changes, raise the
   number in `idProgram::CalculateChecksum`.
 
+- **Link Play is co-operative only.** Its classes have no snapshots of their
+  own, so the engine's network deathmatch cannot carry them; the co-operative
+  game sends commands alone and needs none.
+- **Its texts are Doom 3's with a 1 before the number** (`#str_07021` is
+  `#str_107021`): `idLangDict::GetString` looks for that one second.
+
+## Netplay
+
+The core has a netpacket interface, so a frontend's netplay is Link Play
+(`neo/sys/libretro/link_port.c`, `idSessionLocal::LinkFrame`): each player has
+a game of its own, and no savestates go between the two. Both open Link Play
+in the main menu, and either one starts. To try it with one machine, start two
+RetroArch processes with `--host` and `--connect 127.0.0.1`, each with its own
+save directory; `linkPlay` in an `autoexec.cfg` opens the page. At the end of a
+co-operative game the console says how many comparisons of the two games
+agreed. `tools/link_host` runs two consoles in one process.
+
 ## The Metal renderer
 
 `neo/renderer/metal/` is the device side for macOS, iOS and tvOS, behind
