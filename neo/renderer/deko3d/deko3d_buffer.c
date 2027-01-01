@@ -254,6 +254,14 @@ void deko3d_frame_handoff(void)
    dko.slotsShared++;
 }
 
+/* A frame that is not recorded: its segment is written from the start again,
+ * unless the last one is still drawn from it for want of a free slot. */
+void deko3d_frame_unseen(void)
+{
+   if (dko.ready && dko.allocIndex != dko.frameIndex)
+      retro_atomic_store_release_int(&dko.frames[dko.allocIndex].ringUsed, 0);
+}
+
 /*
 ================
 deko3d_buffer_addr

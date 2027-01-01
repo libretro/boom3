@@ -18,7 +18,9 @@
  * <prefix>_<n>.ppm; allocs=<n> fails the run when the core reports more
  * than n renderer allocations over its in-game frames, reads=<n> when the
  * main thread read more than n bytes from files over them; sound=1 prints
- * how much of the sound each frame brings, and a hash of it.  HOST_SYS_DIR in
+ * how much of the sound each frame brings, and a hash of it; unseen=<n> has
+ * the core told from frame n on that two of every three frames are not
+ * shown, and the third is to be the picture it is without.  HOST_SYS_DIR in
  * the environment is the system and save directory.
  *
  * A core that asks to shut down (RETRO_ENVIRONMENT_SHUTDOWN) runs no more
@@ -186,6 +188,8 @@ static void read_frame(unsigned w, unsigned h)
 
 /* Two 32-bit FNV-1a lanes over the colour bytes (alpha is the frontend's
  * to ignore), printed as one 64-bit hex value. */
+static int unseen_from = -1, frame_unseen;   /* unseen= */
+
 static void hash_frame(unsigned w, unsigned h, char out[17])
 {
    unsigned long a = 2166136261UL;
@@ -421,6 +425,9 @@ static bool env_cb(unsigned cmd, void *data)
       have_hw = 1;
       return true;
    }
+   case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE & 0xffff:
+      *(int *)data = (frame_unseen ? 0 : RETRO_AV_ENABLE_VIDEO) | RETRO_AV_ENABLE_AUDIO;
+      return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
       return true;
@@ -598,7 +605,9 @@ int main(int argc, char **argv)
       if (!eq)
          continue;
       *eq = '\0';
-      if (!strcmp(argv[i], "ppm"))
+      if (!strcmp(argv[i], "unseen"))
+         unseen_from = atoi(eq + 1);
+      else if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
       else if (!strcmp(argv[i], "shots"))
          shots = eq + 1;
@@ -673,7 +682,10 @@ int main(int argc, char **argv)
       hw.context_reset();
 
    for (frame_index = 0; frame_index < frames && !shutdown_asked; frame_index++)
+   {
+      frame_unseen = unseen_from >= 0 && frame_index >= unseen_from && (frame_index - unseen_from) % 3 != 2;
       r_run();
+   }
    if (shutdown_asked)
    {
       fprintf(stderr, "egl_host: the core asked to shut down after frame %d\n", frame_index - 1);

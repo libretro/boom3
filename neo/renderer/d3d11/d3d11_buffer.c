@@ -422,6 +422,12 @@ void d3d11_frame_handoff(void)
    d3d11_captures_deliver();
 }
 
+/* A frame that is not recorded: its buffer is written from the start again. */
+void d3d11_frame_unseen(void)
+{
+   d3d11_buf.geom[d3d11_buf.writeIndex].used = 0;
+}
+
 /*
 ================
 d3d11_ring_buffer

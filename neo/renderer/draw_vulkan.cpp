@@ -2581,6 +2581,11 @@ void RB_VK_SetThreaded( bool threaded ) {
 	}
 }
 
+/* in place of RB_VK_ExecuteBackEndCommands; the last frame is joined */
+void RB_VK_FrameUnseen( void ) {
+	vkb_frame_unseen();
+}
+
 bool RB_VK_Deferred( void ) {
 	return rbVkPending;
 }

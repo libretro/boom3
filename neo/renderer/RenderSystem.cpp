@@ -134,6 +134,24 @@ static void R_PerformanceCounters( void ) {
 
 
 
+extern bool retro_frame_unseen;		// the frontend shows nothing of this retro_run
+
+/*
+====================
+R_CommandsCapture
+
+A part of the picture goes to a file: the one of a savegame, or a screenshot
+====================
+*/
+static bool R_CommandsCapture( const emptyCommand_t *cmd ) {
+	for ( ; cmd; cmd = (const emptyCommand_t *)cmd->next ) {
+		if ( cmd->commandId == RC_CAPTURE_RENDER ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /*
 ====================
 R_IssueRenderCommands
@@ -160,7 +178,15 @@ static void R_IssueRenderCommands( void ) {
 
 	// r_skipRender is usually more usefull, because it will still
 	// draw 2D graphics
-	if ( !r_skipBackEnd.GetBool() ) {
+	if ( retro_frame_unseen && !R_CommandsCapture( frameData->cmdHead ) ) {
+		// Nobody sees it: a frame of a frontend's run-ahead. All the game has
+		// of a frame has happened by now, as guis go on while they are drawn.
+#ifdef BOOM3_NATIVE_RENDERERS
+		if ( R_NativeRenderer() ) {
+			RB_VK_FrameUnseen();
+		}
+#endif
+	} else if ( !r_skipBackEnd.GetBool() ) {
 		RB_ExecuteBackEndCommands( frameData->cmdHead );
 	}
 

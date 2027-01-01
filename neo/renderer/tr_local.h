@@ -1940,6 +1940,7 @@ void R_ToggleSmpFrame( void );
 void RB_VK_SetThreaded( bool threaded );
 bool RB_VK_Deferred( void );   // a frame is on the thread: EndFrame leaves its memory alone
 void RB_VK_Sync( void );
+void RB_VK_FrameUnseen( void );
 void RB_VK_Shutdown( void );
 void RB_VK_WarmPipelines( void );
 bool RB_VK_WarmAhead( bool on );

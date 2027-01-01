@@ -26,6 +26,7 @@
 #define vkb_ring_alloc vk_impl_ring_alloc
 #define vkb_ring_alloc_frame vk_impl_ring_alloc_frame
 #define vkb_frame_handoff vk_impl_frame_handoff
+#define vkb_frame_unseen vk_impl_frame_unseen
 #define vkb_begin_frame vk_impl_begin_frame
 #define vkb_end_frame vk_impl_end_frame
 #define vkb_flush vk_impl_flush

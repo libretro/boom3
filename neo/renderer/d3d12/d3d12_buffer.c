@@ -276,6 +276,14 @@ void d3d12_frame_handoff(void)
    d3d12_shadows_handoff();
 }
 
+/* A frame that is not recorded: its segment is written from the start again,
+ * unless the last one is still drawn from it for want of a free slot. */
+void d3d12_frame_unseen(void)
+{
+   if (dx12.allocIndex != dx12.frameIndex)
+      retro_atomic_store_release_int(&dx12.frames[dx12.allocIndex].ringUsed, 0);
+}
+
 unsigned d3d12_slots_shared(void)
 {
    return dx12.slotsShared;

@@ -25,6 +25,7 @@ NATIVE_VOID(static_free, (unsigned buffer, unsigned offset, size_t bytes), (buff
 NATIVE_FN(void *, ring_alloc, (size_t bytes, size_t align, unsigned *buffer, unsigned *offset), (bytes, align, buffer, offset))
 NATIVE_FN(void *, ring_alloc_frame, (size_t bytes, size_t align, unsigned *buffer, unsigned *offset), (bytes, align, buffer, offset))
 NATIVE_VOID(frame_handoff, (void), ())
+NATIVE_VOID(frame_unseen, (void), ())
 NATIVE_FN(int, begin_frame, (enum vkb_target target, unsigned width, unsigned height, enum vkb_format sceneFormat), (target, width, height, sceneFormat))
 NATIVE_FN(int, end_frame, (void), ())
 NATIVE_VOID(flush, (void), ())

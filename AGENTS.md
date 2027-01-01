@@ -344,6 +344,10 @@ drawn in: a few pixels of a few steps. So:
 - The level that is up is not read again for a state of it: its `.map`, its
   media and its guis stay (`idGameLocal::mapKept`,
   `idUserInterfaceManagerLocal::FindGui`). So all a window has is in the state.
+- A frame the frontend does not show (`RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE`)
+  is run whole but for the back end, as guis and the listener go on while
+  the front end draws. `unseen=300` on `tools/vk_host` and `tools/egl_host`
+  hides two of three frames: the third is the picture it is without.
 - A savegame file is another matter where the two differ
   (`retro_savestate_active`, `retro_savestate_input`): it is entered as a
   level is, with the keys let go and a message on the hud.

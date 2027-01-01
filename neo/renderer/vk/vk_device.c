@@ -600,6 +600,12 @@ void vkb_frame_handoff(void)
    vkb_acquire_slot(vkb.allocIndex);
 }
 
+void vkb_frame_unseen(void)
+{
+   if (vkb.ready)
+      vkb.frames[vkb.allocIndex].ringUsed = 0;
+}
+
 int vkb_init(const struct retro_hw_render_interface_vulkan *iface, unsigned width, unsigned height)
 {
    memset(&vkb, 0, sizeof(vkb));

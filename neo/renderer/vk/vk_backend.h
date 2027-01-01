@@ -144,6 +144,10 @@ void *vkb_ring_alloc_frame(size_t bytes, size_t align, unsigned *buffer, unsigne
  * the GPU to be done with it.  On the engine's thread. */
 void vkb_frame_handoff(void);
 
+/* In place of it for a frame nobody is to see, that is not recorded: what
+ * the front end streamed for it makes room for the next one's. */
+void vkb_frame_unseen(void);
+
 /* --- the frame ----------------------------------------------------------- */
 
 /* The frame's render target, chosen at begin: the frontend's image

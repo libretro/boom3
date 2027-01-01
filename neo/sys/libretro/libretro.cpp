@@ -5381,6 +5381,10 @@ static void game_frame_census(bool inGameBefore)
 	census_read_last = readCount;
 }
 
+/* The frontend throws this retro_run's picture away, as it does for all but
+ * the last of a run-ahead: it is not drawn (R_IssueRenderCommands). */
+bool retro_frame_unseen;
+
 static void retro_run_frame(void)
 {
 #ifdef BOOM3_VR
@@ -5492,6 +5496,9 @@ static void retro_run_frame(void)
 
 	{
 		const bool inGame = game_frame_in_game();
+		int shown = 0;
+		retro_frame_unseen = environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &shown)
+				&& !(shown & RETRO_AV_ENABLE_VIDEO);
 		common->Frame();
 		game_frame_census(inGame);
 	}
@@ -5505,7 +5512,11 @@ static void retro_run_frame(void)
 #ifdef BOOM3_NATIVE_RENDERERS
 	if (LR_NATIVE())
 		vk_present();
+	else
 #endif
+	if (retro_frame_unseen)
+		video_cb(NULL, scr_width, scr_height, 0);
+	retro_frame_unseen = false;
 }
 
 /* The link cable's clock counts retro_run calls, whatever a call did, so

@@ -403,6 +403,15 @@ void d3d9_frame_handoff(void)
    d3d9_captures_deliver();
 }
 
+/* A frame that is not recorded: its set is written from the start again. */
+void d3d9_frame_unseen(void)
+{
+   unsigned k;
+
+   for (k = 0; k < DX9_KIND_COUNT; k++)
+      dx9_buf.ring[dx9_buf.writeIndex][k].used = 0;
+}
+
 /*
 ================
 d3d9_vertex_buffer

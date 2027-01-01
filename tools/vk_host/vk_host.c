@@ -41,6 +41,9 @@
  * on: a state, a frame nobody sees or hears, and the state back ahead of
  * every one.  What it prints is to be what a run without it prints.  Both
  * tell what a state and a restore cost.  ahead=<n>,1 is the state alone.
+ * unseen=<n> has the core told from frame n on that two of every three
+ * frames are not shown, as it is of a run-ahead's own: the third is to be
+ * the picture it is without.
  *
  * slow=<ms> tells of every frame that took the main thread more processor
  * time than that, and where it was, sampled every quarter of a
@@ -629,6 +632,7 @@ static void write_ppm(const char *path, unsigned w, unsigned h)
 #define STATE_FRAMES 1024
 static int states_at = -1, states_len, states_laps, states_lap;
 static int ahead_from = -1, ahead_state_only;
+static int unseen_from = -1;
 static int states_failed;
 static int state_hidden;              /* a frame that is run and not shown */
 static unsigned long state_picture[STATE_FRAMES][2];   /* the first lap's */
@@ -1101,6 +1105,11 @@ static bool env_cb(unsigned cmd_id, void *data)
    case RETRO_ENVIRONMENT_SHUTDOWN:
       shutdown_asked = 1;
       return true;
+   case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+      if (data)
+         *(int *)data = state_hidden ? RETRO_AV_ENABLE_FAST_SAVESTATES
+               : RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
+      return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
       return true;
@@ -1196,6 +1205,8 @@ int main(int argc, char **argv)
          if (states_len > STATE_FRAMES)
             states_len = STATE_FRAMES;
       }
+      else if (!strcmp(argv[i], "unseen"))
+         unseen_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "ahead"))
          sscanf(eq + 1, "%d,%d", &ahead_from, &ahead_state_only);
       else if (!strcmp(argv[i], "wander"))
@@ -1359,7 +1370,10 @@ int main(int argc, char **argv)
                   break;
             }
          }
+         state_hidden = unseen_from >= 0 && frame_index >= unseen_from
+               && (frame_index - unseen_from) % 3 != 2;
          r_run();
+         state_hidden = 0;
          if (slow_ms > 0.0)
          {
             double took = slow_now() - began - slow_other;
