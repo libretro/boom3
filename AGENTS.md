@@ -652,6 +652,12 @@ reference frames stay the same.
 - **A grunt below `health_rageThreshold` roars once** and then comes at its enemy
   with its fists (`idAI::Quake4Rages`). It shoots again where there is no way, or
   a tether holds it. `quake4_raged` among its keys says that it did.
+- **Hover tanks keep their distance** (`idAI::Quake4BacksOff`): the first number of
+  `attackRange` is for who flies. Who walks has an `aggressiveRange` as large,
+  and charges instead. Flyers with `directionalMovement` face their enemy on the
+  way (`idAI::FlyTurn`).
+- **Ramming** (`idQuake4Vehicle::Crush`): `vehicle_damage_scale` is for what an
+  enemy takes, `vehicle_impact_damage` is what the vehicle takes from it.
 - **Who is left in a lift shaft walks out of it.** Obstacles over lifts
   (`func_aas_obstacle`, `start_on`) are never lifted.
   Who stands in one is found by `Quake4ClosedAreaNum`, for his own place only,

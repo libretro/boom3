@@ -3389,6 +3389,51 @@ void idAI::Event_Quake4Spew( int left ) {
 
 /*
 =====================
+idAI::Quake4BacksOff
+
+A hover tank that can shoot from afar does not let its enemy come near: it
+gives way while it shoots, slower than he can run. Who walks comes at him then,
+and its def says so
+=====================
+*/
+bool idAI::Quake4BacksOff( idVec3 &vel ) {
+	static const float turns[] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f };
+	const idActor *foe = enemy.GetEntity();
+	float least = 0.0f;
+
+	if ( !foe || !AI_ENEMY_VISIBLE || move.moveCommand >= NUM_NONMOVING_COMMANDS || quake4Mind.order_active || quake4Mind.move_none
+			|| quake4Leader.GetEntity() || GetBindMaster() || spawnArgs.GetFloat( "aggressiveRange" ) > 0.0f ) {
+		return false;
+	}
+	sscanf( spawnArgs.GetString( "attackRange" ), "%f", &least );
+	idVec3 away = physicsObj.GetOrigin() - foe->GetPhysics()->GetOrigin();
+	const float lacks = least - away.LengthFast();
+	away.z = 0.0f;
+	if ( lacks <= 0.0f || away.Normalize() < 16.0f ) {
+		return false;
+	}
+	const idQuake4Tether *tether = static_cast<const idQuake4Tether *>( quake4Tether.GetEntity() );
+	const float speed = Min( fly_speed * 0.25f, lacks * 2.0f );
+	const float near_goal = 1.0f - idMath::Exp( -3.0f * MS2SEC( gameLocal.msecPrecise ) );
+	for ( int i = 0; i < 5; i++ ) {
+		const idVec3 way = idAngles( 0.0f, away.ToYaw() + turns[ i ], 0.0f ).ToForward();
+		const idVec3 place = physicsObj.GetOrigin() + way * Max( 48.0f, speed * 0.4f );
+		trace_t tr;
+		if ( tether && tether->Out( place ) > 0.0f ) {
+			continue;
+		}
+		gameLocal.clip.Translation( tr, physicsObj.GetOrigin(), place, physicsObj.GetClipModel(), mat3_identity, MASK_MONSTERSOLID, this );
+		if ( tr.fraction == 1.0f ) {
+			vel.x += ( way.x * speed - vel.x ) * near_goal;
+			vel.y += ( way.y * speed - vel.y ) * near_goal;
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+=====================
 idAI::Quake4Circle
 
 What flies goes around its enemy for a while, now and then, and straight to
@@ -3398,6 +3443,9 @@ where it last saw him where it has no other way
 void idAI::Quake4Circle( idVec3 &vel ) {
 	const idActor *foe = enemy.GetEntity();
 
+	if ( Quake4BacksOff( vel ) ) {
+		return;
+	}
 	if ( !foe || move.moveCommand >= NUM_NONMOVING_COMMANDS || quake4Mind.order_active || quake4Mind.move_none
 			|| !spawnArgs.GetBool( "action_circleStrafe" ) ) {
 		return;

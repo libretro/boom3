@@ -3187,6 +3187,9 @@ void idAI::FlyTurn( void ) {
 		TurnToward( lastVisibleEnemyPos );
 	} else if ( ( move.moveCommand == MOVE_FACE_ENTITY ) && move.goalEntity.GetEntity() ) {
 		TurnToward( move.goalEntity.GetEntity()->GetPhysics()->GetOrigin() );
+	} else if ( com_quake4 && AI_ENEMY_VISIBLE && enemy.GetEntity() && !quake4Mind.order_active && spawnArgs.GetBool( "directionalMovement" ) ) {
+		// it goes sideways and back as well, and does not look away
+		TurnToward( lastVisibleEnemyPos );
 	} else if ( move.speed > 0.0f ) {
 		const idVec3 &vel = physicsObj.GetLinearVelocity();
 		if ( vel.ToVec2().LengthSqr() > 0.1f ) {

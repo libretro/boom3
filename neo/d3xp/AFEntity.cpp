@@ -4940,7 +4940,12 @@ void idQuake4Vehicle::Crush( idEntity *ent, const char *damageDefName ) {
 	dir.z = 0.0f;
 	dir.Normalize();
 	idEntity *rider = seats[ 0 ].rider.GetEntity();
-	who->Damage( this, rider ? rider : this, dir, damageDefName, 1.0f, INVALID_JOINT );
+	// what is as hard as that hurts who drives into it, whatever becomes of it
+	const float dent = who->spawnArgs.GetFloat( "vehicle_impact_damage" );
+	who->Damage( this, rider ? rider : this, dir, damageDefName, who->spawnArgs.GetFloat( "vehicle_damage_scale", "1" ), INVALID_JOINT );
+	if ( dent > 0.0f ) {
+		Damage( who, who, -dir, "damage_gev_collision", dent, INVALID_JOINT );
+	}
 }
 
 bool idQuake4Vehicle::Collide( const trace_t &collision, const idVec3 &velocity ) {

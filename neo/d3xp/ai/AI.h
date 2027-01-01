@@ -546,6 +546,7 @@ protected:
 	void					Quake4Regenerate( void );
 	void					Quake4Weld( void );
 	bool					Quake4Rages( void );
+	bool					Quake4BacksOff( idVec3 &vel );
 	void					Quake4MissionLost( void );
 	void					Event_ScriptedJumpDown( float yaw );
 	void					Event_ScriptedAction( idEntity *ent, float endWithIdle );
