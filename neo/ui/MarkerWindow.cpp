@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/MarkerWindow.h"
+#include "framework/EngineCalls.h"
 
 class idImage;
 void idMarkerWindow::CommonInit() {

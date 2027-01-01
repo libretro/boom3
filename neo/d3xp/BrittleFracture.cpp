@@ -90,7 +90,7 @@ idBrittleFracture::~idBrittleFracture( void ) {
 
 	// make sure the render entity is freed before the model is freed
 	FreeModelDef();
-	renderModelManager->FreeModel( renderEntity.hModel );
+	Game_FreeModel( renderEntity.hModel );
 }
 
 /*
@@ -170,7 +170,7 @@ idBrittleFracture::Restore
 void idBrittleFracture::Restore( idRestoreGame *savefile ) {
 	int i, j , num;
 
-	renderEntity.hModel = renderModelManager->AllocModel();
+	renderEntity.hModel = Game_AllocModel();
 	renderEntity.hModel->InitEmpty( brittleFracture_SnapshotName );
 	renderEntity.callback = idBrittleFracture::ModelCallback;
 	renderEntity.noShadow = true;
@@ -308,7 +308,7 @@ void idBrittleFracture::Spawn( void ) {
 
 	FindNeighbours();
 
-	renderEntity.hModel = renderModelManager->AllocModel();
+	renderEntity.hModel = Game_AllocModel();
 	renderEntity.hModel->InitEmpty( brittleFracture_SnapshotName );
 	renderEntity.callback = idBrittleFracture::ModelCallback;
 	renderEntity.noShadow = true;

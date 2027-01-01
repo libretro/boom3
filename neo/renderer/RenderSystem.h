@@ -331,6 +331,12 @@ public:
 	virtual idRenderWorld *	AllocRenderWorld( void ) = 0;
 	virtual	void			FreeRenderWorld( idRenderWorld * rw ) = 0;
 
+	// what is done to the worlds from a Save on is undone by a Restore, and
+	// kept after a Drop. With the copies of the game's memory (idlib/Heap.h)
+	virtual void			ImageSave( void ) = 0;
+	virtual void			ImageRestore( void ) = 0;
+	virtual void			ImageDrop( void ) = 0;
+
 	// All data that will be used in a level should be
 	// registered before rendering any frames to prevent disk hits,
 	// but they can still be registered at a later time

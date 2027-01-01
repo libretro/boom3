@@ -173,6 +173,25 @@ public:
 	// DG: added saveFileName so we can set a sensible filename for autosaves (see comment in MoveToNewMap())
 	bool				SaveGame(const char *saveName, bool autosave = false, const char* saveFileName = NULL, idFile *overrideFile = NULL);
 
+	// A game in play as it is now, in the process' own memory, and back to it:
+	// once, and with no more than frames run in between. What those ask of the
+	// session (another level, the menu, a command) is not done, and neither is
+	// anything in a menu that is up: the frames that are run after it ask
+	// again. See idlib/Heap.h.
+	bool				ImageSave( void );
+	bool				ImageRestore( void );
+	void				ImageDrop( void );
+	bool				imageKept;
+	struct {
+		int				ticNumber, ticPhase;
+		int				latchedTicNumber, lastGameTic, timeHitch;
+		int				logIndex, statIndex;
+		bool			syncNextGameFrame;
+		const idMaterial *wipeMaterial;
+		unsigned		wipeStartTime, wipeStopTime;
+		bool			wipeHold;
+	}					image;
+
 	bool				QuickSave();
 	bool				QuickLoad();
 

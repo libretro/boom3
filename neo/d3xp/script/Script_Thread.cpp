@@ -2050,3 +2050,13 @@ void idGameEditExt::MSG_WriteThreadInfo(idBitMsg* msg, const idThread* thread, c
 	msg->WriteBits((int)const_cast<idThread*>(thread)->IsDying(), 1);
 }
 
+/*
+================
+idThread::ImageGlobals
+================
+*/
+void idThread::ImageGlobals( void ) {
+	Mem_GameGlobal( &currentThread, sizeof( currentThread ) );
+	Mem_GameGlobal( &threadIndex, sizeof( threadIndex ) );
+	Mem_GameGlobal( &threadList, sizeof( threadList ) );
+}

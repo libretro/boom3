@@ -163,6 +163,16 @@ private:
 
 	static idStrPool	globalKeys;
 	static idStrPool	globalValues;
+	// and of what the game has, whose users an image of its memory counts too
+	static idStrPool	gameKeys;
+	static idStrPool	gameValues;
+
+	static idStrPool &	Keys( void ) { return Mem_InGame() ? gameKeys : globalKeys; }
+	static idStrPool &	Values( void ) { return Mem_InGame() ? gameValues : globalValues; }
+	static void			FreePooled( const idPoolStr *str ) { const_cast<idStrPool *>( str->GetPool() )->FreeString( str ); }
+
+public:
+	static void			ImageGlobals( void );		// Mem_GameGlobal() of the pools
 };
 
 

@@ -1153,10 +1153,12 @@ bool R_IssueEntityDefCallback( idRenderEntityLocal *def ) {
 
 	def->archived = false;		// will need to be written to the demo file
 	tr.pc.c_entityDefCallbacks++;
-	if ( tr.viewDef ) {
-		update = def->parms.callback( &def->parms, &tr.viewDef->renderView );
-	} else {
-		update = def->parms.callback( &def->parms, NULL );
+	if ( def->world->imageKept ) {
+		def->world->ImageTouchEntity( def->index );
+	}
+	{
+		Mem_GameScope();
+		update = def->parms.callback( &def->parms, tr.viewDef ? &tr.viewDef->renderView : NULL );
 	}
 
 	if ( !def->parms.hModel ) {
@@ -1619,7 +1621,10 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 		}
 	}
 
-	// add the lightweight decal surfaces
+	// add the lightweight decal surfaces, which are faded as they are
+	if ( def->decals && def->world->imageKept ) {
+		def->world->ImageTouchEntity( def->index, true );
+	}
 	for ( idRenderModelDecal *decal = def->decals; decal; decal = decal->Next() ) {
 		decal->AddDecalDrawSurf( vEntity );
 	}

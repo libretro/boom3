@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/SliderWindow.h"
 
 #include "ui/EditWindow.h"
+#include "framework/EngineCalls.h"
 
 bool idEditWindow::ParseInternalVar( const char *_name, idParser *src ) {
 	if ( idStr::Icmp( _name, "maxchars" ) == 0) {

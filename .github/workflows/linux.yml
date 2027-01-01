@@ -41,6 +41,7 @@ jobs:
       run: |
         make -C tools/bgread check
         make -C tools/save_job check
+        make -C tools/game_arena check
     - name: Vulkan pipeline cache file test
       run: |
         make -C tools/vk_cache check

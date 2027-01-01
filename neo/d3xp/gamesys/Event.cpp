@@ -1166,3 +1166,16 @@ void CreateEventCallbackHandler( void ) {
 }
 
 #endif
+
+/*
+================
+idEvent::ImageGlobals
+================
+*/
+void idEvent::ImageGlobals( void ) {
+	Mem_GameGlobal( EventPool, sizeof( EventPool ) );
+	Mem_GameGlobal( &FreeEvents, sizeof( FreeEvents ) );
+	Mem_GameGlobal( &EventQueue, sizeof( EventQueue ) );
+	Mem_GameGlobal( &FastEventQueue, sizeof( FastEventQueue ) );
+	Mem_GameGlobal( &eventDataAllocator, sizeof( eventDataAllocator ) );
+}

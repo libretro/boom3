@@ -1413,7 +1413,7 @@ idTarget_SetPrimaryObjective::Event_Activate
 void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	idPlayer *partner = gameLocal.CoopPartner( player, false );
-	const char *text = spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) );
+	const char *text = spawnArgs.GetString( "text", Engine_LanguageDict()->GetString( "#str_04253" ) );
 	if ( player && player->objectiveSystem ) {
 		player->objectiveSystem->SetStateString( "missionobjective", text );
 	}
@@ -2751,4 +2751,13 @@ void idQuake4Conveyor::Think( void ) {
 			}
 		}
 	}
+}
+
+/*
+================
+idQuake4Avoid::ImageGlobals
+================
+*/
+void idQuake4Avoid::ImageGlobals( void ) {
+	Mem_GameGlobal( &quake4Avoids, sizeof( quake4Avoids ) );
 }

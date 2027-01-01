@@ -36,10 +36,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "ui/UserInterfaceLocal.h"
+#include "ui/GameSSDWindow.h"
 
 extern bool retro_savestate_active;
 
 #include "renderer/tr_local.h" // glConfig for winWidth/winHeight
+#include "framework/EngineCalls.h"
 
 extern idCVar r_skipGuiShaders;		// 1 = don't render any gui elements on surfaces
 extern idCVar r_scaleMenusTo43; // DG: for the "scale menus to 4:3" hack
@@ -56,17 +58,20 @@ idUserInterfaceManager *	uiManager = &uiManagerLocal;
 */
 
 void idUserInterfaceManagerLocal::Init() {
+	Mem_GameScope();
 	screenRect = idRectangle(0, 0, 640, 480);
 	dc.Init();
 }
 
 void idUserInterfaceManagerLocal::Shutdown() {
+	Mem_GameScope();
 	guis.DeleteContents( true );
 	demoGuis.DeleteContents( true );
 	dc.Shutdown();
 }
 
 void idUserInterfaceManagerLocal::Touch( const char *name ) {
+	Mem_GameScope();
 	idUserInterface *gui = Alloc();
 	gui->InitFromFile( name );
 //	delete gui;
@@ -116,7 +121,13 @@ void idUserInterfaceManagerLocal::BeginLevelLoad() {
 	}
 }
 
+void idUserInterfaceManagerLocal::ImageGlobals( void ) {
+	Mem_GameGlobal( this, sizeof( *this ) );
+	idGameSSDWindow::ImageGlobals();
+}
+
 void idUserInterfaceManagerLocal::EndLevelLoad( bool keep ) {
+	Mem_GameScope();
 	// what a savestate left unused is there for the next one
 	int c = keep ? 0 : guis.Num();
 	for ( int i = 0; i < c; i++ ) {
@@ -145,6 +156,7 @@ void idUserInterfaceManagerLocal::EndLevelLoad( bool keep ) {
 }
 
 void idUserInterfaceManagerLocal::Reload( bool all ) {
+	Mem_GameScope();
 	ID_TIME_T ts;
 
 	int c = guis.Num();
@@ -192,10 +204,12 @@ bool idUserInterfaceManagerLocal::CheckGui( const char *qpath ) const {
 }
 
 idUserInterface *idUserInterfaceManagerLocal::Alloc( void ) const {
+	Mem_GameScope();
 	return new idUserInterfaceLocal();
 }
 
 void idUserInterfaceManagerLocal::DeAlloc( idUserInterface *gui ) {
+	Mem_GameScope();
 	if ( gui ) {
 		int c = guis.Num();
 		for ( int i = 0; i < c; i++ ) {
@@ -209,6 +223,7 @@ void idUserInterfaceManagerLocal::DeAlloc( idUserInterface *gui ) {
 }
 
 idUserInterface *idUserInterfaceManagerLocal::FindGui( const char *qpath, bool autoLoad, bool needUnique, bool forceNOTUnique ) {
+	Mem_GameScope();
 	int c = guis.Num();
 
 	// what nobody has any more while a savestate is restored is as good as a
@@ -292,6 +307,7 @@ idUserInterfaceLocal::idUserInterfaceLocal() {
 }
 
 idUserInterfaceLocal::~idUserInterfaceLocal() {
+	Mem_GameScope();
 	delete desktop;
 	desktop = NULL;
 }
@@ -312,6 +328,7 @@ bool idUserInterfaceLocal::IsInteractive() const {
 }
 
 bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool cache ) {
+	Mem_GameScope();
 
 	if ( !( qpath && *qpath ) ) {
 		// FIXME: Memory leak!!
@@ -415,6 +432,7 @@ bool idUserInterface::IsUserInterfaceScaledTo43( const idUserInterface* ui_ )
 }
 
 const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _time, bool *updateVisuals ) {
+	Mem_GameScope();
 
 	time = _time;
 
@@ -585,6 +603,7 @@ void idUserInterfaceLocal::RunInit() {
 }
 
 void idUserInterfaceLocal::Redraw( int _time ) {
+	Mem_GameScope();
 	if ( r_skipGuiShaders.GetInteger() > 5 ) {
 		return;
 	}
@@ -610,6 +629,7 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 }
 
 void idUserInterfaceLocal::DrawCursor() {
+	Mem_GameScope();
 	if ( !desktop || desktop->GetFlags() & WIN_MENUGUI ) {
 		uiManagerLocal.dc.DrawCursor(&cursorX, &cursorY, 32.0f );
 	} else {
@@ -622,28 +642,34 @@ const idDict &idUserInterfaceLocal::State() const {
 }
 
 void idUserInterfaceLocal::DeleteStateVar( const char *varName ) {
+	Mem_GameScope();
 	state.Delete( varName );
 }
 
 void idUserInterfaceLocal::SetStateString( const char *varName, const char *value ) {
+	Mem_GameScope();
 	state.Set( varName, value );
 }
 
 void idUserInterfaceLocal::SetChildWinVarVal( const char *winName, const char *varName, const char *value ) {
+	Mem_GameScope();
 	if ( desktop ) {
 		desktop->SetChildWinVarVal( winName, varName, value );
 	}
 }
 
 void idUserInterfaceLocal::SetStateBool( const char *varName, const bool value ) {
+	Mem_GameScope();
 	state.SetBool( varName, value );
 }
 
 void idUserInterfaceLocal::SetStateInt( const char *varName, const int value ) {
+	Mem_GameScope();
 	state.SetInt( varName, value );
 }
 
 void idUserInterfaceLocal::SetStateFloat( const char *varName, const float value ) {
+	Mem_GameScope();
 	state.SetFloat( varName, value );
 }
 
@@ -664,6 +690,7 @@ float idUserInterfaceLocal::GetStateFloat( const char *varName, const char* defa
 }
 
 void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
+	Mem_GameScope();
 	time = _time;
 	if (desktop) {
 		// DG: little hack: allow game DLLs to do
@@ -700,6 +727,7 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 }
 
 const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
+	Mem_GameScope();
 	time = _time;
 	active = activate;
 	if ( desktop ) {
@@ -724,6 +752,7 @@ const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
 }
 
 void idUserInterfaceLocal::Trigger(int _time) {
+	Mem_GameScope();
 	time = _time;
 	if ( desktop ) {
 		desktop->Trigger();
@@ -818,6 +847,7 @@ bool idUserInterfaceLocal::WriteToSaveGame( idFile *savefile ) const {
 }
 
 bool idUserInterfaceLocal::ReadFromSaveGame( idFile *savefile ) {
+	Mem_GameScope();
 	int num;
 	int i, len;
 	idStr key;
@@ -892,6 +922,7 @@ idUserInterfaceLocal::SetKeyBindingNames
 ==============
 */
 void idUserInterfaceLocal::SetKeyBindingNames( void ) {
+	Mem_GameScope();
 	if ( !desktop ) {
 		return;
 	}

@@ -569,6 +569,20 @@ void idRenderModelDecal::WriteToSaveGame( const idRenderModelDecal *decals, idFi
 
 /*
 ====================
+idRenderModelDecal::IsAnyLeft
+====================
+*/
+bool idRenderModelDecal::IsAnyLeft( const idRenderModelDecal *decals ) {
+	for ( const idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		if ( d->material && d->tri.numIndexes ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+====================
 idRenderModelDecal::ReadFromSaveGame
 ====================
 */

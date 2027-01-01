@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/GameBustOutWindow.h"
+#include "framework/EngineCalls.h"
 
 #define BALL_RADIUS		12.f
 #define BALL_SPEED		250.f

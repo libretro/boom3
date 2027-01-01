@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/FieldWindow.h"
+#include "framework/EngineCalls.h"
 
 void idFieldWindow::CommonInit() {
 	cursorPos = 0;

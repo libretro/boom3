@@ -2590,6 +2590,7 @@ idRenderSystemLocal::Clear
 */
 void idRenderSystemLocal::Clear( void ) {
 	registered = false;
+	imageKept = false;
 	frameCount = 0;
 	viewCount = 0;
 	staticAllocCount = 0;

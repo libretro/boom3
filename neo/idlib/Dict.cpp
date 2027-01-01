@@ -35,6 +35,8 @@ If you have questions concerning this license or the applicable additional terms
 
 idStrPool		idDict::globalKeys;
 idStrPool		idDict::globalValues;
+idStrPool		idDict::gameKeys;
+idStrPool		idDict::gameValues;
 
 /*
 ================
@@ -57,8 +59,8 @@ idDict &idDict::operator=( const idDict &other ) {
 	argHash = other.argHash;
 
 	for ( i = 0; i < args.Num(); i++ ) {
-		args[i].key = globalKeys.CopyString( args[i].key );
-		args[i].value = globalValues.CopyString( args[i].value );
+		args[i].key = Keys().CopyString( args[i].key );
+		args[i].value = Values().CopyString( args[i].value );
 	}
 
 	return *this;
@@ -95,11 +97,11 @@ void idDict::Copy( const idDict &other ) {
 		if ( found && found[i] != -1 ) {
 			// first set the new value and then free the old value to allow proper self copying
 			const idPoolStr *oldValue = args[found[i]].value;
-			args[found[i]].value = globalValues.CopyString( other.args[i].value );
-			globalValues.FreeString( oldValue );
+			args[found[i]].value = Values().CopyString( other.args[i].value );
+			FreePooled( oldValue );
 		} else {
-			kv.key = globalKeys.CopyString( other.args[i].key );
-			kv.value = globalValues.CopyString( other.args[i].value );
+			kv.key = Keys().CopyString( other.args[i].key );
+			kv.value = Values().CopyString( other.args[i].value );
 			argHash.Add( argHash.GenerateKey( kv.GetKey(), false ), args.Append( kv ) );
 		}
 	}
@@ -119,8 +121,10 @@ void idDict::TransferKeyValues( idDict &other ) {
 		return;
 	}
 
-	if ( other.args.Num() && other.args[0].key->GetPool() != &globalKeys ) {
-		common->FatalError( "idDict::TransferKeyValues: can't transfer values across a DLL boundary" );
+	// between the game and the engine only a copy goes
+	if ( other.args.Num() && other.args[0].key->GetPool() != &Keys() ) {
+		*this = other;
+		other.Clear();
 		return;
 	}
 
@@ -190,8 +194,8 @@ void idDict::SetDefaults( const idDict *dict ) {
 		def = &dict->args[i];
 		kv = FindKey( def->GetKey() );
 		if ( !kv ) {
-			newkv.key = globalKeys.CopyString( def->key );
-			newkv.value = globalValues.CopyString( def->value );
+			newkv.key = Keys().CopyString( def->key );
+			newkv.value = Values().CopyString( def->value );
 			argHash.Add( argHash.GenerateKey( newkv.GetKey(), false ), args.Append( newkv ) );
 		}
 	}
@@ -206,8 +210,8 @@ void idDict::Clear( void ) {
 	int i;
 
 	for( i = 0; i < args.Num(); i++ ) {
-		globalKeys.FreeString( args[i].key );
-		globalValues.FreeString( args[i].value );
+		FreePooled( args[i].key );
+		FreePooled( args[i].value );
 	}
 
 	args.Clear();
@@ -287,11 +291,11 @@ void idDict::Set( const char *key, const char *value ) {
 	if ( i != -1 ) {
 		// first set the new value and then free the old value to allow proper self copying
 		const idPoolStr *oldValue = args[i].value;
-		args[i].value = globalValues.AllocString( value );
-		globalValues.FreeString( oldValue );
+		args[i].value = Values().AllocString( value );
+		FreePooled( oldValue );
 	} else {
-		kv.key = globalKeys.AllocString( key );
-		kv.value = globalValues.AllocString( value );
+		kv.key = Keys().AllocString( key );
+		kv.value = Values().AllocString( value );
 		argHash.Add( argHash.GenerateKey( kv.GetKey(), false ), args.Append( kv ) );
 	}
 }
@@ -502,8 +506,8 @@ void idDict::Delete( const char *key ) {
 	hash = argHash.GenerateKey( key, false );
 	for ( i = argHash.First( hash ); i != -1; i = argHash.Next( i ) ) {
 		if ( args[i].GetKey().Icmp( key ) == 0 ) {
-			globalKeys.FreeString( args[i].key );
-			globalValues.FreeString( args[i].value );
+			FreePooled( args[i].key );
+			FreePooled( args[i].value );
 			args.RemoveIndex( i );
 			argHash.RemoveIndex( hash, i );
 			break;
@@ -623,12 +627,24 @@ void idDict::ReadFromFileHandle( idFile *f ) {
 
 /*
 ================
+idDict::ImageGlobals
+================
+*/
+void idDict::ImageGlobals( void ) {
+	Mem_GameGlobal( &gameKeys, sizeof( gameKeys ) );
+	Mem_GameGlobal( &gameValues, sizeof( gameValues ) );
+}
+
+/*
+================
 idDict::Init
 ================
 */
 void idDict::Init( void ) {
 	globalKeys.SetCaseSensitive( false );
 	globalValues.SetCaseSensitive( true );
+	gameKeys.SetCaseSensitive( false );
+	gameValues.SetCaseSensitive( true );
 }
 
 /*
@@ -639,6 +655,8 @@ idDict::Shutdown
 void idDict::Shutdown( void ) {
 	globalKeys.Clear();
 	globalValues.Clear();
+	gameKeys.Clear();
+	gameValues.Clear();
 }
 
 /*

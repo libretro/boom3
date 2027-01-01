@@ -142,6 +142,7 @@ public:
 	virtual void				WritePrecacheCommands( idFile *f );
 	virtual void				SetSize( float width, float height );
 	virtual void				BeginLevelLoad();
+	virtual void				ImageGlobals( void );
 	virtual void				EndLevelLoad( bool keep );
 	virtual void				Reload( bool all );
 	virtual void				ListGuis() const;

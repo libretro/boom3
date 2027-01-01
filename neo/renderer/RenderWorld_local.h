@@ -183,6 +183,55 @@ public:
 	bool					generateAllInteractionsCalled;
 
 	//-----------------------
+	// RenderWorld.cpp: what changed since the copy of the game's memory
+	// (idlib/Heap.h) was taken, as it was, for it to be put back with it
+
+	typedef struct {
+		int					handle;
+		bool				existed;
+		bool				gone;			// freed since, whatever is there now
+		int					marks;			// where its decals and overlay are in imageMarks, -1 is as they were
+		renderEntity_t		parms;
+		idVec3				prevTransformOrigin;
+		idMat3				prevTransformAxis;
+		int					prevTransformTic;
+		int					curTransformTic;
+	} imageEntity_t;
+
+	typedef struct {
+		int					handle;
+		bool				existed;
+		bool				gone;
+		bool				hasMoved;
+		renderLight_t		parms;
+		idVec3				prevTransformOrigin;
+		idMat3				prevTransformAxis;
+		int					prevTransformTic;
+		int					curTransformTic;
+	} imageLight_t;
+
+	typedef struct {
+		qhandle_t			portal;
+		int					blockingBits;
+	} imagePortal_t;
+
+	bool					imageKept;
+	bool					imageMade;		// the world itself is from after it
+	bool					imageGone;		// and let go of
+	idList<imageEntity_t>	imageEntities;
+	idList<imageLight_t>	imageLights;
+	idList<imagePortal_t>	imagePortals;
+	idList<int>				imageEntityAt;	// by handle, in the lists above; -1 is none
+	idList<int>				imageLightAt;
+	idFile_Memory			imageMarks;
+
+	void					ImageSave( void );
+	void					ImageRestore( void );
+	void					ImageDrop( void );
+	imageEntity_t *			ImageTouchEntity( int handle, bool marks = false );
+	imageLight_t *			ImageTouchLight( int handle );
+
+	//-----------------------
 	// RenderWorld_load.cpp
 
 	idRenderModel *			ParseModel( idLexer *src );

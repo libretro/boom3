@@ -47,6 +47,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Misc.h"
 #include "Trigger.h"
+#include "Target.h"
+#include "Mover.h"
 
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
@@ -72,10 +74,9 @@ void Game_SetUsercmdRate( int hz ) {
 	USERCMD_MSEC_PRECISE = 1000.0f / (float)( hz > 0 ? hz : 60 );
 }
 
-idRenderWorld *				gameRenderWorld = NULL;		// all drawing is done to this world
-idSoundWorld *				gameSoundWorld = NULL;		// all audio goes to this world
+idRenderWorld *				gameRenderWorldAt = NULL;		// all drawing is done to this world
+idSoundWorld *				gameSoundWorldAt = NULL;		// all audio goes to this world
 
-static gameExport_t			gameExport;
 
 // global animation lib
 idAnimManager				animationLib;
@@ -122,71 +123,6 @@ static const char* fastEntityList[] = {
 		"weapon_bloodstone_active3",
 		"weapon_bloodstone_passive",
 		NULL };
-/*
-===========
-GetGameAPI
-============
-*/
-extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
-
-	if ( import->version == GAME_API_VERSION ) {
-
-		// set interface pointers used by the game
-		sys							= import->sys;
-		common						= import->common;
-		cmdSystem					= import->cmdSystem;
-		cvarSystem					= import->cvarSystem;
-		fileSystem					= import->fileSystem;
-		networkSystem				= import->networkSystem;
-		renderSystem				= import->renderSystem;
-		soundSystem					= import->soundSystem;
-		renderModelManager			= import->renderModelManager;
-		uiManager					= import->uiManager;
-		declManager					= import->declManager;
-		AASFileManager				= import->AASFileManager;
-		collisionModelManager		= import->collisionModelManager;
-	}
-
-	// set interface pointers used by idLib
-	idLib::sys					= sys;
-	idLib::common				= common;
-	idLib::cvarSystem			= cvarSystem;
-	idLib::fileSystem			= fileSystem;
-
-	// setup export interface
-	gameExport.version = GAME_API_VERSION;
-	gameExport.game = game;
-	gameExport.gameEdit = gameEdit;
-
-	return &gameExport;
-}
-
-/*
-===========
-TestGameAPI
-============
-*/
-void TestGameAPI( void ) {
-	gameImport_t testImport;
-	gameExport_t testExport;
-
-	testImport.sys						= ::sys;
-	testImport.common					= ::common;
-	testImport.cmdSystem				= ::cmdSystem;
-	testImport.cvarSystem				= ::cvarSystem;
-	testImport.fileSystem				= ::fileSystem;
-	testImport.networkSystem			= ::networkSystem;
-	testImport.renderSystem				= ::renderSystem;
-	testImport.soundSystem				= ::soundSystem;
-	testImport.renderModelManager		= ::renderModelManager;
-	testImport.uiManager				= ::uiManager;
-	testImport.declManager				= ::declManager;
-	testImport.AASFileManager			= ::AASFileManager;
-	testImport.collisionModelManager	= ::collisionModelManager;
-
-	testExport = *GetGameAPI( &testImport );
-}
-
 /*
 ===========
 idGameLocal::idGameLocal
@@ -323,10 +259,10 @@ idGameLocal::Init
 ============
 */
 void idGameLocal::Init( void ) {
+	Mem_GameScope();
 	const idDict *dict;
 	idAAS *aas;
 
-	TestGameAPI();
 
 	Printf( "----- Initializing Game -----\n" );
 	Printf( "gamename: %s\n", GAME_VERSION );
@@ -442,6 +378,7 @@ idGameLocal::Shutdown
 ============
 */
 void idGameLocal::Shutdown( void ) {
+	Mem_GameScope();
 
 	if ( !common ) {
 		return;
@@ -505,6 +442,7 @@ the session may have written some data to the file already
 ============
 */
 void idGameLocal::SaveGame( idFile *f ) {
+	Mem_GameScope();
 	int i;
 	idEntity *ent;
 	idEntity *link;
@@ -715,6 +653,7 @@ idGameLocal::GetPersistentPlayerInfo
 ============
 */
 const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum ) {
+	Mem_GameScope();
 	idEntity	*ent;
 
 	persistentPlayerInfo[ clientNum ].Clear();
@@ -737,6 +676,7 @@ idGameLocal::SetPersistentPlayerInfo
 ============
 */
 void idGameLocal::SetPersistentPlayerInfo( int clientNum, const idDict &playerInfo ) {
+	Mem_GameScope();
 	persistentPlayerInfo[ clientNum ] = playerInfo;
 }
 
@@ -879,6 +819,7 @@ idGameLocal::SetLocalClient
 ============
 */
 void idGameLocal::SetLocalClient( int clientNum ) {
+	Mem_GameScope();
 	localClientNum = clientNum;
 }
 
@@ -896,6 +837,7 @@ idGameLocal::SetCoop
 ============
 */
 void idGameLocal::SetCoop( int localClient ) {
+	Mem_GameScope();
 	coop = localClient >= 0;
 	coopClient = coop ? localClient : 0;
 	coopMirroring = false;
@@ -1069,6 +1011,7 @@ idGameLocal::SetUserInfo
 ============
 */
 const idDict* idGameLocal::SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify ) {
+	Mem_GameScope();
 	int i;
 	bool modifiedInfo = false;
 
@@ -1126,6 +1069,7 @@ idGameLocal::GetUserInfo
 ============
 */
 const idDict* idGameLocal::GetUserInfo( int clientNum ) {
+	Mem_GameScope();
 	if ( entities[ clientNum ] && entities[ clientNum ]->IsType( idPlayer::Type ) ) {
 		return &userInfo[ clientNum ];
 	}
@@ -1138,6 +1082,7 @@ idGameLocal::SetServerInfo
 ============
 */
 void idGameLocal::SetServerInfo( const idDict &_serverInfo ) {
+	Mem_GameScope();
 	idBitMsg	outMsg;
 	byte		msgBuf[MAX_GAME_MESSAGE_SIZE];
 
@@ -1164,6 +1109,7 @@ One that is not to be read is left for LoadMap to report.
 ===================
 */
 void idGameLocal::ReadMap( const char *mapName ) {
+	Mem_EngineScope();		// the file of a level is not the game's to change
 	delete mapFile;
 	mapFile = new idMapFile;
 	if ( mapFile->Parse( idStr( mapName ) + ".map" ) ) {
@@ -1207,6 +1153,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	if ( !mapKept && ( ( !sameMap && !readAhead ) || ( mapFile && mapFile->NeedsReload() ) ) ) {
 		// load the .map file
+		Mem_EngineScope();
 		if ( mapFile ) {
 			delete mapFile;
 		}
@@ -1468,7 +1415,7 @@ bool idGameLocal::NextMap( void ) {
 	int					i;
 
 	if ( !g_mapCycle.GetString()[0] ) {
-		Printf( "%s", common->GetLanguageDict()->GetString( "#str_04294" ) );
+		Printf( "%s", Engine_LanguageDict()->GetString( "#str_04294" ) );
 		return false;
 	}
 	if ( fileSystem->ReadFile( g_mapCycle.GetString(), NULL, NULL ) < 0 ) {
@@ -1626,6 +1573,7 @@ idGameLocal::InitFromNewMap
 ===================
 */
 void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld, idSoundWorld* soundWorld, bool isServer, bool isClient, int randseed) {
+	Mem_GameScope();
 
 	this->isServer = isServer;
 	this->isClient = isClient;
@@ -1650,8 +1598,8 @@ void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld
 
 	gamestate = GAMESTATE_STARTUP;
 
-	gameRenderWorld = renderWorld;
-	gameSoundWorld = soundWorld;
+	gameRenderWorldAt = renderWorld;
+	gameSoundWorldAt = soundWorld;
 
 	LoadMap( mapName, randseed );
 
@@ -1678,6 +1626,7 @@ finishes. Returns false when there is nothing pending.
 ===================
 */
 bool idGameLocal::InitFromNewMapPump( void ) {
+	Mem_GameScope();
 	switch ( initMapPhase ) {
 		case INITMAP_SPAWN: {
 			// spawn a bounded batch this call; the session makes as many
@@ -1715,6 +1664,7 @@ idGameLocal::InitFromSaveGame
 =================
 */
 bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, idFile *saveGameFile ) {
+	Mem_GameScope();
 	int i;
 	int num;
 	idEntity *ent;
@@ -1728,8 +1678,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 
 	gamestate = GAMESTATE_STARTUP;
 
-	gameRenderWorld = renderWorld;
-	gameSoundWorld = soundWorld;
+	gameRenderWorldAt = renderWorld;
+	gameSoundWorldAt = soundWorld;
 
 	idRestoreGame savegame( saveGameFile );
 
@@ -2047,6 +1997,7 @@ does not change the result. Returns false when nothing is pending.
 ===================
 */
 bool idGameLocal::RestoreVisualsStep( int maxEntities ) {
+	Mem_GameScope();
 	int done = 0;
 
 	while ( restoreVisualsIndex < restoreVisualsList.Num() ) {
@@ -2114,6 +2065,7 @@ idGameLocal::MapShutdown
 ============
 */
 void idGameLocal::MapShutdown( void ) {
+	Mem_GameScope();
 	Printf( "----- Game Map Shutdown -----\n" );
 
 	gamestate = GAMESTATE_SHUTDOWN;
@@ -2151,8 +2103,8 @@ void idGameLocal::MapShutdown( void ) {
 
 	mapFileName.Clear();
 
-	gameRenderWorld = NULL;
-	gameSoundWorld = NULL;
+	gameRenderWorldAt = NULL;
+	gameSoundWorldAt = NULL;
 
 	gamestate = GAMESTATE_NOMAP;
 }
@@ -2308,6 +2260,7 @@ avoid the fast pre-cache check associated with each entityDef
 ===================
 */
 void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
+	Mem_GameScope();
 	const idKeyValue *kv;
 
 	if ( dict == NULL ) {
@@ -2514,6 +2467,7 @@ idGameLocal::SpawnPlayer
 ============
 */
 void idGameLocal::SpawnPlayer( int clientNum ) {
+	Mem_GameScope();
 	idEntity	*ent;
 	idDict		args;
 
@@ -2912,6 +2866,7 @@ idGameLocal::RunFrame
 ================
 */
 gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
+	Mem_GameScope();
 	idEntity* ent;
 	int					num;
 	float				ms;
@@ -3225,6 +3180,7 @@ makes rendering and sound system calls
 ================
 */
 bool idGameLocal::Draw( int clientNum ) {
+	Mem_GameScope();
 	if ( isMultiplayer ) {
 		return mpGame.Draw( clientNum );
 	}
@@ -3247,6 +3203,7 @@ idGameLocal::HandleESC
 ================
 */
 escReply_t idGameLocal::HandleESC( idUserInterface **gui ) {
+	Mem_GameScope();
 	if ( isMultiplayer ) {
 		*gui = StartMenu();
 		// we may set the gui back to NULL to hide it
@@ -3283,6 +3240,7 @@ idGameLocal::StartMenu
 ================
 */
 idUserInterface* idGameLocal::StartMenu( void ) {
+	Mem_GameScope();
 	if ( !isMultiplayer ) {
 		return NULL;
 	}
@@ -3295,6 +3253,7 @@ idGameLocal::HandleGuiCommands
 ================
 */
 const char* idGameLocal::HandleGuiCommands( const char *menuCommand ) {
+	Mem_GameScope();
 	if ( !isMultiplayer ) {
 		return NULL;
 	}
@@ -5441,6 +5400,7 @@ idGameLocal::ThrottleUserInfo
 ================
 */
 void idGameLocal::ThrottleUserInfo( void ) {
+	Mem_GameScope();
 	mpGame.ThrottleUserInfo();
 }
 
@@ -5481,6 +5441,7 @@ idGameLocal::SaveMessage
 ============
 */
 void idGameLocal::SaveMessage( void ) {
+	Mem_GameScope();
 	if ( com_quake4 && GetLocalPlayer() ) {
 		GetLocalPlayer()->HudEvent( "saveMessage" );
 	}
@@ -5701,3 +5662,71 @@ idGameLocal::GetMapLoadingGUI
 ===============
 */
 void idGameLocal::GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] ) { }
+
+// none of it is the game's memory
+static idList<idRenderModel *>	imageModelsMade;
+static idList<idRenderModel *>	imageModelsFreed;
+
+/*
+================
+Game_AllocModel
+================
+*/
+idRenderModel *Game_AllocModel( void ) {
+	idRenderModel *model = renderModelManager->AllocModel();
+
+	if ( Mem_GameImageKept() ) {
+		Mem_EngineScope();
+		imageModelsMade.Append( model );
+	}
+	return model;
+}
+
+/*
+================
+Game_FreeModel
+================
+*/
+void Game_FreeModel( idRenderModel *model ) {
+	if ( Mem_GameImageKept() ) {
+		Mem_EngineScope();
+		imageModelsFreed.Append( model );
+		return;
+	}
+	renderModelManager->FreeModel( model );
+}
+
+/*
+================
+idGameLocal::ImageDone
+================
+*/
+void idGameLocal::ImageDone( bool restored ) {
+	const idList<idRenderModel *> &gone = restored ? imageModelsMade : imageModelsFreed;
+
+	Mem_EngineScope();
+	AAS_ImageDone( restored );
+	for ( int i = 0; i < gone.Num(); i++ ) {
+		renderModelManager->FreeModel( gone[i] );
+	}
+	imageModelsMade.SetNum( 0, false );
+	imageModelsFreed.SetNum( 0, false );
+}
+
+/*
+================
+idGameLocal::ImageGlobals
+================
+*/
+void idGameLocal::ImageGlobals( void ) {
+	program.ImageGlobals( this, sizeof( *this ) );
+	idEvent::ImageGlobals();
+	idClipModel::ImageGlobals();
+	idForce::ImageGlobals();
+	idThread::ImageGlobals();
+	idClass::ImageGlobals();
+	AI_PathingImageGlobals();
+	idQuake4Avoid::ImageGlobals();
+	idQuake4Tram::ImageGlobals();
+	idDict::ImageGlobals();
+}

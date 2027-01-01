@@ -140,6 +140,7 @@ public:
 	virtual void				SetSize( float width, float height ) = 0;
 
 	virtual void				BeginLevelLoad() = 0;
+	virtual void				ImageGlobals( void ) = 0;	// for Mem_GameImageSave
 	virtual void				EndLevelLoad( bool keep ) = 0;	// keep: also what is not used now
 
 								// Reloads changed guis, or all guis.

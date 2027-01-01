@@ -30,6 +30,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Common.h"
 
 #include "idlib/Heap.h"
+#include "idlib/game_arena.h"
+
+#include <new>
 
 //===============================================================
 //
@@ -1030,6 +1033,132 @@ void Mem_UpdateFreeStats( int size ) {
 }
 
 
+#ifdef BOOM3_GAME_ARENA
+
+MEM_THREAD_LOCAL bool	mem_forGame;
+
+enum {
+	MEM_KEPT_FREE,
+	MEM_KEPT_FREE16,
+	MEM_KEPT_DELETE
+};
+
+// let go of by the game since the image, and not its memory
+static struct memKept_t {
+	void *	ptr;
+	int		how;
+} *					mem_kept;
+static int			mem_keptNum, mem_keptMax;
+
+static bool Mem_Keep( void *ptr, int how ) {
+	if ( !mem_forGame || !garena_image_kept() ) {
+		return false;
+	}
+	if ( mem_keptNum == mem_keptMax ) {
+		const int max = mem_keptMax ? mem_keptMax * 2 : 1024;
+		memKept_t *more = (memKept_t *)realloc( mem_kept, max * sizeof( *more ) );
+		if ( !more ) {
+			return true;		// it is lost
+		}
+		mem_kept = more;
+		mem_keptMax = max;
+	}
+	mem_kept[ mem_keptNum ].ptr = ptr;
+	mem_kept[ mem_keptNum++ ].how = how;
+	return true;
+}
+
+static void Mem_KeptFree( void ) {
+	idMemScope memScope( false );
+	const int num = mem_keptNum;
+
+	mem_keptNum = 0;
+	for ( int i = 0; i < num; i++ ) {
+		switch ( mem_kept[ i ].how ) {
+			case MEM_KEPT_FREE:		Mem_Free( mem_kept[ i ].ptr ); break;
+			case MEM_KEPT_FREE16:	Mem_Free16( mem_kept[ i ].ptr ); break;
+			default:				free( mem_kept[ i ].ptr ); break;
+		}
+	}
+}
+
+void Mem_GameGlobal( void *at, size_t size ) {
+	if ( !garena_global( at, size ) ) {
+		common->FatalError( "Mem_GameGlobal: too many" );
+	}
+}
+
+bool Mem_GameImageSave( void ) {
+	garena_image_drop();
+	Mem_KeptFree();
+	return garena_image_save() != 0;
+}
+
+bool Mem_GameImageRestore( void ) {
+	if ( !garena_image_restore() ) {
+		return false;
+	}
+	mem_keptNum = 0;		// all of it is in use again
+	return true;
+}
+
+void Mem_GameImageDrop( void ) {
+	garena_image_drop();
+	Mem_KeptFree();
+}
+
+bool Mem_GameImageKept( void ) {
+	return garena_image_kept() != 0;
+}
+
+/*
+new and delete of everything in the core, which hides them from the process it
+is loaded into.
+*/
+static void *Mem_New( size_t size ) {
+	void *ptr = mem_forGame ? garena_alloc( size ) : NULL;
+
+	if ( !ptr ) {
+		ptr = malloc( size ? size : 1 );
+		if ( !ptr ) {
+			throw std::bad_alloc();
+		}
+	}
+	return ptr;
+}
+
+static void Mem_Delete( void *ptr ) {
+	if ( !ptr ) {
+		return;
+	}
+	if ( garena_owns( ptr ) ) {
+		garena_free( ptr );
+	} else if ( !Mem_Keep( ptr, MEM_KEPT_DELETE ) ) {
+		free( ptr );
+	}
+}
+
+void *operator new( size_t size ) { return Mem_New( size ); }
+void *operator new[]( size_t size ) { return Mem_New( size ); }
+void *operator new( size_t size, const std::nothrow_t & ) throw() { return malloc( size ? size : 1 ); }
+void *operator new[]( size_t size, const std::nothrow_t & ) throw() { return malloc( size ? size : 1 ); }
+void operator delete( void *ptr ) throw() { Mem_Delete( ptr ); }
+void operator delete[]( void *ptr ) throw() { Mem_Delete( ptr ); }
+void operator delete( void *ptr, const std::nothrow_t & ) throw() { Mem_Delete( ptr ); }
+void operator delete[]( void *ptr, const std::nothrow_t & ) throw() { Mem_Delete( ptr ); }
+#if __cplusplus >= 201402L || ( defined( _MSC_VER ) && _MSC_VER >= 1900 )
+void operator delete( void *ptr, size_t ) throw() { Mem_Delete( ptr ); }
+void operator delete[]( void *ptr, size_t ) throw() { Mem_Delete( ptr ); }
+#endif
+
+#else
+void Mem_GameGlobal( void *, size_t ) {}
+bool Mem_GameImageSave( void ) { return false; }
+bool Mem_GameImageRestore( void ) { return false; }
+void Mem_GameImageDrop( void ) {}
+bool Mem_GameImageKept( void ) { return false; }
+#endif
+
 /*
 ==================
 Mem_Alloc
@@ -1038,6 +1167,15 @@ Mem_Alloc
 void *Mem_Alloc( const int size ) {
 	if ( !size )
 		return NULL;
+#ifdef BOOM3_GAME_ARENA
+	if ( mem_forGame ) {
+		void *ptr = garena_alloc( size );
+		if ( ptr ) {
+			Mem_UpdateAllocStats( garena_block_bytes( ptr ) );
+			return ptr;
+		}
+	}
+#endif
 	if ( !mem_heap )
 		return malloc( size );
 	void *mem = mem_heap->Allocate( size );
@@ -1053,6 +1191,16 @@ Mem_Free
 void Mem_Free( void *ptr ) {
 	if ( !ptr )
 		return;
+#ifdef BOOM3_GAME_ARENA
+	if ( garena_owns( ptr ) ) {
+		Mem_UpdateFreeStats( garena_block_bytes( ptr ) );
+		garena_free( ptr );
+		return;
+	}
+	if ( Mem_Keep( ptr, MEM_KEPT_FREE ) ) {
+		return;
+	}
+#endif
 	if ( !mem_heap ) {
 		free( ptr );
 		return;
@@ -1069,6 +1217,15 @@ Mem_Alloc16
 void *Mem_Alloc16( const int size ) {
 	if ( !size )
 		return NULL;
+#ifdef BOOM3_GAME_ARENA
+	if ( mem_forGame ) {
+		void *ptr = garena_alloc( size );
+		if ( ptr ) {
+			Mem_UpdateStats( mem_frame_allocs, size );
+			return ptr;
+		}
+	}
+#endif
 	if ( !mem_heap )
 		return malloc( size );
 	void *mem = mem_heap->Allocate16( size );
@@ -1088,6 +1245,15 @@ Mem_Free16
 void Mem_Free16( void *ptr ) {
 	if ( !ptr )
 		return;
+#ifdef BOOM3_GAME_ARENA
+	if ( garena_owns( ptr ) ) {
+		garena_free( ptr );
+		return;
+	}
+	if ( Mem_Keep( ptr, MEM_KEPT_FREE16 ) ) {
+		return;
+	}
+#endif
 	if ( !mem_heap ) {
 		free( ptr );
 		return;

@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/SliderWindow.h"
 
 #include "ui/ListWindow.h"
+#include "framework/EngineCalls.h"
 
 // Number of pixels above the text that the rect starts
 static const int pixelOffset = 3;

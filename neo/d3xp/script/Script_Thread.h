@@ -240,6 +240,7 @@ public:
 	static idThread				*GetThread( int num );
 	static void					ListThreads_f( const idCmdArgs &args );
 	static void					Restart( void );
+	static void					ImageGlobals( void );
 	static void					ObjectMoveDone( int threadnum, idEntity *obj );
 
 	static idList<idThread*>&	GetThreads ( void );

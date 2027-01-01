@@ -24,6 +24,8 @@
  * over its in-game frames, reads=<n> when the main thread read more than
  * n bytes from files over them.  Alpha is the frontend's to ignore and is
  * left out of the hash.
+ * leads=<n> is a run-ahead by one from frame n on: the frame itself is not
+ * shown, the one after it is, for what it is, and the state is put back.
  * restart=<n>,<k> does before frame n what RetroArch's driver does when it
  * is restarted under a core that asked for its context to be kept:
  * context_reset with no context_destroy, the interface at another address
@@ -115,6 +117,7 @@ static unsigned fb_w = 640, fb_h = 480;
 static unsigned frame_w, frame_h;
 static int presented;
 static int frame_index;
+static int leads_from = -1, leads_hidden, leads_context, leads_running;   /* leads= */
 /* the core asked to be unloaded: no more frames of this game are run */
 static int shutdown_asked;
 static int print_from;
@@ -587,6 +590,20 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd_id, void *data)
    case RETRO_ENVIRONMENT_SHUTDOWN:
       shutdown_asked = 1;
       return true;
+   case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+      if (data)
+         *(int *)data = (leads_hidden ? 0 : RETRO_AV_ENABLE_VIDEO) | RETRO_AV_ENABLE_AUDIO;
+      return 1;
+   case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+      if (data)
+         *(int *)data = leads_context ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+               : RETRO_SAVESTATE_CONTEXT_NORMAL;
+      return 1;
+   case RETRO_ENVIRONMENT_GET_EXECUTION_PHASE:
+      if (data)
+         *(int *)data = leads_running ? RETRO_EXECUTION_PHASE_SPECULATIVE
+               : RETRO_EXECUTION_PHASE_RETAINED;
+      return 1;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
       return true;
@@ -662,6 +679,11 @@ int main(int argc, char **argv)
    bool (RETRO_CALLCONV *r_load)(const struct retro_game_info *);
    void (RETRO_CALLCONV *r_av)(struct retro_system_av_info *);
    void (RETRO_CALLCONV *r_run)(void);
+   size_t (RETRO_CALLCONV *r_state_size)(void);
+   bool (RETRO_CALLCONV *r_state)(void *, size_t);
+   bool (RETRO_CALLCONV *r_restore)(const void *, size_t);
+   void *state      = NULL;
+   size_t state_len = 0;
    void (RETRO_CALLCONV *r_unload)(void);
    void (RETRO_CALLCONV *r_deinit)(void);
 
@@ -690,6 +712,8 @@ int main(int argc, char **argv)
       }
       else if (!strcmp(argv[i], "restart"))
          sscanf(eq + 1, "%d,%d,%d", &restart_at, &restart_count, &restart_new);
+      else if (!strcmp(argv[i], "leads"))
+         leads_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
       else if (!strcmp(argv[i], "shots"))
@@ -726,6 +750,9 @@ int main(int argc, char **argv)
    *(FARPROC *)&r_load   = GetProcAddress(dll, "retro_load_game");
    *(FARPROC *)&r_av     = GetProcAddress(dll, "retro_get_system_av_info");
    *(FARPROC *)&r_run    = GetProcAddress(dll, "retro_run");
+   *(FARPROC *)&r_state_size = GetProcAddress(dll, "retro_serialize_size");
+   *(FARPROC *)&r_state      = GetProcAddress(dll, "retro_serialize");
+   *(FARPROC *)&r_restore    = GetProcAddress(dll, "retro_unserialize");
    *(FARPROC *)&r_unload = GetProcAddress(dll, "retro_unload_game");
    *(FARPROC *)&r_deinit = GetProcAddress(dll, "retro_deinit");
    if (!set_env || !r_init || !r_load || !r_run)
@@ -782,7 +809,33 @@ int main(int argc, char **argv)
       {
          if (frame_index == restart_at)
             driver_restart();
-         r_run();
+         if (leads_from >= 0 && frame_index >= leads_from)
+         {
+            int ok;
+            leads_hidden = 1;
+            r_run();
+            leads_hidden  = 0;
+            leads_context = 1;
+            if (!state_len)
+               state = malloc((state_len = r_state_size()) + 1);
+            ok = r_state(state, state_len);
+            leads_context = 0;
+            leads_running = 1;
+            frame_index++;
+            if (ok)
+               r_run();
+            frame_index--;
+            leads_running = 0;
+            leads_context = 1;
+            if (!ok || !r_restore(state, state_len))
+            {
+               fprintf(stderr, "d3d11_host: a state was refused after frame %d\n", frame_index);
+               return 3;
+            }
+            leads_context = 0;
+         }
+         else
+            r_run();
          /* by either of the core's threads: the frame is over */
          if (context_depth > 0)
             contract("the lock held across a return from retro_run");

@@ -91,19 +91,18 @@ void idStr::ReAllocate( int amount, bool keepold ) {
 	}
 	alloced = newsize;
 
-	if ( data && data != baseBuffer )
-		data = (char *)realloc( data, newsize );
-	else
-	{
-		newbuffer = (char *)malloc( newsize );
-		if ( data && keepold ) {
-			memcpy( newbuffer, data, len );
-			newbuffer[ len ] = '\0';
-		}
-		else
-			newbuffer[ 0 ] = '\0';
-		data = newbuffer;
+	// (by new and delete, which tell a string of the game's: idlib/Heap.h)
+	newbuffer = new char[ newsize ];
+	if ( data && ( keepold || data != baseBuffer ) ) {
+		memcpy( newbuffer, data, Min( len + 1, newsize ) );
+		newbuffer[ Min( len, newsize - 1 ) ] = '\0';
+	} else {
+		newbuffer[ 0 ] = '\0';
 	}
+	if ( data && data != baseBuffer ) {
+		delete[] data;
+	}
+	data = newbuffer;
 }
 
 /*
@@ -113,7 +112,7 @@ idStr::FreeData
 */
 void idStr::FreeData( void ) {
 	if ( data && data != baseBuffer ) {
-		free( data );
+		delete[] data;
 		data = baseBuffer;
 	}
 }

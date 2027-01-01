@@ -352,6 +352,43 @@ void idAASLocal::RemoveRoutingCacheUsingArea( int areaNum ) {
 	DeletePortalCache();
 }
 
+// The areas are in a file of the engine's, that is not copied with the game's
+// memory: what each that was opened or closed since was before it.
+typedef struct {
+	idAASFile *	file;
+	int			area;
+	bool		closed;
+} aasImageArea_t;
+
+static idList<aasImageArea_t> aasImageAreas;
+
+static void AAS_ImageArea( idAASFile *file, int area ) {
+	if ( Mem_GameImageKept() ) {
+		Mem_EngineScope();
+		aasImageArea_t &was = aasImageAreas.Alloc();
+		was.file = file;
+		was.area = area;
+		was.closed = ( file->GetArea( area ).travelFlags & TFL_INVALID ) != 0;
+	}
+}
+
+/*
+============
+AAS_ImageDone
+============
+*/
+void AAS_ImageDone( bool restored ) {
+	for ( int i = aasImageAreas.Num() - 1; i >= 0 && restored; i-- ) {
+		const aasImageArea_t &was = aasImageAreas[i];
+		if ( was.closed ) {
+			was.file->SetAreaTravelFlag( was.area, TFL_INVALID );
+		} else {
+			was.file->RemoveAreaTravelFlag( was.area, TFL_INVALID );
+		}
+	}
+	aasImageAreas.SetNum( 0, false );
+}
+
 /*
 ============
 idAASLocal::DisableArea
@@ -364,6 +401,7 @@ void idAASLocal::DisableArea( int areaNum ) {
 		return;
 	}
 
+	AAS_ImageArea( file, areaNum );
 	file->SetAreaTravelFlag( areaNum, TFL_INVALID );
 
 	RemoveRoutingCacheUsingArea( areaNum );
@@ -381,6 +419,7 @@ void idAASLocal::EnableArea( int areaNum ) {
 		return;
 	}
 
+	AAS_ImageArea( file, areaNum );
 	file->RemoveAreaTravelFlag( areaNum, TFL_INVALID );
 
 	RemoveRoutingCacheUsingArea( areaNum );

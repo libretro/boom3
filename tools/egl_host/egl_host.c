@@ -20,7 +20,9 @@
  * main thread read more than n bytes from files over them; sound=1 prints
  * how much of the sound each frame brings, and a hash of it; unseen=<n> has
  * the core told from frame n on that two of every three frames are not
- * shown, and the third is to be the picture it is without.  HOST_SYS_DIR in
+ * shown, and the third is to be the picture it is without; ahead=<n> is a
+ * frontend's run-ahead from frame n on, a state, a frame nobody sees and the
+ * state back ahead of every one, and is to print the same.  HOST_SYS_DIR in
  * the environment is the system and save directory.
  *
  * A core that asks to shut down (RETRO_ENVIRONMENT_SHUTDOWN) runs no more
@@ -189,6 +191,7 @@ static void read_frame(unsigned w, unsigned h)
 /* Two 32-bit FNV-1a lanes over the colour bytes (alpha is the frontend's
  * to ignore), printed as one 64-bit hex value. */
 static int unseen_from = -1, frame_unseen;   /* unseen= */
+static int ahead_from = -1, ahead_running, ahead_context; /* ahead= */
 
 static void hash_frame(unsigned w, unsigned h, char out[17])
 {
@@ -428,6 +431,14 @@ static bool env_cb(unsigned cmd, void *data)
    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE & 0xffff:
       *(int *)data = (frame_unseen ? 0 : RETRO_AV_ENABLE_VIDEO) | RETRO_AV_ENABLE_AUDIO;
       return true;
+   case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT & 0xffff:
+      *(int *)data = ahead_context ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+            : RETRO_SAVESTATE_CONTEXT_NORMAL;
+      return true;
+   case RETRO_ENVIRONMENT_GET_EXECUTION_PHASE & 0xffff:
+      *(int *)data = ahead_running ? RETRO_EXECUTION_PHASE_SPECULATIVE
+            : RETRO_EXECUTION_PHASE_RETAINED;
+      return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
       return true;
@@ -592,6 +603,11 @@ int main(int argc, char **argv)
    void (*r_run)(void);
    void (*r_unload)(void);
    void (*r_deinit)(void);
+   size_t (*r_state_size)(void);
+   bool (*r_state)(void *, size_t);
+   bool (*r_restore)(const void *, size_t);
+   void *state      = NULL;
+   size_t state_len = 0;
 
    if (argc < 4)
    {
@@ -607,6 +623,8 @@ int main(int argc, char **argv)
       *eq = '\0';
       if (!strcmp(argv[i], "unseen"))
          unseen_from = atoi(eq + 1);
+      else if (!strcmp(argv[i], "ahead"))
+         ahead_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "ppm"))
          ppm_path = eq + 1;
       else if (!strcmp(argv[i], "shots"))
@@ -645,6 +663,9 @@ int main(int argc, char **argv)
    *(void **)&r_run    = dlsym(so, "retro_run");
    *(void **)&r_unload = dlsym(so, "retro_unload_game");
    *(void **)&r_deinit = dlsym(so, "retro_deinit");
+   *(void **)&r_state_size = dlsym(so, "retro_serialize_size");
+   *(void **)&r_state      = dlsym(so, "retro_serialize");
+   *(void **)&r_restore    = dlsym(so, "retro_unserialize");
 
    set_env(env_cb);
    set_vid(video_refresh);
@@ -683,6 +704,28 @@ int main(int argc, char **argv)
 
    for (frame_index = 0; frame_index < frames && !shutdown_asked; frame_index++)
    {
+      if (ahead_from >= 0 && frame_index >= ahead_from)
+      {
+         ahead_context = 1;
+         if (!state_len)
+            state = malloc((state_len = r_state_size()) + 1);
+         if (!r_state(state, state_len))
+         {
+            fprintf(stderr, "egl_host: no state ahead of frame %d\n", frame_index);
+            return 3;
+         }
+         ahead_context = 0;
+         ahead_running = frame_unseen = 1;
+         r_run();
+         ahead_running = 0;
+         ahead_context = 1;
+         if (!r_restore(state, state_len))
+         {
+            fprintf(stderr, "egl_host: the state was refused at frame %d\n", frame_index);
+            return 3;
+         }
+         ahead_context = 0;
+      }
       frame_unseen = unseen_from >= 0 && frame_index >= unseen_from && (frame_index - unseen_from) % 3 != 2;
       r_run();
    }

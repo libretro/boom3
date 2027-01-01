@@ -5385,6 +5385,7 @@ static void game_frame_census(bool inGameBefore)
  * the last of a run-ahead: it is not drawn (R_IssueRenderCommands). */
 bool retro_frame_unseen;
 
+static void RetroAheadFrame(void);
 static void retro_run_frame(void)
 {
 #ifdef BOOM3_VR
@@ -5496,6 +5497,7 @@ static void retro_run_frame(void)
 
 	{
 		const bool inGame = game_frame_in_game();
+		RetroAheadFrame();
 		int shown = 0;
 		retro_frame_unseen = environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &shown)
 				&& !(shown & RETRO_AV_ENABLE_VIDEO);
@@ -11175,6 +11177,7 @@ void retro_unload_game(void)
 	// the built state's buffer belongs to the engine heap, which
 	// common->Shutdown() takes down: release it now rather than from
 	// the static file's destructor at process exit
+	sessLocal.ImageDrop();
 	RetroReleaseState();
 	b3link_unload();
 
@@ -11248,8 +11251,8 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
  *
  * Properties (declared via serialization quirks): variable size per state,
  * endian- and platform-dependent (the savegame format writes native types),
- * and NOT fast enough for run-ahead (a restore is a synchronous map load).
- * Fast in-memory states for run-ahead remain future work.
+ * and a restore is a synchronous map load.  Run-ahead has a way of its own,
+ * below.
  */
 extern bool retro_savestate_active;
 extern bool retro_savestate_input;	/* ... and has the input's state with it */
@@ -11421,15 +11424,129 @@ static bool RetroBuildState(void)
 	return true;
 }
 
+/*
+ * A run-ahead's states, which it takes and goes back to in every frame:
+ * nothing but the number of a copy of the game's memory that stays in here
+ * (idSessionLocal::ImageSave).  There is one of them, good for one restore, so
+ * they are only given out once the frontend has been seen at it: a frame run
+ * as speculative since the state before.  Preemptive Frames asks in the same
+ * context, keeps several, and gets whole ones.
+ *
+ * The frontend asks for the size once, maybe in the menu, and keeps to it: it
+ * is told one with room for any, and a whole state has its own at the end.
+ */
+#define RETRO_AHEAD_ROOM (32 * 1024 * 1024)
+typedef struct {
+	char     magic[8];
+	uint32_t serial;		/* of the image; 0 is a whole state in front of this */
+	uint32_t length;
+} retro_ahead_t;
+static const char retro_ahead_magic[8] = { 'B', '3', 'A', 'H', 'E', 'A', 'D', '1' };
+static uint32_t retro_ahead_serial;
+static bool retro_ahead_seen;
+static struct {
+	decltype(input_seen) input;
+	int rem_acc, frame_carry;
+} retro_ahead;
+
+static bool RetroAheadContext(void)
+{
+	int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+	return environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
+		&& (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+			|| context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY);
+}
+
+/* ahead of every frame */
+static void RetroAheadFrame(void)
+{
+	int phase = RETRO_EXECUTION_PHASE_RETAINED;
+	if (environ_cb(RETRO_ENVIRONMENT_GET_EXECUTION_PHASE, &phase) && phase == RETRO_EXECUTION_PHASE_SPECULATIVE)
+		retro_ahead_seen = true;
+	else
+		sessLocal.ImageDrop();		/* there was no going back */
+}
+
+static bool RetroAheadSave(void)
+{
+	bool ok = false;
+	if (first_boot || game_failed)
+		return false;
+	try {
+		RetroSaveStateScope guard;
+		ok = sessLocal.ImageSave();
+	} catch ( idFatalException &e ) {
+		game_fail(e.error);
+	} catch ( ... ) {
+		if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] run-ahead: the save threw\n");
+	}
+	if (ok) {
+		retro_ahead.input       = input_seen;
+		retro_ahead.rem_acc     = audio_rem_acc;
+		retro_ahead.frame_carry = audio_frame_carry;
+		if (!++retro_ahead_serial)
+			retro_ahead_serial = 1;
+	}
+	return ok;
+}
+
+static bool RetroAheadRestore(uint32_t serial)
+{
+	bool ok = false;
+	if (serial != retro_ahead_serial)
+		return false;
+	retro_state_frame = (uint64_t)-1;
+	try {
+		RetroSaveStateScope guard;
+		ok = sessLocal.ImageRestore();
+	} catch ( idFatalException &e ) {
+		game_fail(e.error);
+		return false;
+	} catch ( ... ) {
+		if (log_cb) log_cb(RETRO_LOG_ERROR, "[boom3] run-ahead: the restore threw\n");
+		return false;
+	}
+	if (ok) {
+		input_seen        = retro_ahead.input;
+		audio_rem_acc     = retro_ahead.rem_acc;
+		audio_frame_carry = retro_ahead.frame_carry;
+	}
+	return ok;
+}
+
 size_t retro_serialize_size(void)
 {
+	const bool ahead = RetroAheadContext();
+	if (ahead)
+		retro_ahead_seen = false;	/* it is being set up, as one or the other */
 	if (!RetroBuildState())
 		return 0;
+	if (ahead) {
+		const size_t room = (size_t)retro_state_len * 2 + sizeof(retro_ahead_t);
+		return room > RETRO_AHEAD_ROOM ? (room + 0xFFFFF) & ~(size_t)0xFFFFF : RETRO_AHEAD_ROOM;
+	}
 	return (size_t)retro_state_len;
 }
 
 bool retro_serialize(void *data_, size_t size)
 {
+	if (size >= sizeof(retro_ahead_t) && RetroAheadContext()) {
+		retro_ahead_t tail;
+		memcpy(tail.magic, retro_ahead_magic, sizeof(tail.magic));
+		tail.serial = 0;
+		tail.length = 0;
+		if (retro_ahead_seen && RetroAheadSave())
+			tail.serial = retro_ahead_serial;
+		retro_ahead_seen = false;
+		if (!tail.serial) {
+			if (!RetroBuildState() || size - sizeof(tail) < (size_t)retro_state_len)
+				return false;
+			tail.length = retro_state_len;
+			memcpy(data_, retro_state_file.GetDataPtr(), retro_state_len);
+		}
+		memcpy((char *)data_ + size - sizeof(tail), &tail, sizeof(tail));
+		return true;
+	}
 	if (!RetroBuildState())
 		return false;
 	if (size < (size_t)retro_state_len)
@@ -11442,6 +11559,23 @@ bool retro_unserialize(const void *data_, size_t size)
 {
 	if (!data_ || size == 0 || first_boot || game_failed || !fileSystem || !fileSystem->IsInitialized())
 		return false;
+
+	if (size >= sizeof(retro_ahead_t)) {
+		retro_ahead_t tail;
+		memcpy(&tail, (const char *)data_ + size - sizeof(tail), sizeof(tail));
+		if (!memcmp(tail.magic, retro_ahead_magic, sizeof(tail.magic))) {
+			if (tail.serial)
+				return RetroAheadRestore(tail.serial);
+			if (tail.length == 0 || tail.length > size - sizeof(tail))
+				return false;
+			/* without a game there is nothing to put back, and a level that
+			 * is on its way in by now is left to come */
+			if (tail.length == sizeof(retro_menu_state) && !memcmp(data_, retro_menu_state, tail.length))
+				return true;
+			size = tail.length;
+		}
+	}
+	sessLocal.ImageDrop();
 
 	if (size == sizeof(retro_menu_state) && !memcmp(data_, retro_menu_state, size)) {
 		/* a map on its way in cannot be called off from here */

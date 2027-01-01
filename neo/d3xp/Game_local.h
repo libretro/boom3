@@ -57,8 +57,10 @@ class idRenderWorld;
 class idSoundWorld;
 class idUserInterface;
 
-extern idRenderWorld *				gameRenderWorld;
-extern idSoundWorld *				gameSoundWorld;
+extern idRenderWorld *				gameRenderWorldAt;
+extern idSoundWorld *				gameSoundWorldAt;
+#define gameRenderWorld			Mem_EngineCall( gameRenderWorldAt )
+#define gameSoundWorld			Mem_EngineCall( gameSoundWorldAt )
 
 // classes used by idGameLocal
 class idEntity;
@@ -79,8 +81,6 @@ extern const int NUM_RENDER_PORTAL_BITS;
 
 void gameError( const char *fmt, ... );
 
-extern idRenderWorld *				gameRenderWorld;
-extern idSoundWorld *				gameSoundWorld;
 
 extern const int NUM_RENDER_PORTAL_BITS;
 
@@ -414,6 +414,8 @@ public:
 	virtual bool			RestoreVisualsStep( int maxEntities );
 	virtual void			SaveGame( idFile *saveGameFile );
 	virtual void			MapShutdown( void );
+	virtual void			ImageGlobals( void );
+	virtual void			ImageDone( bool restored );
 	virtual void			CacheDictionaryMedia( const idDict *dict );
 	virtual void			SpawnPlayer( int clientNum );
 	virtual gameReturn_t	RunFrame(const usercmd_t* clientCmds );
@@ -729,6 +731,13 @@ private:
 
 extern idAnimManager		animationLib;
 
+void						AI_PathingImageGlobals( void );		// for Mem_GameImageSave
+void						AAS_ImageDone( bool restored );		// for ImageDone
+
+// a model the game draws itself
+idRenderModel *				Game_AllocModel( void );
+void						Game_FreeModel( idRenderModel *model );
+
 //============================================================================
 
 class idGameError : public idException {
@@ -824,5 +833,7 @@ typedef enum {
 extern const float	DEFAULT_GRAVITY;
 extern const idVec3	DEFAULT_GRAVITY_VEC3;
 extern const int	CINEMATIC_SKIP_DELAY;
+
+#include "framework/EngineCalls.h"
 
 #endif	/* !__GAME_LOCAL_H__ */

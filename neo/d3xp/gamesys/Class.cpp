@@ -957,3 +957,13 @@ void idClass::Event_SafeRemove( void ) {
 	// Forces the remove to be done at a safe time
 	PostEventMS( &EV_Remove, 0 );
 }
+
+/*
+================
+idClass::ImageGlobals
+================
+*/
+void idClass::ImageGlobals( void ) {
+	Mem_GameGlobal( &memused, sizeof( memused ) );
+	Mem_GameGlobal( &numobjects, sizeof( numobjects ) );
+}

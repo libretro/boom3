@@ -70,6 +70,80 @@ char *		Mem_CopyString( const char *in );
 void *		Mem_Alloc16( const int size );
 void		Mem_Free16( void *ptr );
 
+/*
+===============================================================================
+
+	The memory of the game
+
+	What the game (d3xp) and the guis allocate comes from an arena of its own
+	(game_arena.h), new and delete included, and what the rest of the engine
+	does from the heap. Who it is for goes by where the main thread is: the
+	ways into the game and the guis have a Mem_GameScope, and what they call
+	of the engine goes through one of the other kind (idEngineCall).
+
+	For a savestate of the process' own (retro_serialize for a run-ahead) the
+	arena is copied away and back. See Mem_GameImage*.
+
+===============================================================================
+*/
+
+#ifdef BOOM3_GAME_ARENA
+#ifdef _MSC_VER
+#define MEM_THREAD_LOCAL	__declspec( thread )
+#else
+#define MEM_THREAD_LOCAL	__thread
+#endif
+
+extern MEM_THREAD_LOCAL bool	mem_forGame;
+
+class idMemScope {
+public:
+	explicit	idMemScope( bool forGame ) { before = mem_forGame; mem_forGame = forGame; }
+				~idMemScope( void ) { mem_forGame = before; }
+private:
+	bool		before;
+};
+
+#define Mem_GameScope()		idMemScope memScope( true )
+#define Mem_EngineScope()	idMemScope memScope( false )
+#define Mem_ScopeIf( game )	idMemScope memScope( ( game ) ? true : mem_forGame )
+inline bool	Mem_InGame( void ) { return mem_forGame; }
+
+// a pointer of the engine's in the game's hands: the call is the engine's
+template< class type >
+class idEngineCall {
+public:
+				idEngineCall( type *p ) { ptr = p; before = mem_forGame; }
+				~idEngineCall( void ) { mem_forGame = before; }
+	type *		operator->( void ) const { mem_forGame = false; return ptr; }
+				operator type *( void ) const { return ptr; }
+private:
+	type *		ptr;
+	bool		before;
+};
+template< class type >
+inline idEngineCall<type> Mem_EngineCall( type *p ) { return idEngineCall<type>( p ); }
+
+#else
+#define Mem_GameScope()		( (void)0 )
+#define Mem_EngineScope()	( (void)0 )
+#define Mem_ScopeIf( game )	( (void)0 )
+inline bool	Mem_InGame( void ) { return false; }
+template< class type >
+inline type *Mem_EngineCall( type *p ) { return p; }
+#endif
+
+// a global of the game's, that is copied with its memory
+void		Mem_GameGlobal( void *at, size_t size );
+
+// Between a save and the restore that follows, what the game lets go of that is
+// not in the arena is kept: the image may still point to it. false if there is
+// no arena or no memory for a copy.
+bool		Mem_GameImageSave( void );
+bool		Mem_GameImageRestore( void );
+void		Mem_GameImageDrop( void );		// there is no restore coming
+bool		Mem_GameImageKept( void );
+
 // allocate SIZE bytes, aligned to 16 bytes - possibly on the stack (like _alloca16())
 // if it's too big (> ID_MAX_ALLOCA_SIZE, 1MB), it gets allocated on the Heap instead.
 // ON_STACK should be a bool and will be set to true if it was allocated on the stack

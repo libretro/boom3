@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Common.h"
 #include "ui/UserInterface.h"
 #include "ui/ListGUILocal.h"
+#include "framework/EngineCalls.h"
 
 /*
 ====================

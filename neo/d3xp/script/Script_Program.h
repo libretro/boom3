@@ -509,6 +509,7 @@ public:
 
 	void										Startup( const char *defaultScript );
 	void										Restart( void );
+	void										ImageGlobals( void *object, size_t size );	// that this is part of
 	void										CacheSounds( const char *nameSpace ) const;
 	bool										CompileText( const char *source, const char *text, bool console );
 	bool										CompileText( const char *source, const char *text, int textLength, bool console );

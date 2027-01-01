@@ -107,6 +107,7 @@ public:
 	void					GetMassProperties( const float density, float &mass, idVec3 &centerOfMass, idMat3 &inertiaTensor ) const;
 
 	static cmHandle_t		CheckModel( const char *name );
+	static void				ImageGlobals( void );		// for Mem_GameImageSave
 	static void				ClearTraceModelCache( void );
 	static int				TraceModelCacheSize( void );
 

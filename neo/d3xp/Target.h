@@ -607,6 +607,7 @@ public:
 
 								idQuake4Avoid();
 								~idQuake4Avoid();
+	static void					ImageGlobals( void );
 	void						Spawn( void );
 	void						Restore( idRestoreGame *savefile );
 

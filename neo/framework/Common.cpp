@@ -378,6 +378,7 @@ A raw string should NEVER be passed as fmt, because of "%f" type crashes.
 ==================
 */
 void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
+	Mem_EngineScope();
 	char		msg[MAX_PRINT_MSG_SIZE];
 	int			timeLength = 0;
 
@@ -473,6 +474,7 @@ prints warning message in yellow that only shows up if the "developer" cvar is s
 ==================
 */
 void idCommonLocal::DWarning( const char *fmt, ... ) {
+	Mem_EngineScope();
 	va_list		argptr;
 	char		msg[MAX_PRINT_MSG_SIZE];
 
@@ -496,6 +498,7 @@ prints WARNING %s and adds the warning message to a queue to be printed later on
 ==================
 */
 void idCommonLocal::Warning( const char *fmt, ... ) {
+	Mem_EngineScope();
 	va_list		argptr;
 	char		msg[MAX_PRINT_MSG_SIZE];
 
@@ -517,6 +520,7 @@ idCommonLocal::PrintWarnings
 ==================
 */
 void idCommonLocal::PrintWarnings( void ) {
+	Mem_EngineScope();
 	int i;
 
 	if ( !warningList.Num() ) {

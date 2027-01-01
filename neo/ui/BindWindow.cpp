@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/BindWindow.h"
+#include "framework/EngineCalls.h"
 
 void idBindWindow::CommonInit() {
 	bindName = "";
@@ -106,11 +107,11 @@ void idBindWindow::Draw(int time, float x, float y) {
 
 	idStr str;
 	if ( waitingOnKey ) {
-		str = common->GetLanguageDict()->GetString( "#str_07000" );
+		str = Engine_LanguageDict()->GetString( "#str_07000" );
 	} else if ( bindName.Length() ) {
 		str = bindName.c_str();
 	} else {
-		str = common->GetLanguageDict()->GetString( "#str_07001" );
+		str = Engine_LanguageDict()->GetString( "#str_07001" );
 	}
 
 	if ( waitingOnKey || ( hover && !noEvents && Contains(gui->CursorX(), gui->CursorY()) ) ) {

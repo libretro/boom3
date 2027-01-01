@@ -236,6 +236,7 @@ public:
 	// Static functions
 	static void					Init( void );
 	static void					Shutdown( void );
+	static void					ImageGlobals( void );
 	static idTypeInfo *			GetClass( const char *name );
 	static void					DisplayInfo_f( const idCmdArgs &args );
 	static void					ListClasses_f( const idCmdArgs &args );

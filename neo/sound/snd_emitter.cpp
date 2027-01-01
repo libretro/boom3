@@ -584,6 +584,7 @@ idSoundEmitterLocal::UpdateEmitter
 =====================
 */
 void idSoundEmitterLocal::UpdateEmitter( const idVec3 &origin, int listenerId, const soundShaderParms_t *parms ) {
+	Mem_GameScope();
 	if ( !parms ) {
 		common->Error( "idSoundEmitterLocal::UpdateEmitter: NULL parms" );
 	}
@@ -616,6 +617,7 @@ They are never truly freed, just marked so they can be reused by the soundWorld
 =====================
 */
 void idSoundEmitterLocal::Free( bool immediate ) {
+	Mem_GameScope();
 	if ( removeStatus != REMOVE_STATUS_ALIVE ) {
 		return;
 	}
@@ -645,6 +647,7 @@ returns the length of the started sound in msec
 =====================
 */
 int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channelType channel, float diversity, int soundShaderFlags, bool allowSlow ) {
+	Mem_GameScope();
 	int i;
 
 	if ( !shader ) {
@@ -861,6 +864,7 @@ idSoundEmitterLocal::ModifySound
 ===================
 */
 void idSoundEmitterLocal::ModifySound( const s_channelType channel, const soundShaderParms_t *parms ) {
+	Mem_GameScope();
 	if ( !parms ) {
 		common->Error( "idSoundEmitterLocal::ModifySound: NULL parms" );
 	}
@@ -906,6 +910,7 @@ can pass SCHANNEL_ANY
 ===================
 */
 void idSoundEmitterLocal::StopSound( const s_channelType channel ) {
+	Mem_GameScope();
 	int i;
 
 	if ( idSoundSystemLocal::s_showStartSound.GetInteger() ) {
@@ -947,6 +952,7 @@ void idSoundEmitterLocal::StopSound( const s_channelType channel ) {
 
 // DG: mark channels paused when entering menu etc
 void idSoundEmitterLocal::PauseAll( void ) {
+	Mem_GameScope();
 
 	for( int i = 0; i < SOUND_MAX_CHANNELS; i++ ) {
 		idSoundChannel	*chan = &channels[i];
@@ -962,6 +968,7 @@ void idSoundEmitterLocal::PauseAll( void ) {
 
 // DG: unmark paused channels when leaving menu etc
 void idSoundEmitterLocal::UnPauseAll( void ) {
+	Mem_GameScope();
 
 	for( int i = 0; i < SOUND_MAX_CHANNELS; i++ ) {
 		idSoundChannel	*chan = &channels[i];
@@ -982,6 +989,7 @@ to is in Db (sigh), over is in seconds
 ===================
 */
 void idSoundEmitterLocal::FadeSound( const s_channelType channel, float to, float over ) {
+	Mem_GameScope();
 	if ( idSoundSystemLocal::s_showStartSound.GetInteger() ) {
 		common->Printf( "FadeSound(%i,%i,%f,%f )\n", index, channel, to, over );
 	}
@@ -1058,6 +1066,7 @@ to allow lights and surface flares to vary with the sound amplitude
 ===================
 */
 float idSoundEmitterLocal::CurrentAmplitude( void ) {
+	Mem_GameScope();
 	if ( idSoundSystemLocal::s_constantAmplitude.GetFloat() >= 0.0f ) {
 		return idSoundSystemLocal::s_constantAmplitude.GetFloat();
 	}

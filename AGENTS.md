@@ -362,6 +362,42 @@ state from the menu. `HOST_MENU_STATE=100` on the same host run checks
 the menu's state, its restore over the game, and the game state's
 restore from the menu.
 
+### Run-ahead has a state of its own
+
+For a frontend's run-ahead in the same instance `retro_serialize` writes no
+more than a number: the state stays in the core (`idSessionLocal::ImageSave`),
+is good for one `ImageRestore`, and takes a few milliseconds in place of a
+hundred. It is given once the frontend has run a speculative frame since the
+state before; Preemptive Frames, a second instance and everything else get a
+whole one. It is made of:
+
+- The memory of the game, its guis and the sound worlds, which is allocated in
+  an arena (`neo/idlib/game_arena.c`) and copied with the globals that
+  `ImageGlobals` functions name. Only pages that were written are copied where
+  the system tells which (`page_watch.c`: Windows, Linux from 6.7).
+- What changed since in what is the engine's, noted at the first change and
+  undone: the render worlds (`idRenderWorldLocal::ImageTouchEntity`), the
+  decoders of sounds, models the game draws itself (`Game_AllocModel`), the
+  command buffer, the areas monsters can walk in.
+
+Whose an allocation is goes by `Mem_GameScope` and `Mem_EngineScope`
+(`neo/idlib/Heap.h`). So:
+
+- A way into `d3xp/` or `ui/` from the engine opens with `Mem_GameScope()`.
+  Their calls of the engine go by the macros of `framework/EngineCalls.h`; an
+  interface that is new to them gets one there. What the engine keeps and
+  allocates on behalf of the game opens with `Mem_EngineScope()`.
+- A global the game or a gui changes in play is named in an `ImageGlobals`.
+- A change the game makes to something of the engine's that lasts is noted
+  while `Mem_GameImageKept()`, and undone.
+- Nothing with an effect outside of the game happens between a save and its
+  restore: no level change, menu or command (`idSessionLocal::imageKept`).
+
+`ahead=300,0,1,1` on `tools/vk_host` holds a whole state from after every
+restore against the one from before it, byte by byte; `leads=300,1` there, and
+on `tools/d3d11_host`, shows the frames that were run ahead, which are to be
+the pictures of a run without it. `HAVE_GAME_ARENA=0` builds without.
+
 A saved game, and so a checkpoint in the middle of a fight, is put
 together in memory and written by a thread of the work pool
 (`savejob_run`), never by the frame. Whatever looks at saved games calls

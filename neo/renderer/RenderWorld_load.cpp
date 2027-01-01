@@ -462,6 +462,8 @@ dump all the interactions
 void idRenderWorldLocal::FreeDefs() {
 	int		i;
 
+	ImageDrop();		// it is another level's
+
 	generateAllInteractionsCalled = false;
 
 	if ( interactionTable ) {

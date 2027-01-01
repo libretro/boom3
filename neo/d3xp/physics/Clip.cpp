@@ -1721,3 +1721,14 @@ bool idClip::DrawModelContactFeature( const contactInfo_t &contact, const idClip
 
 	return true;
 }
+
+/*
+================
+idClipModel::ImageGlobals
+================
+*/
+void idClipModel::ImageGlobals( void ) {
+	Mem_GameGlobal( &clipLinkAllocator, sizeof( clipLinkAllocator ) );
+	Mem_GameGlobal( &traceModelCache, sizeof( traceModelCache ) );
+	Mem_GameGlobal( &traceModelHash, sizeof( traceModelHash ) );
+}

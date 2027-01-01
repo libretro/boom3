@@ -278,6 +278,7 @@ idRenderModelStatic::InitFromFile
 ================
 */
 void idRenderModelStatic::InitFromFile( const char *fileName ) {
+	Mem_EngineScope();
 	bool loaded;
 	idStr extension;
 
@@ -333,6 +334,7 @@ idRenderModelStatic::InitEmpty
 ================
 */
 void idRenderModelStatic::InitEmpty( const char *fileName ) {
+	Mem_EngineScope();
 	// model names of the form _area* are static parts of the
 	// world, and have already been considered for optimized shadows
 	// other model names are inline entity models, and need to be
@@ -356,6 +358,7 @@ idRenderModelStatic::AddSurface
 ================
 */
 void idRenderModelStatic::AddSurface( modelSurface_t surface ) {
+	Mem_EngineScope();
 	surfaces.Append( surface );
 	if ( surface.geometry ) {
 		bounds += surface.geometry->bounds;
@@ -413,6 +416,7 @@ idRenderModelStatic::AllocSurfaceTriangles
 ================
 */
 srfTriangles_t *idRenderModelStatic::AllocSurfaceTriangles( int numVerts, int numIndexes ) const {
+	Mem_EngineScope();
 	srfTriangles_t *tri = R_AllocStaticTriSurf();
 	R_AllocStaticTriSurfVerts( tri, numVerts );
 	R_AllocStaticTriSurfIndexes( tri, numIndexes );
@@ -425,6 +429,7 @@ idRenderModelStatic::FreeSurfaceTriangles
 ================
 */
 void idRenderModelStatic::FreeSurfaceTriangles( srfTriangles_t *tris ) const {
+	Mem_EngineScope();
 	R_FreeStaticTriSurf( tris );
 }
 
@@ -581,6 +586,7 @@ Extends the bounds of deformed surfaces so they don't cull incorrectly at screen
 ================
 */
 void idRenderModelStatic::FinishSurfaces() {
+	Mem_EngineScope();
 	int			i;
 	int			totalVerts, totalIndexes;
 
@@ -2101,6 +2107,7 @@ idRenderModelStatic::PurgeModel
 ================
 */
 void idRenderModelStatic::PurgeModel() {
+	Mem_EngineScope();
 	int		i;
 	modelSurface_t	*surf;
 
@@ -2124,6 +2131,7 @@ We are about to restart the vertex cache, so dump everything
 ==============
 */
 void idRenderModelStatic::FreeVertexCache( void ) {
+	Mem_EngineScope();
 	for ( int j = 0 ; j < surfaces.Num() ; j++ ) {
 		srfTriangles_t *tri = surfaces[j].geometry;
 		if ( !tri ) {

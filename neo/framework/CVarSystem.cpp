@@ -308,6 +308,7 @@ idInternalCVar::Set
 ============
 */
 void idInternalCVar::Set( const char *newValue, bool force, bool fromServer ) {
+	Mem_EngineScope();
 	if ( session && session->IsMultiplayer() && !fromServer ) {
 #ifndef ID_TYPEINFO
 		if ( ( flags & CVAR_NETWORKSYNC ) && idAsyncNetwork::client.IsActive() ) {
@@ -363,6 +364,7 @@ idInternalCVar::Reset
 ============
 */
 void idInternalCVar::Reset( void ) {
+	Mem_EngineScope();
 	valueString = resetString;
 	value = valueString.c_str();
 	UpdateValue();

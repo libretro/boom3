@@ -96,6 +96,12 @@ public:
 						// Normally called once per frame, but may be explicitly invoked.
 	virtual void		ExecuteCommandBuffer( void ) = 0;
 
+						// From a Save on nothing of the buffer is run. A Restore takes out what
+						// has come in since, a Drop leaves it to be run.
+	virtual void		ImageSave( void ) = 0;
+	virtual void		ImageRestore( void ) = 0;
+	virtual void		ImageDrop( void ) = 0;
+
 						// Base for path/file auto-completion.
 	virtual void		ArgCompletion_FolderExtension( const idCmdArgs &args, void(*callback)( const char *s ), const char *folder, bool stripFolder, ... ) = 0;
 						// Base for decl name auto-completion.

@@ -766,6 +766,14 @@ public:
 	float				outputLimiterGain;
 	float				outputLimiterAttack;
 	float				outputLimiterRelease;
+
+	void				ImageSave( void );
+	void				ImageRestore( void );
+	void				ImageDrop( void );
+	struct {
+		int				CurrentSoundTime;
+		float			outputLimiterEnv, outputLimiterGain;
+	}					image;
 	float *				finalMixBuffer;			// points inside realAccum at a 16 byte aligned boundary
 
 	s_stats				soundStats;				// NOTE: updated throughout the code, not displayed anywhere
@@ -939,6 +947,10 @@ public:
 	static void *		AllocResampler( int rate );
 	static void			PrepareStreams( const idList<idSoundSample *> &samples );
 	static int			GetNumUsedBlocks( void );
+	// what they do from a Save on is undone by a Restore, or not by a Drop
+	static void			ImageSave( void );
+	static void			ImageRestore( void );
+	static void			ImageDrop( void );
 	static int			GetUsedBlockMemory( void );
 
 	virtual				~idSampleDecoder( void ) {}

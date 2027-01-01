@@ -299,9 +299,51 @@ private:
 	int						pendCarryFrames;
 	float					pendCarry[RESAMPLE_CARRY_FRAMES * 2];
 	int						rsCarryFrames;
+
+	/*
+	   For an image (idSampleDecoder::ImageSave). How a decoder was is kept at
+	   the first it does after one; going back to it is its fields, and the
+	   resampler's state. What was read of the stream in between is kept too and
+	   read again: a seek back would have to set the vorbis decoder up afresh.
+	*/
+public:
+	void					ImageTouch( void );
+	void					ImageUndo( void );
+	void					ImageFree( void );
+	void					ImageInit( void ) { imageSerial = 0; imageState = NULL; imageStateRoom = 0; replay = NULL; replayRoom = replayFrames = replayAt = replayChannels = 0; }
+private:
+	int						ReadSource( int channels, float *dest, size_t frames, size_t *got );
+	void					DropReplay( void ) { replayFrames = replayAt = 0; imageSeeked = true; }
+
+	struct {
+		bool				failed, warnedSeekWrap;
+		int					lastFormat;
+		idSoundSample *		lastSample;
+		int					lastSampleOffset;
+		uint64_t			sourceFrame, pendSourceFrame;
+		int					lastDecodeTime;
+		void *				atHandle;
+		int					rsSrcRate, rsDstRate;
+		int					rsCarryFrames;
+		bool				pending;		// imageState is pendSinc
+		int					stateSize;		// 0 is no resampler
+		float				rsCarry[RESAMPLE_CARRY_FRAMES * 2];
+	}						image;
+	unsigned int			imageSerial;	// of the one that image is of
+	bool					imageSeeked;	// the stream was, since: it is not where replay is
+	byte *					imageState;
+	int						imageStateRoom;
+	float *					replay;
+	int						replayRoom, replayFrames, replayAt, replayChannels;
 };
 
 idBlockAlloc<idSampleDecoderLocal, 64>		sampleDecoderAllocator;
+
+static bool								decoderImageKept;
+static unsigned int						decoderImageSerial;
+static idList<idSampleDecoderLocal *>	decoderImageTouched;
+static idList<idSampleDecoderLocal *>	decoderImageMade;
+static idList<idSampleDecoderLocal *>	decoderImageFreed;
 
 /*
    Sinc resampler handles. Building the filter table costs ~3 ms at the
@@ -502,6 +544,10 @@ void idSampleDecoder::Shutdown( void ) {
 		audio_transfer_free( oggPool[--oggPoolCount].handle, AUDIO_TYPE_VORBIS );
 	}
 	sampleDecoderAllocator.Shutdown();
+	decoderImageKept = false;
+	decoderImageTouched.Clear();
+	decoderImageMade.Clear();
+	decoderImageFreed.Clear();
 }
 
 /*
@@ -510,9 +556,14 @@ idSampleDecoder::Alloc
 ====================
 */
 idSampleDecoder *idSampleDecoder::Alloc( void ) {
+	Mem_EngineScope();
 	idSampleDecoderLocal *decoder = sampleDecoderAllocator.Alloc();
 	decoder->InitPendingStreamState();	// fresh slot: pointer is garbage
+	decoder->ImageInit();
 	decoder->Clear();
+	if ( decoderImageKept ) {
+		decoderImageMade.Append( decoder );
+	}
 	return decoder;
 }
 
@@ -522,7 +573,13 @@ idSampleDecoder::Free
 ====================
 */
 void idSampleDecoder::Free( idSampleDecoder *decoder ) {
+	Mem_EngineScope();
 	idSampleDecoderLocal *localDecoder = static_cast<idSampleDecoderLocal *>( decoder );
+	if ( decoderImageKept ) {
+		decoderImageFreed.Append( localDecoder );
+		return;
+	}
+	localDecoder->ImageFree();
 	localDecoder->FreePendingStreamState();
 	localDecoder->ClearDecoder();
 	sampleDecoderAllocator.Free( localDecoder );
@@ -608,6 +665,219 @@ void idSampleDecoderLocal::ClearDecoder( void ) {
 
 /*
 ====================
+idSampleDecoder::ImageSave
+====================
+*/
+void idSampleDecoder::ImageSave( void ) {
+	Mem_EngineScope();
+
+	ImageDrop();
+	decoderImageKept = true;
+	if ( ++decoderImageSerial == 0 ) {
+		decoderImageSerial = 1;
+	}
+}
+
+/*
+====================
+idSampleDecoder::ImageRestore
+====================
+*/
+void idSampleDecoder::ImageRestore( void ) {
+	int i;
+
+	Mem_EngineScope();
+	if ( !decoderImageKept ) {
+		return;
+	}
+	decoderImageKept = false;
+	for ( i = 0; i < decoderImageTouched.Num(); i++ ) {
+		decoderImageTouched[i]->ImageUndo();
+	}
+	for ( i = 0; i < decoderImageMade.Num(); i++ ) {
+		Free( decoderImageMade[i] );
+	}
+	decoderImageTouched.SetNum( 0, false );
+	decoderImageMade.SetNum( 0, false );
+	decoderImageFreed.SetNum( 0, false );		// they are in use again, or among the made
+}
+
+/*
+====================
+idSampleDecoder::ImageDrop
+====================
+*/
+void idSampleDecoder::ImageDrop( void ) {
+	Mem_EngineScope();
+	decoderImageKept = false;
+	for ( int i = 0; i < decoderImageFreed.Num(); i++ ) {
+		Free( decoderImageFreed[i] );
+	}
+	decoderImageTouched.SetNum( 0, false );
+	decoderImageMade.SetNum( 0, false );
+	decoderImageFreed.SetNum( 0, false );
+}
+
+/*
+====================
+idSampleDecoderLocal::ImageTouch
+
+Ahead of a change to it.
+====================
+*/
+void idSampleDecoderLocal::ImageTouch( void ) {
+	if ( !decoderImageKept || imageSerial == decoderImageSerial ) {
+		return;
+	}
+	imageSerial = decoderImageSerial;
+	imageSeeked = false;
+	decoderImageTouched.Append( this );
+
+	image.failed = failed;
+	image.warnedSeekWrap = warnedSeekWrap;
+	image.lastFormat = lastFormat;
+	image.lastSample = lastSample;
+	image.lastSampleOffset = lastSampleOffset;
+	image.sourceFrame = sourceFrame;
+	image.lastDecodeTime = lastDecodeTime;
+	image.atHandle = atHandle;
+	image.pending = pendSinc != NULL;
+	if ( image.pending ) {
+		image.rsSrcRate = pendSrcRate;
+		image.rsDstRate = pendDstRate;
+		image.pendSourceFrame = pendSourceFrame;
+		image.rsCarryFrames = pendCarryFrames;
+		memcpy( image.rsCarry, pendCarry, pendCarryFrames * 2 * sizeof( float ) );
+		image.stateSize = pendSincSize;
+	} else {
+		image.rsSrcRate = rsSrcRate;
+		image.rsDstRate = rsDstRate;
+		image.rsCarryFrames = rsCarryFrames;
+		memcpy( image.rsCarry, rsCarry, rsCarryFrames * 2 * sizeof( float ) );
+		image.stateSize = rsHandle ? (int)sinc_resampler.state( rsHandle, NULL, 0, 0 ) : 0;
+	}
+	if ( image.stateSize > imageStateRoom ) {
+		Mem_Free( imageState );
+		imageState = (byte *)Mem_Alloc( image.stateSize );
+		imageStateRoom = image.stateSize;
+	}
+	if ( image.pending ) {
+		memcpy( imageState, pendSinc, image.stateSize );
+	} else if ( image.stateSize ) {
+		sinc_resampler.state( rsHandle, imageState, image.stateSize, 0 );
+	}
+
+	// what has been read again of the last one's is done with
+	if ( replayAt ) {
+		replayFrames -= replayAt;
+		memmove( replay, replay + replayAt * replayChannels, replayFrames * replayChannels * sizeof( float ) );
+		replayAt = 0;
+	}
+}
+
+/*
+====================
+idSampleDecoderLocal::ImageUndo
+====================
+*/
+void idSampleDecoderLocal::ImageUndo( void ) {
+	const bool same = !image.pending && !imageSeeked && atHandle == image.atHandle && lastSample == image.lastSample
+			&& lastFormat == image.lastFormat && pendSinc == NULL;
+
+	if ( same && image.stateSize && rsHandle && rsSrcRate == image.rsSrcRate && rsDstRate == image.rsDstRate ) {
+		sinc_resampler.state( rsHandle, imageState, image.stateSize, 1 );
+	} else if ( !same || image.stateSize || rsHandle ) {
+		// another sound since, or another place in this one. As from a savestate:
+		// it is opened again, and goes on from where it was
+		FreePendingStreamState();
+		ClearDecoder();
+		DropReplay();
+		if ( image.stateSize ) {
+			pendSinc = (byte *)Mem_Alloc( image.stateSize );
+			memcpy( pendSinc, imageState, image.stateSize );
+			pendSincSize = image.stateSize;
+			pendSrcRate = image.rsSrcRate;
+			pendDstRate = image.rsDstRate;
+			pendSourceFrame = image.pending ? image.pendSourceFrame : image.sourceFrame;
+			pendCarryFrames = image.rsCarryFrames;
+			memcpy( pendCarry, image.rsCarry, image.rsCarryFrames * 2 * sizeof( float ) );
+		}
+		if ( image.failed ) {
+			failed = true;
+			lastSample = image.lastSample;
+			lastFormat = image.lastFormat;
+		}
+		lastDecodeTime = image.lastDecodeTime;
+		return;
+	}
+	failed = image.failed;
+	warnedSeekWrap = image.warnedSeekWrap;
+	lastSampleOffset = image.lastSampleOffset;
+	sourceFrame = image.sourceFrame;
+	lastDecodeTime = image.lastDecodeTime;
+	rsCarryFrames = image.rsCarryFrames;
+	memcpy( rsCarry, image.rsCarry, rsCarryFrames * 2 * sizeof( float ) );
+	replayAt = 0;
+}
+
+/*
+====================
+idSampleDecoderLocal::ImageFree
+====================
+*/
+void idSampleDecoderLocal::ImageFree( void ) {
+	Mem_Free( imageState );
+	Mem_Free( replay );
+	ImageInit();
+}
+
+/*
+====================
+idSampleDecoderLocal::ReadSource
+
+The next frames of the stream, by way of what an image had read of it.
+====================
+*/
+int idSampleDecoderLocal::ReadSource( int channels, float *dest, size_t frames, size_t *got ) {
+	size_t again = Min( (size_t)( replayFrames - replayAt ), frames );
+	size_t more = 0;
+	int ret = AUDIO_PROCESS_NEXT;
+
+	if ( again ) {
+		memcpy( dest, replay + replayAt * channels, again * channels * sizeof( float ) );
+		replayAt += (int)again;
+	}
+	if ( again < frames ) {
+		ret = audio_transfer_read_f32( atHandle, AUDIO_TYPE_VORBIS, dest + again * channels, frames - again, &more );
+		if ( again && ret != AUDIO_PROCESS_NEXT ) {
+			more = 0;
+			ret = AUDIO_PROCESS_NEXT;		// it says so again when nothing is ahead of it
+		}
+		if ( !decoderImageKept ) {
+			replayFrames = replayAt = 0;
+		} else if ( more ) {
+			if ( replayFrames + (int)more > replayRoom ) {
+				const int room = replayFrames + (int)more + 1024;
+				float *larger = (float *)Mem_Alloc( room * 2 * sizeof( float ) );
+				if ( replayFrames ) {
+					memcpy( larger, replay, replayFrames * channels * sizeof( float ) );
+				}
+				Mem_Free( replay );
+				replay = larger;
+				replayRoom = room;
+			}
+			memcpy( replay + replayFrames * channels, dest + again * channels, more * channels * sizeof( float ) );
+			replayFrames += (int)more;
+			replayChannels = channels;	// (one stream's, all of it)
+			replayAt = replayFrames;
+		}
+	}
+	*got = again + more;
+	return ret;
+}
+
+/*
+====================
 idSampleDecoderLocal::GetSample
 ====================
 */
@@ -627,6 +897,20 @@ out, so the offset of the output does not say. The seek is sample-exact.
 ====================
 */
 void idSampleDecoderLocal::WriteStreamState( idFile *f ) {
+	if ( pendSinc != NULL ) {
+		// restored, and not played on yet
+		f->WriteInt( 1 );
+		f->WriteInt( pendSrcRate );
+		f->WriteInt( pendDstRate );
+		f->WriteInt( pendSincSize );
+		f->Write( pendSinc, pendSincSize );
+		f->WriteInt( (int)pendSourceFrame );
+		f->WriteInt( pendCarryFrames );
+		if ( pendCarryFrames > 0 ) {
+			f->Write( pendCarry, pendCarryFrames * 2 * sizeof( float ) );
+		}
+		return;
+	}
 	int has = ( rsHandle != NULL ) ? 1 : 0;
 	f->WriteInt( has );
 	if ( !has ) {
@@ -706,6 +990,9 @@ idSampleDecoderLocal::Decode
 */
 void idSampleDecoderLocal::Decode( idSoundSample *sample, int outputOffset, int outputCount, float *dest ) {
 	int readSamplesOut;
+
+	Mem_EngineScope();
+	ImageTouch();
 
 	if ( sample->objectInfo.wFormatTag != lastFormat || sample != lastSample ) {
 		ClearDecoder();
@@ -846,6 +1133,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 		}
 		lastFormat = WAVE_FORMAT_TAG_OGG;
 		lastSample = sample;
+		DropReplay();
 	}
 
 	if ( sample->objectInfo.nChannels > 2 ) {
@@ -866,6 +1154,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 	   audible as the stream constantly jumping forward.
 	*/
 	if ( outputOffset != lastSampleOffset ) {
+		DropReplay();
 		uint64_t srcFrame = (uint64_t)( outputOffset / sample->objectInfo.nChannels );
 		if ( sample->objectInfo.nSamplesPerSec != snd_SampleRate() ) {
 			srcFrame = ( srcFrame * (uint64_t)sample->objectInfo.nSamplesPerSec )
@@ -969,8 +1258,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 		if ( srcRate == dstRate ) {
 			/* no conversion: read straight through */
 			size_t framesGot = 0;
-			int ret = audio_transfer_read_f32( atHandle, AUDIO_TYPE_VORBIS,
-					interleaved, (size_t)reqSamples, &framesGot );
+			int ret = ReadSource( ch, interleaved, (size_t)reqSamples, &framesGot );
 			if ( ret == AUDIO_PROCESS_ERROR || ret == AUDIO_PROCESS_ERROR_END ) {
 				failed = true;
 				break;
@@ -1012,6 +1300,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 					memcpy( rsCarry, pendCarry, pendCarryFrames * 2 * sizeof( float ) );
 					rsCarryFrames = pendCarryFrames;
 				}
+				DropReplay();
 				if ( pendSourceFrame != sourceFrame
 						&& audio_transfer_seek( atHandle, AUDIO_TYPE_VORBIS, pendSourceFrame ) ) {
 					sourceFrame = pendSourceFrame;
@@ -1058,8 +1347,7 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int outputOffset, in
 				}
 
 				size_t framesGot = 0;
-				int ret = audio_transfer_read_f32( atHandle, AUDIO_TYPE_VORBIS,
-						rsIn, (size_t)srcWanted, &framesGot );
+				int ret = ReadSource( ch, rsIn, (size_t)srcWanted, &framesGot );
 				if ( ret == AUDIO_PROCESS_ERROR || ret == AUDIO_PROCESS_ERROR_END ) {
 					failed = true;
 					streamEnded = true;

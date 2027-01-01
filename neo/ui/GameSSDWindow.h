@@ -166,6 +166,7 @@ public:
 #define MAX_ASTEROIDS 64
 
 class SSDAsteroid : public SSDMover {
+	friend class idGameSSDWindow;
 
 public:
 
@@ -201,6 +202,7 @@ protected:
 #define MAX_ASTRONAUT 8
 
 class SSDAstronaut : public SSDMover {
+	friend class idGameSSDWindow;
 
 public:
 
@@ -233,6 +235,7 @@ protected:
 #define MAX_EXPLOSIONS 64
 
 class SSDExplosion : public SSDEntity {
+	friend class idGameSSDWindow;
 
 public:
 	idVec2	finalSize;
@@ -273,6 +276,7 @@ protected:
 #define MAX_POINTS 16
 
 class SSDPoints : public SSDEntity {
+	friend class idGameSSDWindow;
 
 	int		length;
 	int		distance;
@@ -308,6 +312,7 @@ protected:
 #define MAX_PROJECTILES 64
 
 class SSDProjectile : public SSDEntity {
+	friend class idGameSSDWindow;
 
 	idVec3	dir;
 	idVec3	speed;
@@ -351,6 +356,7 @@ protected:
 *	Bonus Points - Gives some bonus points when acquired
 */
 class SSDPowerup : public SSDMover {
+	friend class idGameSSDWindow;
 
 	enum {
 		POWERUP_STATE_CLOSED = 0,
@@ -513,6 +519,8 @@ public:
 
 
 	static idRandom		random;
+public:
+	static void			ImageGlobals( void );
 	int					ssdTime;
 
 private:

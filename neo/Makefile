@@ -470,6 +470,21 @@ ifneq (,$(or $(findstring webos,$(CROSS_COMPILE)),$(findstring starfish,$(CROSS_
    CXXFLAGS += -DHAVE_OPENGLES -DHAVE_OPENGLES2
 endif
 
+# The game's memory in an arena that can be copied away and back (idlib/Heap.h),
+# which takes new and delete of the core for it: where the core is a library
+# that hides its own from the process, and threads have a cheap local.
+ifeq ($(HAVE_GAME_ARENA),)
+   ifneq ($(STATIC_LINKING),1)
+      ifneq (,$(filter linux windows,$(D3_OSTYPE)))
+         HAVE_GAME_ARENA := 1
+      endif
+   endif
+endif
+ifeq ($(HAVE_GAME_ARENA),1)
+   CFLAGS   += -DBOOM3_GAME_ARENA
+   CXXFLAGS += -DBOOM3_GAME_ARENA
+endif
+
 ifeq ($(HAVE_VULKAN_RENDERER),1)
    # the vendored Vulkan headers: no SDK on the build machine
    CFLAGS += -DHAVE_VULKAN_RENDERER -I$(CORE_DIR)/renderer/vk/include

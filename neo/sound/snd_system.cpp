@@ -797,11 +797,48 @@ idSoundSystemLocal::AllocSoundWorld
 ===================
 */
 idSoundWorld *idSoundSystemLocal::AllocSoundWorld( idRenderWorld *rw ) {
+	Mem_GameScope();		// it is in the game's hands, and goes with its memory
 	idSoundWorldLocal	*local = new idSoundWorldLocal;
 
 	local->Init( rw );
 
 	return local;
+}
+
+/*
+===================
+idSoundSystemLocal::ImageSave
+
+The worlds are in the game's memory (idlib/Heap.h). This is the rest, for when
+that is copied.
+===================
+*/
+void idSoundSystemLocal::ImageSave( void ) {
+	image.CurrentSoundTime = CurrentSoundTime;
+	image.outputLimiterEnv = outputLimiterEnv;
+	image.outputLimiterGain = outputLimiterGain;
+	idSampleDecoder::ImageSave();
+}
+
+/*
+===================
+idSoundSystemLocal::ImageRestore
+===================
+*/
+void idSoundSystemLocal::ImageRestore( void ) {
+	CurrentSoundTime = image.CurrentSoundTime;
+	outputLimiterEnv = image.outputLimiterEnv;
+	outputLimiterGain = image.outputLimiterGain;
+	idSampleDecoder::ImageRestore();
+}
+
+/*
+===================
+idSoundSystemLocal::ImageDrop
+===================
+*/
+void idSoundSystemLocal::ImageDrop( void ) {
+	idSampleDecoder::ImageDrop();
 }
 
 /*

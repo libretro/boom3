@@ -80,7 +80,7 @@ bool idAASLocal::Init( const idStr &mapName, unsigned int mapFileCRC ) {
 	else {
 		Shutdown();
 
-		file = AASFileManager->LoadAAS( mapName, mapFileCRC );
+		file = Mem_EngineCall( AASFileManager )->LoadAAS( mapName, mapFileCRC );
 		if ( !file ) {
 			common->DWarning( "Couldn't load AAS file: '%s'", mapName.c_str() );
 			return false;
@@ -99,7 +99,7 @@ void idAASLocal::Shutdown( void ) {
 	if ( file ) {
 		ShutdownRouting();
 		RemoveAllObstacles();
-		AASFileManager->FreeAAS( file );
+		Mem_EngineCall( AASFileManager )->FreeAAS( file );
 		file = NULL;
 	}
 }

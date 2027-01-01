@@ -318,6 +318,7 @@ public:
 
 							idQuake4Tram( void );
 							~idQuake4Tram( void );
+	static void				ImageGlobals( void );
 
 	void					Spawn( void );
 	void					Save( idSaveGame *savefile ) const;

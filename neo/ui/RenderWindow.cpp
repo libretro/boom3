@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/RenderWindow.h"
+#include "framework/EngineCalls.h"
 
 idRenderWindow::idRenderWindow(idDeviceContext *d, idUserInterfaceLocal *g) : idWindow(d, g) {
 	dc = d;
@@ -86,14 +87,14 @@ void idRenderWindow::BuildAnimation(int time) {
 
 void idRenderWindow::PreRender() {
 	if (needsRender) {
-		world->InitFromMap( NULL );
+		Mem_EngineCall( world )->InitFromMap( NULL );
 		idDict spawnArgs;
 		spawnArgs.Set("classname", "light");
 		spawnArgs.Set("name", "light_1");
 		spawnArgs.Set("origin", lightOrigin.ToVec3().ToString());
 		spawnArgs.Set("_color", lightColor.ToVec3().ToString());
 		gameEdit->ParseSpawnArgsToRenderLight( &spawnArgs, &rLight );
-		lightDef = world->AddLightDef( &rLight );
+		lightDef = Mem_EngineCall( world )->AddLightDef( &rLight );
 		if ( !modelName[0] ) {
 			common->Warning( "Window '%s' in gui '%s': no model set", GetName(), GetGui()->GetSourceFile() );
 		}
@@ -110,7 +111,7 @@ void idRenderWindow::PreRender() {
 			worldEntity.shaderParms[1] = 1;
 			worldEntity.shaderParms[2] = 1;
 			worldEntity.shaderParms[3] = 1;
-			modelDef = world->AddEntityDef( &worldEntity );
+			modelDef = Mem_EngineCall( world )->AddEntityDef( &worldEntity );
 		}
 		needsRender = false;
 	}
@@ -121,7 +122,7 @@ void idRenderWindow::Render( int time ) {
 	rLight.shaderParms[SHADERPARM_RED] = lightColor.x();
 	rLight.shaderParms[SHADERPARM_GREEN] = lightColor.y();
 	rLight.shaderParms[SHADERPARM_BLUE] = lightColor.z();
-	world->UpdateLightDef(lightDef, &rLight);
+	Mem_EngineCall( world )->UpdateLightDef(lightDef, &rLight);
 	if ( worldEntity.hModel ) {
 		if (updateAnimation) {
 			BuildAnimation(time);
@@ -133,7 +134,7 @@ void idRenderWindow::Render( int time ) {
 			gameEdit->ANIM_CreateAnimFrame(worldEntity.hModel, modelAnim, worldEntity.numJoints, worldEntity.joints, animLength - (animEndTime - time), vec3_origin, false );
 		}
 		worldEntity.axis = idAngles(modelRotate.x(), modelRotate.y(), modelRotate.z()).ToMat3();
-		world->UpdateEntityDef(modelDef, &worldEntity);
+		Mem_EngineCall( world )->UpdateEntityDef(modelDef, &worldEntity);
 	}
 }
 
@@ -172,7 +173,7 @@ void idRenderWindow::Draw(int time, float x_, float y_) {
 	refdef.fov_y = 2 * atan((float)drawRect.h / drawRect.w) * idMath::M_RAD2DEG;
 
 	refdef.time = time;
-	world->RenderScene(&refdef);
+	Mem_EngineCall( world )->RenderScene(&refdef);
 }
 
 void idRenderWindow::PostParse() {

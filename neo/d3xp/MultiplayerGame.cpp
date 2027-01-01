@@ -468,7 +468,7 @@ void idMultiplayerGame::UpdateScoreboard( idUserInterface *scoreBoard, idPlayer 
 	idPlayer *p;
 	int value;
 
-	scoreBoard->SetStateString( "scoretext", gameLocal.gameType == GAME_LASTMAN ? common->GetLanguageDict()->GetString( "#str_04242" ) : common->GetLanguageDict()->GetString( "#str_04243" ) );
+	scoreBoard->SetStateString( "scoretext", gameLocal.gameType == GAME_LASTMAN ? Engine_LanguageDict()->GetString( "#str_04242" ) : Engine_LanguageDict()->GetString( "#str_04243" ) );
 
 	iline = 0; // the display lines
 	if ( gameState != WARMUP ) {
@@ -534,31 +534,31 @@ void idMultiplayerGame::UpdateScoreboard( idUserInterface *scoreBoard, idPlayer 
 
 			iline++;
 			if ( !playerState[ i ].ingame ) {
-				scoreBoard->SetStateString( va( "player%i", iline ), common->GetLanguageDict()->GetString( "#str_04244" ) );
-				scoreBoard->SetStateString( va( "player%i_score", iline ), common->GetLanguageDict()->GetString( "#str_04245" ) );
+				scoreBoard->SetStateString( va( "player%i", iline ), Engine_LanguageDict()->GetString( "#str_04244" ) );
+				scoreBoard->SetStateString( va( "player%i_score", iline ), Engine_LanguageDict()->GetString( "#str_04245" ) );
 				// no color band
 				scoreBoard->SetStateInt( va( "rank%i", iline ), 0 );
 			} else {
 				scoreBoard->SetStateString( va( "player%i", iline ), gameLocal.userInfo[ i ].GetString( "ui_name" ) );
 				if ( gameState == WARMUP ) {
 					if ( p->spectating ) {
-						scoreBoard->SetStateString( va( "player%i_score", iline ), common->GetLanguageDict()->GetString( "#str_04246" ) );
+						scoreBoard->SetStateString( va( "player%i_score", iline ), Engine_LanguageDict()->GetString( "#str_04246" ) );
 						// no color band
 						scoreBoard->SetStateInt( va( "rank%i", iline ), 0 );
 					} else {
-						scoreBoard->SetStateString( va( "player%i_score", iline ), p->IsReady() ? common->GetLanguageDict()->GetString( "#str_04247" ) : common->GetLanguageDict()->GetString( "#str_04248" ) );
+						scoreBoard->SetStateString( va( "player%i_score", iline ), p->IsReady() ? Engine_LanguageDict()->GetString( "#str_04247" ) : Engine_LanguageDict()->GetString( "#str_04248" ) );
 						// set the color band
 						scoreBoard->SetStateInt( va( "rank%i", iline ), 1 );
 						UpdateRankColor( scoreBoard, "rank%i_color%i", iline, p->colorBar );
 					}
 				} else {
 					if ( gameLocal.gameType == GAME_LASTMAN && playerState[ i ].fragCount == LASTMAN_NOLIVES ) {
-						scoreBoard->SetStateString( va( "player%i_score", iline ), common->GetLanguageDict()->GetString( "#str_06736" ) );
+						scoreBoard->SetStateString( va( "player%i_score", iline ), Engine_LanguageDict()->GetString( "#str_06736" ) );
 						// set the color band
 						scoreBoard->SetStateInt( va( "rank%i", iline ), 1 );
 						UpdateRankColor( scoreBoard, "rank%i_color%i", iline, p->colorBar );
 					} else {
-						scoreBoard->SetStateString( va( "player%i_score", iline ), common->GetLanguageDict()->GetString( "#str_04246" ) );
+						scoreBoard->SetStateString( va( "player%i_score", iline ), Engine_LanguageDict()->GetString( "#str_04246" ) );
 						// no color band
 						scoreBoard->SetStateInt( va( "rank%i", iline ), 0 );
 					}
@@ -588,24 +588,24 @@ void idMultiplayerGame::UpdateScoreboard( idUserInterface *scoreBoard, idPlayer 
 		iline++;
 	}
 
-	gameinfo = va( "%s: %s", common->GetLanguageDict()->GetString( "#str_02376" ), gameLocal.serverInfo.GetString( "si_gameType" ) );
+	gameinfo = va( "%s: %s", Engine_LanguageDict()->GetString( "#str_02376" ), gameLocal.serverInfo.GetString( "si_gameType" ) );
 	if ( gameLocal.gameType == GAME_LASTMAN ) {
 		if ( gameState == GAMEON || gameState == SUDDENDEATH ) {
-			livesinfo = va( "%s: %i", common->GetLanguageDict()->GetString( "#str_04264" ), startFragLimit );
+			livesinfo = va( "%s: %i", Engine_LanguageDict()->GetString( "#str_04264" ), startFragLimit );
 		} else {
-			livesinfo = va( "%s: %i", common->GetLanguageDict()->GetString( "#str_04264" ), gameLocal.serverInfo.GetInt( "si_fragLimit" ) );
+			livesinfo = va( "%s: %i", Engine_LanguageDict()->GetString( "#str_04264" ), gameLocal.serverInfo.GetInt( "si_fragLimit" ) );
 		}
 #ifdef CTF
 	} else if ( gameLocal.gameType != GAME_CTF ) {
 #else
 	} else {
 #endif
-		livesinfo = va( "%s: %i", common->GetLanguageDict()->GetString( "#str_01982" ), gameLocal.serverInfo.GetInt( "si_fragLimit" ) );
+		livesinfo = va( "%s: %i", Engine_LanguageDict()->GetString( "#str_01982" ), gameLocal.serverInfo.GetInt( "si_fragLimit" ) );
 	}
 	if ( gameLocal.serverInfo.GetInt( "si_timeLimit" ) > 0 ) {
-		timeinfo = va( "%s: %i", common->GetLanguageDict()->GetString( "#str_01983" ), gameLocal.serverInfo.GetInt( "si_timeLimit" ) );
+		timeinfo = va( "%s: %i", Engine_LanguageDict()->GetString( "#str_01983" ), gameLocal.serverInfo.GetInt( "si_timeLimit" ) );
 	} else {
-		timeinfo = va("%s", common->GetLanguageDict()->GetString( "#str_07209" ));
+		timeinfo = va("%s", Engine_LanguageDict()->GetString( "#str_07209" ));
 	}
 	scoreBoard->SetStateString( "gameinfo", gameinfo );
 	scoreBoard->SetStateString( "livesinfo", livesinfo );
@@ -635,7 +635,7 @@ void idMultiplayerGame::UpdateCTFScoreboard( idUserInterface *scoreBoard, idPlay
 	char *curTeam = NULL;
 
 	/* Word "frags" */
-	scoreBoard->SetStateString( "scoretext", gameLocal.gameType == GAME_LASTMAN ? common->GetLanguageDict()->GetString( "#str_04242" ) : common->GetLanguageDict()->GetString( "#str_04243" ) );
+	scoreBoard->SetStateString( "scoretext", gameLocal.gameType == GAME_LASTMAN ? Engine_LanguageDict()->GetString( "#str_04242" ) : Engine_LanguageDict()->GetString( "#str_04243" ) );
 
 	// Blank the flag carrier on the scoreboard.  We update these in the loop below if necessary.
 	if ( this->player_blue_flag == -1 )
@@ -730,10 +730,10 @@ void idMultiplayerGame::UpdateCTFScoreboard( idUserInterface *scoreBoard, idPlay
 		if ( !playerState[ i ].ingame ) {
 
 			/* "New Player" on player's name location */
-			scoreBoard->SetStateString( va( "player%i_%s", ilines[ player->team ], curTeam ), common->GetLanguageDict()->GetString( "#str_04244" ) );
+			scoreBoard->SetStateString( va( "player%i_%s", ilines[ player->team ], curTeam ), Engine_LanguageDict()->GetString( "#str_04244" ) );
 
 			/* "Connecting" on player's score location */
-			scoreBoard->SetStateString( va( "player%i_%s_score", ilines[ player->team ], curTeam ), common->GetLanguageDict()->GetString( "#str_04245" ) );
+			scoreBoard->SetStateString( va( "player%i_%s_score", ilines[ player->team ], curTeam ), Engine_LanguageDict()->GetString( "#str_04245" ) );
 
 
 		} else {
@@ -747,12 +747,12 @@ void idMultiplayerGame::UpdateCTFScoreboard( idUserInterface *scoreBoard, idPlay
 				if ( player->spectating ) {
 
 					/* "Spectating" on player's score location */
-					scoreBoard->SetStateString( va( "player%i_%s_score", ilines[ player->team ], curTeam ), common->GetLanguageDict()->GetString( "#str_04246" ) );
+					scoreBoard->SetStateString( va( "player%i_%s_score", ilines[ player->team ], curTeam ), Engine_LanguageDict()->GetString( "#str_04246" ) );
 
 				} else {
 
 					/* Display "ready" in player's score location if they're ready.  Display nothing if not.  No room for 'not ready'.  */
-					scoreBoard->SetStateString( va( "player%i_%s_score", ilines[ player->team ], curTeam ), player->IsReady() ? common->GetLanguageDict()->GetString( "#str_04247" ) : "" );
+					scoreBoard->SetStateString( va( "player%i_%s_score", ilines[ player->team ], curTeam ), player->IsReady() ? Engine_LanguageDict()->GetString( "#str_04247" ) : "" );
 
 				}
 			}
@@ -792,13 +792,13 @@ void idMultiplayerGame::UpdateCTFScoreboard( idUserInterface *scoreBoard, idPlay
 
 		/* Prints "Capture Limit: %i" at the bottom of the scoreboard, left */
 		if ( captureLimit )
-			scoreBoard->SetStateString( "gameinfo_red", va( common->GetLanguageDict()->GetString( "#str_11108" ), captureLimit) );
+			scoreBoard->SetStateString( "gameinfo_red", va( Engine_LanguageDict()->GetString( "#str_11108" ), captureLimit) );
 		else
 			scoreBoard->SetStateString( "gameinfo_red", "" );
 
 		/* Prints "Time Limit: %i" at the bottom of the scoreboard, right */
 		if ( timeLimit )
-			scoreBoard->SetStateString( "gameinfo_blue", va( common->GetLanguageDict()->GetString( "#str_11109" ), timeLimit) );
+			scoreBoard->SetStateString( "gameinfo_blue", va( Engine_LanguageDict()->GetString( "#str_11109" ), timeLimit) );
 		else
 			scoreBoard->SetStateString( "gameinfo_blue", "" );
 	}
@@ -1971,9 +1971,9 @@ void idMultiplayerGame::UpdateMainGui( void ) {
 	mainGui->SetStateInt( "readyoff", gameState != WARMUP ? 1 : 0 );
 	idStr strReady = cvarSystem->GetCVarString( "ui_ready" );
 	if ( strReady.Icmp( "ready") == 0 ){
-		strReady = common->GetLanguageDict()->GetString( "#str_04248" );
+		strReady = Engine_LanguageDict()->GetString( "#str_04248" );
 	} else {
-		strReady = common->GetLanguageDict()->GetString( "#str_04247" );
+		strReady = Engine_LanguageDict()->GetString( "#str_04247" );
 	}
 	mainGui->SetStateString( "ui_ready", strReady );
 	mainGui->SetStateInt( "teamon", IsGametypeTeamBased() ? 1 : 0 ); /* CTF */
@@ -2341,7 +2341,7 @@ const char* idMultiplayerGame::HandleGuiCommands( const char *_menuCommand ) {
 						if ( mapName[0] == '\0' ) {
 							mapName = dict->GetString( "path" );
 						}
-						mapName = common->GetLanguageDict()->GetString( mapName );
+						mapName = Engine_LanguageDict()->GetString( mapName );
 						mapList->Add( i, mapName );
 						if ( !si_map.Icmp( dict->GetString( "path" ) ) ) {
 							mapList->SetSelection( mapList->Num() - 1 );
@@ -2417,9 +2417,9 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 		}
 #endif
 		if ( player->wantSpectate ) {
-			mainGui->SetStateString( "spectext", common->GetLanguageDict()->GetString( "#str_04249" ) );
+			mainGui->SetStateString( "spectext", Engine_LanguageDict()->GetString( "#str_04249" ) );
 		} else {
-			mainGui->SetStateString( "spectext", common->GetLanguageDict()->GetString( "#str_04250" ) );
+			mainGui->SetStateString( "spectext", Engine_LanguageDict()->GetString( "#str_04250" ) );
 		}
 		DrawChat();
 		if ( currentMenu == 1 ) {
@@ -2448,33 +2448,33 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			int ispecline = 0;
 			if ( gameLocal.gameType == GAME_TOURNEY ) {
 				if ( !player->wantSpectate ) {
-					spectatetext[ 0 ] = common->GetLanguageDict()->GetString( "#str_04246" );
+					spectatetext[ 0 ] = Engine_LanguageDict()->GetString( "#str_04246" );
 					switch ( player->tourneyLine ) {
 						case 0:
-							spectatetext[ 0 ] += common->GetLanguageDict()->GetString( "#str_07003" );
+							spectatetext[ 0 ] += Engine_LanguageDict()->GetString( "#str_07003" );
 							break;
 						case 1:
-							spectatetext[ 0 ] += common->GetLanguageDict()->GetString( "#str_07004" );
+							spectatetext[ 0 ] += Engine_LanguageDict()->GetString( "#str_07004" );
 							break;
 						case 2:
-							spectatetext[ 0 ] += common->GetLanguageDict()->GetString( "#str_07005" );
+							spectatetext[ 0 ] += Engine_LanguageDict()->GetString( "#str_07005" );
 							break;
 						default:
-							spectatetext[ 0 ] += va( common->GetLanguageDict()->GetString( "#str_07006" ), player->tourneyLine );
+							spectatetext[ 0 ] += va( Engine_LanguageDict()->GetString( "#str_07006" ), player->tourneyLine );
 							break;
 					}
 					ispecline++;
 				}
 			} else if ( gameLocal.gameType == GAME_LASTMAN ) {
 				if ( !player->wantSpectate ) {
-					spectatetext[ 0 ] = common->GetLanguageDict()->GetString( "#str_07007" );
+					spectatetext[ 0 ] = Engine_LanguageDict()->GetString( "#str_07007" );
 					ispecline++;
 				}
 			}
 			if ( player->spectator != player->entityNumber ) {
-				spectatetext[ ispecline ] = va( common->GetLanguageDict()->GetString( "#str_07008" ), viewPlayer->GetUserInfo()->GetString( "ui_name" ) );
+				spectatetext[ ispecline ] = va( Engine_LanguageDict()->GetString( "#str_07008" ), viewPlayer->GetUserInfo()->GetString( "ui_name" ) );
 			} else if ( !ispecline ) {
-				spectatetext[ 0 ] = common->GetLanguageDict()->GetString( "#str_04246" );
+				spectatetext[ 0 ] = Engine_LanguageDict()->GetString( "#str_04246" );
 			}
 			spectateGui->SetStateString( "spectatetext0", spectatetext[0].c_str() );
 			spectateGui->SetStateString( "spectatetext1", spectatetext[1].c_str() );
@@ -2508,13 +2508,13 @@ void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud ) {
 
 	if ( gameState == WARMUP ) {
 		if ( player->IsReady() ) {
-			hud->SetStateString( "warmuptext", common->GetLanguageDict()->GetString( "#str_04251" ) );
+			hud->SetStateString( "warmuptext", Engine_LanguageDict()->GetString( "#str_04251" ) );
 		} else {
-			hud->SetStateString( "warmuptext", common->GetLanguageDict()->GetString( "#str_07002" ) );
+			hud->SetStateString( "warmuptext", Engine_LanguageDict()->GetString( "#str_07002" ) );
 		}
 	}
 
-	hud->SetStateString( "timer", ( Warmup() ) ? common->GetLanguageDict()->GetString( "#str_04251" ) : ( gameState == SUDDENDEATH ) ? common->GetLanguageDict()->GetString( "#str_04252" ) : GameTime() );
+	hud->SetStateString( "timer", ( Warmup() ) ? Engine_LanguageDict()->GetString( "#str_04251" ) : ( gameState == SUDDENDEATH ) ? Engine_LanguageDict()->GetString( "#str_04252" ) : GameTime() );
 	if ( vote != VOTE_NONE ) {
 		hud->SetStateString( "vote", va( "%s (y: %d n: %d)", voteString.c_str(), (int)yesVotes, (int)noVotes ) );
 	} else {
@@ -2805,60 +2805,60 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 	switch ( evt ) {
 		case MSG_SUICIDE:
 			assert( parm1 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04293" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04293" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
 			break;
 		case MSG_KILLED:
 			assert( parm1 >= 0 && parm2 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04292" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04292" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
 			break;
 		case MSG_KILLEDTEAM:
 			assert( parm1 >= 0 && parm2 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04291" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04291" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
 			break;
 		case MSG_TELEFRAGGED:
 			assert( parm1 >= 0 && parm2 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04290" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04290" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
 			break;
 		case MSG_DIED:
 			assert( parm1 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04289" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04289" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
 			break;
 		case MSG_VOTE:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04288" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04288" ) );
 			break;
 		case MSG_SUDDENDEATH:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04287" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04287" ) );
 			break;
 		case MSG_FORCEREADY:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04286" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04286" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
 			if ( gameLocal.entities[ parm1 ] && gameLocal.entities[ parm1 ]->IsType( idPlayer::Type ) ) {
 				static_cast< idPlayer * >( gameLocal.entities[ parm1 ] )->forcedReady = true;
 			}
 			break;
 		case MSG_JOINEDSPEC:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04285" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04285" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
 			break;
 		case MSG_TIMELIMIT:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04284" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04284" ) );
 			break;
 		case MSG_FRAGLIMIT:
 			if ( gameLocal.gameType == GAME_LASTMAN ) {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04283" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_04283" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
 			} else if ( IsGametypeTeamBased() ) { /* CTF */
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04282" ), gameLocal.userInfo[ parm1 ].GetString( "ui_team" ) );
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_04282" ), gameLocal.userInfo[ parm1 ].GetString( "ui_team" ) );
 			} else {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04281" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_04281" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
 			}
 			break;
 		case MSG_JOINTEAM:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04280" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), parm2 ? common->GetLanguageDict()->GetString( "#str_02500" ) : common->GetLanguageDict()->GetString( "#str_02499" ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_04280" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), parm2 ? Engine_LanguageDict()->GetString( "#str_02500" ) : Engine_LanguageDict()->GetString( "#str_02499" ) );
 			break;
 		case MSG_HOLYSHIT:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_06732" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_06732" ) );
 			break;
 #ifdef CTF
 		case MSG_POINTLIMIT:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_11100" ), parm1 ? common->GetLanguageDict()->GetString( "#str_11110" ) : common->GetLanguageDict()->GetString( "#str_11111"  ) );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_11100" ), parm1 ? Engine_LanguageDict()->GetString( "#str_11110" ) : Engine_LanguageDict()->GetString( "#str_11111"  ) );
 			break;
 
 		case MSG_FLAGTAKEN :
@@ -2869,9 +2869,9 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 				break;
 
 			if ( gameLocal.GetLocalPlayer()->team != parm1 ) {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_11101" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// your team
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_11101" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// your team
 			} else {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_11102" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// enemy
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_11102" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// enemy
 			}
 			break;
 
@@ -2880,9 +2880,9 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 				break;
 
 			if ( gameLocal.GetLocalPlayer()->team != parm1 ) {
-				AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_11103" ) );	// your team
+				AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_11103" ) );	// your team
 			} else {
-				AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_11104" ) );	// enemy
+				AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_11104" ) );	// enemy
 			}
 			break;
 
@@ -2892,12 +2892,12 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 
 			if ( parm2 >= 0 && parm2 < MAX_CLIENTS ) {
 				if ( gameLocal.GetLocalPlayer()->team != parm1 ) {
-					AddChatLine( common->GetLanguageDict()->GetString( "#str_11120" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// your team
+					AddChatLine( Engine_LanguageDict()->GetString( "#str_11120" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// your team
 				} else {
-					AddChatLine( common->GetLanguageDict()->GetString( "#str_11121" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// enemy
+					AddChatLine( Engine_LanguageDict()->GetString( "#str_11121" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// enemy
 				}
 			} else {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_11105" ), parm1 ? common->GetLanguageDict()->GetString( "#str_11110" ) : common->GetLanguageDict()->GetString( "#str_11111" ) );
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_11105" ), parm1 ? Engine_LanguageDict()->GetString( "#str_11110" ) : Engine_LanguageDict()->GetString( "#str_11111" ) );
 			}
 			break;
 
@@ -2909,16 +2909,16 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 				break;
 
 			if ( gameLocal.GetLocalPlayer()->team != parm1 ) {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_11122" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// your team
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_11122" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// your team
 			} else {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_11123" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// enemy
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_11123" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );	// enemy
 			}
 
-//			AddChatLine( common->GetLanguageDict()->GetString( "#str_11106" ), parm1 ? common->GetLanguageDict()->GetString( "#str_11110" ) : common->GetLanguageDict()->GetString( "#str_11111" ) );
+//			AddChatLine( Engine_LanguageDict()->GetString( "#str_11106" ), parm1 ? Engine_LanguageDict()->GetString( "#str_11110" ) : Engine_LanguageDict()->GetString( "#str_11111" ) );
 			break;
 
 		case MSG_SCOREUPDATE:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_11107" ), parm1, parm2 );
+			AddChatLine( Engine_LanguageDict()->GetString( "#str_11107" ), parm1, parm2 );
 			break;
 #endif
 		default:
@@ -3239,7 +3239,7 @@ void idMultiplayerGame::ClientStartVote( int clientNum, const char *_voteString 
 	}
 
 	voteString = _voteString;
-	AddChatLine( common->GetLanguageDict()->GetString( "#str_04279" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) );
+	AddChatLine( Engine_LanguageDict()->GetString( "#str_04279" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) );
 	gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
 	if ( clientNum == gameLocal.localClientNum ) {
 		voted = true;
@@ -3279,14 +3279,14 @@ void idMultiplayerGame::ClientUpdateVote( vote_result_t status, int yesCount, in
 
 	switch ( status ) {
 		case VOTE_FAILED:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04278" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04278" ) );
 			gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_FAILED ] );
 			if ( gameLocal.isClient ) {
 				vote = VOTE_NONE;
 			}
 			break;
 		case VOTE_PASSED:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04277" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04277" ) );
 			gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_PASSED ] );
 			break;
 		case VOTE_RESET:
@@ -3295,7 +3295,7 @@ void idMultiplayerGame::ClientUpdateVote( vote_result_t status, int yesCount, in
 			}
 			break;
 		case VOTE_ABORTED:
-			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04276" ) );
+			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04276" ) );
 			if ( gameLocal.isClient ) {
 				vote = VOTE_NONE;
 			}
@@ -3349,12 +3349,12 @@ void idMultiplayerGame::CastVote( int clientNum, bool castVote ) {
 
 	// sanity
 	if ( vote == VOTE_NONE ) {
-		gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04275" ) );
+		gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04275" ) );
 		common->DPrintf( "client %d: cast vote while no vote in progress\n", clientNum );
 		return;
 	}
 	if ( playerState[ clientNum ].vote != PLAYER_VOTE_WAIT ) {
-		gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04274" ) );
+		gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04274" ) );
 		common->DPrintf( "client %d: cast vote - vote %d != PLAYER_VOTE_WAIT\n", clientNum, playerState[ clientNum ].vote );
 		return;
 	}
@@ -3388,48 +3388,48 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 
 	// sanity checks - setup the vote
 	if ( vote != VOTE_NONE ) {
-		gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04273" ) );
+		gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04273" ) );
 		common->DPrintf( "client %d: called vote while voting already in progress - ignored\n", clientNum );
 		return;
 	}
 	switch ( voteIndex ) {
 		case VOTE_RESTART:
 			ServerStartVote( clientNum, voteIndex, "" );
-			ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_04271" ) );
+			ClientStartVote( clientNum, Engine_LanguageDict()->GetString( "#str_04271" ) );
 			break;
 		case VOTE_NEXTMAP:
 			ServerStartVote( clientNum, voteIndex, "" );
-			ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_04272" ) );
+			ClientStartVote( clientNum, Engine_LanguageDict()->GetString( "#str_04272" ) );
 			break;
 		case VOTE_TIMELIMIT:
 			vote_timeLimit = strtol( value, NULL, 10 );
 			if ( vote_timeLimit == gameLocal.serverInfo.GetInt( "si_timeLimit" ) ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04270" ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04270" ) );
 				common->DPrintf( "client %d: already at the voted Time Limit\n", clientNum );
 				return;
 			}
 			if ( vote_timeLimit < si_timeLimit.GetMinValue() || vote_timeLimit > si_timeLimit.GetMaxValue() ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04269" ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04269" ) );
 				common->DPrintf( "client %d: timelimit value out of range for vote: %s\n", clientNum, value );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, value );
-			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04268" ), vote_timeLimit ) );
+			ClientStartVote( clientNum, va( Engine_LanguageDict()->GetString( "#str_04268" ), vote_timeLimit ) );
 			break;
 		case VOTE_FRAGLIMIT:
 			vote_fragLimit = strtol( value, NULL, 10 );
 			if ( vote_fragLimit == gameLocal.serverInfo.GetInt( "si_fragLimit" ) ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04267" ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04267" ) );
 				common->DPrintf( "client %d: already at the voted Frag Limit\n", clientNum );
 				return;
 			}
 			if ( vote_fragLimit < si_fragLimit.GetMinValue() || vote_fragLimit > si_fragLimit.GetMaxValue() ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04266" ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04266" ) );
 				common->DPrintf( "client %d: fraglimit value out of range for vote: %s\n", clientNum, value );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, value );
-			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04303" ), gameLocal.gameType == GAME_LASTMAN ? common->GetLanguageDict()->GetString( "#str_04264" ) : common->GetLanguageDict()->GetString( "#str_04265" ), vote_fragLimit ) );
+			ClientStartVote( clientNum, va( Engine_LanguageDict()->GetString( "#str_04303" ), gameLocal.gameType == GAME_LASTMAN ? Engine_LanguageDict()->GetString( "#str_04264" ) : Engine_LanguageDict()->GetString( "#str_04265" ), vote_fragLimit ) );
 			break;
 		case VOTE_GAMETYPE:
 			vote_gameTypeIndex = strtol( value, NULL, 10 );
@@ -3464,26 +3464,26 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 #endif
 			}*/
 			if ( !idStr::Icmp( value, gameLocal.serverInfo.GetString( "si_gameType" ) ) ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04259" ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04259" ) );
 				common->DPrintf( "client %d: already at the voted Game Type\n", clientNum );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, value );
-			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04258" ), value ) );
+			ClientStartVote( clientNum, va( Engine_LanguageDict()->GetString( "#str_04258" ), value ) );
 			break;
 		case VOTE_KICK:
 			vote_clientNum = strtol( value, NULL, 10 );
 			if ( vote_clientNum == gameLocal.localClientNum ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04257" ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", Engine_LanguageDict()->GetString( "#str_04257" ) );
 				common->DPrintf( "client %d: called kick for the server host\n", clientNum );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, va( "%d", vote_clientNum ) );
-			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04302" ), vote_clientNum, gameLocal.userInfo[ vote_clientNum ].GetString( "ui_name" ) ) );
+			ClientStartVote( clientNum, va( Engine_LanguageDict()->GetString( "#str_04302" ), vote_clientNum, gameLocal.userInfo[ vote_clientNum ].GetString( "ui_name" ) ) );
 			break;
 		case VOTE_MAP: {
 			if ( idStr::FindText( gameLocal.serverInfo.GetString( "si_map" ), value ) != -1 ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", va( common->GetLanguageDict()->GetString( "#str_04295" ), value ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", va( Engine_LanguageDict()->GetString( "#str_04295" ), value ) );
 				common->DPrintf( "client %d: already running the voted map: %s\n", clientNum, value );
 				return;
 			}
@@ -3499,25 +3499,25 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 				}
 			}
 			if ( !haveMap ) {
-				gameLocal.ServerSendChatMessage( clientNum, "server", va( common->GetLanguageDict()->GetString( "#str_04296" ), value ) );
+				gameLocal.ServerSendChatMessage( clientNum, "server", va( Engine_LanguageDict()->GetString( "#str_04296" ), value ) );
 				common->Printf( "client %d: map not found: %s\n", clientNum, value );
 				return;
 			}
 			ServerStartVote( clientNum, voteIndex, value );
-			ClientStartVote( clientNum, va( common->GetLanguageDict()->GetString( "#str_04256" ), common->GetLanguageDict()->GetString( dict ? dict->GetString( "name" ) : value ) ) );
+			ClientStartVote( clientNum, va( Engine_LanguageDict()->GetString( "#str_04256" ), Engine_LanguageDict()->GetString( dict ? dict->GetString( "name" ) : value ) ) );
 			break;
 		}
 		case VOTE_SPECTATORS:
 			if ( gameLocal.serverInfo.GetBool( "si_spectators" ) ) {
 				ServerStartVote( clientNum, voteIndex, "" );
-				ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_04255" ) );
+				ClientStartVote( clientNum, Engine_LanguageDict()->GetString( "#str_04255" ) );
 			} else {
 				ServerStartVote( clientNum, voteIndex, "" );
-				ClientStartVote( clientNum, common->GetLanguageDict()->GetString( "#str_04254" ) );
+				ClientStartVote( clientNum, Engine_LanguageDict()->GetString( "#str_04254" ) );
 			}
 			break;
 		default:
-			gameLocal.ServerSendChatMessage( clientNum, "server", va( common->GetLanguageDict()->GetString( "#str_04297" ), (int)voteIndex ) );
+			gameLocal.ServerSendChatMessage( clientNum, "server", va( Engine_LanguageDict()->GetString( "#str_04297" ), (int)voteIndex ) );
 			common->DPrintf( "client %d: unknown vote index %d\n", clientNum, voteIndex );
 	}
 }
@@ -3834,7 +3834,7 @@ void idMultiplayerGame::ToggleSpectate( void ) {
 		if ( gameLocal.serverInfo.GetBool( "si_spectators" ) ) {
 			cvarSystem->SetCVarString( "ui_spectate", "Spectate" );
 		} else {
-			gameLocal.mpGame.AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_06747" ) );
+			gameLocal.mpGame.AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_06747" ) );
 		}
 	}
 }
@@ -3888,7 +3888,7 @@ void idMultiplayerGame::ThrottleUserInfo( void ) {
 		if ( idStr::Icmp( gameLocal.userInfo[ gameLocal.localClientNum ].GetString( ThrottleVars[ i ] ),
 			cvarSystem->GetCVarString( ThrottleVars[ i ] ) ) ) {
 			if ( gameLocal.realClientTime < switchThrottle[ i ] ) {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04299" ), common->GetLanguageDict()->GetString( ThrottleVarsInEnglish[ i ] ), ( switchThrottle[ i ] - gameLocal.time ) / 1000 + 1 );
+				AddChatLine( Engine_LanguageDict()->GetString( "#str_04299" ), Engine_LanguageDict()->GetString( ThrottleVarsInEnglish[ i ] ), ( switchThrottle[ i ] - gameLocal.time ) / 1000 + 1 );
 				cvarSystem->SetCVarString( ThrottleVars[ i ], gameLocal.userInfo[ gameLocal.localClientNum ].GetString( ThrottleVars[ i ] ) );
 			} else {
 				switchThrottle[ i ] = gameLocal.time + ThrottleDelay[ i ] * 1000;
@@ -3919,7 +3919,7 @@ void idMultiplayerGame::EnterGame( int clientNum ) {
 		playerState[ clientNum ].ingame = true;
 		if ( gameLocal.isMultiplayer ) {
 			// can't use PrintMessageEvent as clients don't know the nickname yet
-			gameLocal.ServerSendChatMessage( -1, common->GetLanguageDict()->GetString( "#str_02047" ), va( common->GetLanguageDict()->GetString( "#str_07177" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) ) );
+			gameLocal.ServerSendChatMessage( -1, Engine_LanguageDict()->GetString( "#str_02047" ), va( Engine_LanguageDict()->GetString( "#str_07177" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) ) );
 		}
 	}
 }

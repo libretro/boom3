@@ -1544,3 +1544,12 @@ bool idAI::PredictTrajectory( const idVec3 &firePos, const idVec3 &target, float
 	// there is no collision free trajectory
 	return false;
 }
+
+/*
+============
+AI_PathingImageGlobals
+============
+*/
+void AI_PathingImageGlobals( void ) {
+	Mem_GameGlobal( &pathNodeAllocator, sizeof( pathNodeAllocator ) );
+}

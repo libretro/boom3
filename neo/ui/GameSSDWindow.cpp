@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/GameSSDWindow.h"
+#include "framework/EngineCalls.h"
 
 #define Z_NEAR 100.0f
 #define Z_FAR  4000.0f
@@ -2245,4 +2246,19 @@ void idGameSSDWindow::PlaySound(const char* sound) {
 	if(currentSound >= MAX_SOUND_CHANNEL) {
 		currentSound = 0;
 	}
+}
+
+/*
+================
+idGameSSDWindow::ImageGlobals
+================
+*/
+void idGameSSDWindow::ImageGlobals( void ) {
+	Mem_GameGlobal( SSDAsteroid::asteroidPool, sizeof( SSDAsteroid::asteroidPool ) );
+	Mem_GameGlobal( SSDAstronaut::astronautPool, sizeof( SSDAstronaut::astronautPool ) );
+	Mem_GameGlobal( SSDExplosion::explosionPool, sizeof( SSDExplosion::explosionPool ) );
+	Mem_GameGlobal( SSDPoints::pointsPool, sizeof( SSDPoints::pointsPool ) );
+	Mem_GameGlobal( SSDProjectile::projectilePool, sizeof( SSDProjectile::projectilePool ) );
+	Mem_GameGlobal( SSDPowerup::powerupPool, sizeof( SSDPowerup::powerupPool ) );
+	Mem_GameGlobal( &random, sizeof( random ) );
 }

@@ -1408,8 +1408,8 @@ void FullscreenFX_DoubleVision::Initialize() {
 	if ( !declManager->FindMaterial( "textures/smf/doubleVision", false ) ) {
 		// only Resurrection of Evil has it in its data
 		idDecl *made = declManager->CreateNewDecl( DECL_MATERIAL, "textures/smf/doubleVision", "materials/_doublevision.mtr" );
-		made->SetText( "material textures/smf/doubleVision { sort gui noshadows { blend blend map _currentRender colored } }" );
-		made->Invalidate();
+		Mem_EngineCall( made )->SetText( "material textures/smf/doubleVision { sort gui noshadows { blend blend map _currentRender colored } }" );
+		Mem_EngineCall( made )->Invalidate();
 	}
 	material = declManager->FindMaterial( "textures/smf/doubleVision" );
 }

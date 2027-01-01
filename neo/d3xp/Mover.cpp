@@ -5948,3 +5948,12 @@ void idRiser::Event_Activate( idEntity *activator ) {
 		physicsObj.SetLinearExtrapolation( EXTRAPOLATION_LINEAR, gameLocal.slow.time, time * 1000, physicsObj.GetOrigin(), delta, vec3_origin );
 	}
 }
+
+/*
+================
+idQuake4Tram::ImageGlobals
+================
+*/
+void idQuake4Tram::ImageGlobals( void ) {
+	Mem_GameGlobal( &quake4Trams, sizeof( quake4Trams ) );
+}

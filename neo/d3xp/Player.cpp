@@ -821,7 +821,7 @@ void idInventory::AddPickupName( const char *name, const char *icon, idPlayer* o
 		idItemInfo &info = pickupItemNames.Alloc();
 
 		if ( idStr::Cmpn( name, STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 ) {
-			info.name = common->GetLanguageDict()->GetString( name );
+			info.name = Engine_LanguageDict()->GetString( name );
 		} else {
 			info.name = name;
 		}
@@ -1892,7 +1892,7 @@ void idPlayer::Spawn( void ) {
 		for ( int i = 0; i < inventory.emails.Num(); i++ ) {
 			GetPDA()->AddEmail( inventory.emails[i] );
 		}
-		GetPDA()->SetSecurity( common->GetLanguageDict()->GetString( "#str_00066" ) );
+		GetPDA()->SetSecurity( Engine_LanguageDict()->GetString( "#str_00066" ) );
 	}
 
 	if ( gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
@@ -2229,7 +2229,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 
 	// (not for a savestate: that is the frontend's to tell, if at all)
 	if ( !retro_savestate_active && hud ) {
-		hud->SetStateString( "message", common->GetLanguageDict()->GetString( "#str_02916" ) );
+		hud->SetStateString( "message", Engine_LanguageDict()->GetString( "#str_02916" ) );
 		hud->HandleNamedEvent( "Message" );
 	}
 
@@ -3030,7 +3030,7 @@ bool idPlayer::UserInfoChanged( bool canModify ) {
 
 	newready = ( idStr::Icmp( userInfo->GetString( "ui_ready" ), "Ready" ) == 0 );
 	if ( ready != newready && gameLocal.mpGame.GetGameState() == idMultiplayerGame::WARMUP && !wantSpectate ) {
-		gameLocal.mpGame.AddChatLine( common->GetLanguageDict()->GetString( "#str_07180" ), userInfo->GetString( "ui_name" ), newready ? common->GetLanguageDict()->GetString( "#str_04300" ) : common->GetLanguageDict()->GetString( "#str_04301" ) );
+		gameLocal.mpGame.AddChatLine( Engine_LanguageDict()->GetString( "#str_07180" ), userInfo->GetString( "ui_name" ), newready ? Engine_LanguageDict()->GetString( "#str_04300" ) : Engine_LanguageDict()->GetString( "#str_04301" ) );
 	}
 	ready = newready;
 	team = ( idStr::Icmp( userInfo->GetString( "ui_team" ), "Blue" ) == 0 );
@@ -3206,7 +3206,7 @@ void idPlayer::UpdateHudQuake4( idUserInterface *_hud ) {
 		_hud->SetStateInt( va( "weapon%d_index", i ), count++ );
 		_hud->SetStateString( va( "weapon%d_icon", i ), def->GetString( "mtr_icon" ) );
 		if ( i == idealWeapon ) {
-			_hud->SetStateString( "weaponname", common->GetLanguageDict()->GetString( def->GetString( "inv_name" ) ) );
+			_hud->SetStateString( "weaponname", Engine_LanguageDict()->GetString( def->GetString( "inv_name" ) ) );
 		}
 	}
 	_hud->SetStateInt( "weaponcount", count );
@@ -4201,7 +4201,7 @@ bool idPlayer::GiveInventoryItem( idDict *item ) {
 	idItemInfo info;
 	const char* itemName = item->GetString( "inv_name" );
 	if ( idStr::Cmpn( itemName, STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 ) {
-		info.name = common->GetLanguageDict()->GetString( itemName );
+		info.name = Engine_LanguageDict()->GetString( itemName );
 	} else {
 		info.name = itemName;
 	}
@@ -4483,7 +4483,7 @@ void idPlayer::RemoveInventoryItem( const char *name ) {
 
 	//Hack for localization
 	if(!idStr::Icmp(name, "Pwr Cell")) {
-		name = common->GetLanguageDict()->GetString( "#str_00101056" );
+		name = Engine_LanguageDict()->GetString( "#str_00101056" );
 	}
 	idDict *item = FindInventoryItem(name);
 	if ( item ) {
@@ -5436,7 +5436,7 @@ void idPlayer::UpdateLocation( void ) {
 		if ( locationEntity ) {
 			hud->SetStateString( "location", locationEntity->GetLocation() );
 		} else {
-			hud->SetStateString( "location", common->GetLanguageDict()->GetString( "#str_02911" ) );
+			hud->SetStateString( "location", Engine_LanguageDict()->GetString( "#str_02911" ) );
 		}
 	}
 }
@@ -5742,7 +5742,7 @@ void idPlayer::UpdateFocus( void ) {
 		if ( focusCharacter ) {
 			hud->SetStateString( "npc", focusCharacter->spawnArgs.GetString( "npc_name", "Joe" ) );
 			//Use to code to update the npc action string to fix bug 1159
-			hud->SetStateString( "npc_action", common->GetLanguageDict()->GetString( "#str_02036" ));
+			hud->SetStateString( "npc_action", Engine_LanguageDict()->GetString( "#str_02036" ));
 			hud->HandleNamedEvent( "showNPC" );
 			// HideTip();
 			// HideObjective();
@@ -6534,7 +6534,7 @@ void idPlayer::UpdatePDAInfo( bool updatePDASel ) {
 		const char *security = pda->GetSecurity();
 		if ( j == currentPDA || (currentPDA == 0 && security && *security ) ) {
 			if ( *security == 0 ) {
-				security = common->GetLanguageDict()->GetString( "#str_00066" );
+				security = Engine_LanguageDict()->GetString( "#str_00066" );
 			}
 			objectiveSystem->SetStateString( "PDASecurityClearance", security );
 		}

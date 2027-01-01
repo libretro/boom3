@@ -41,6 +41,7 @@ idSoundWorldLocal::Init
 ==================
 */
 void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
+	Mem_GameScope();
 	rw = renderWorld;
 	writeDemo = NULL;
 
@@ -113,6 +114,7 @@ idSoundWorldLocal::Shutdown
 ===============
 */
 void idSoundWorldLocal::Shutdown() {
+	Mem_GameScope();
 	int i;
 
 	if ( soundSystemLocal.currentSoundWorld == this ) {
@@ -137,6 +139,7 @@ idSoundWorldLocal::ClearAllSoundEmitters
 ===================
 */
 void idSoundWorldLocal::ClearAllSoundEmitters() {
+	Mem_GameScope();
 	int i;
 
 	for ( i = 0; i < emitters.Num(); i++ ) {
@@ -200,6 +203,7 @@ idSoundWorldLocal::AllocSoundEmitter
 ===================
 */
 idSoundEmitter *idSoundWorldLocal::AllocSoundEmitter() {
+	Mem_GameScope();
 	idSoundEmitterLocal *emitter = AllocLocalSoundEmitter();
 
 	if ( idSoundSystemLocal::s_showStartSound.GetInteger() ) {
@@ -250,6 +254,7 @@ idSoundWorldLocal::ProcessDemoCommand
 ===================
 */
 void idSoundWorldLocal::ProcessDemoCommand( idDemoFile *readDemo ) {
+	Mem_GameScope();
 	int	index;
 	idSoundEmitterLocal	*def;
 
@@ -424,6 +429,7 @@ called once per retro_run from MixFrameFloat/MixFrameS16
 ===================
 */
 void idSoundWorldLocal::MixLoop( int currentSampleTime, int numFrames, float *finalMixBuffer ) {
+	Mem_GameScope();
 	int i, j;
 	idSoundEmitterLocal *sound;
 
@@ -754,6 +760,7 @@ idSoundWorldLocal::PlaceListener
 */
 void idSoundWorldLocal::PlaceListener( const idVec3& origin, const idMat3& axis,
 									const int listenerId, const int gameTime, const idStr& areaName  ) {
+	Mem_GameScope();
 
 	int currentSampleTime;
 
@@ -818,6 +825,7 @@ idSoundWorldLocal::ForegroundUpdate
 ==================
 */
 void idSoundWorldLocal::ForegroundUpdate( int currentSampleTime ) {
+	Mem_GameScope();
 	int j, k;
 	idSoundEmitterLocal	*def;
 
@@ -1052,6 +1060,7 @@ idSoundWorldLocal::ReadFromSaveGame
 ===================
 */
 void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
+	Mem_GameScope();
 	int i, num, handle, listenerId, gameTime, channel;
 	int savedSoundTime, currentSoundTime, soundTimeOffset;
 	idSoundEmitterLocal *def;
@@ -1258,6 +1267,7 @@ idSoundWorldLocal::StopAllSounds
 ===============
 */
 void idSoundWorldLocal::StopAllSounds() {
+	Mem_GameScope();
 
 	for ( int i = 0; i < emitters.Num(); i++ ) {
 		idSoundEmitterLocal * def = emitters[i];
@@ -1337,6 +1347,7 @@ start a music track
 ===============
 */
 void idSoundWorldLocal::PlayShaderDirectly( const char *shaderName, int channel ) {
+	Mem_GameScope();
 
 	if ( localSound && channel == -1 ) {
 		localSound->StopSound( SCHANNEL_ANY );
@@ -2349,6 +2360,7 @@ static const int SND_DSP_VERSION = 6;	// v2..v4 as before; v5: + per-channel bin
 void idSoundWorldLocal::WriteDSPState( idFile *f ) {
 	f->WriteInt( SND_DSP_VERSION );
 	f->WriteInt( playShaderRnd.GetSeed() );
+	reverb.InvalidateDerived();	// as it is once read: two of the same are the same
 	f->WriteInt( (int)sizeof( reverb ) );
 	f->Write( &reverb, sizeof( reverb ) );
 	f->WriteInt( (int)sizeof( enviroFX ) );
@@ -2413,6 +2425,7 @@ void idSoundWorldLocal::WriteDSPState( idFile *f ) {
 }
 
 void idSoundWorldLocal::ReadDSPState( idFile *f ) {
+	Mem_GameScope();
 	int ver = 0, sz = 0;
 	f->ReadInt( ver );
 	if ( ver != SND_DSP_VERSION ) return;

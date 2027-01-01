@@ -40,7 +40,15 @@
  * and from which frame on, and the host exits 3 if any does.  ahead=<n> is a frontend's run-ahead from frame n
  * on: a state, a frame nobody sees or hears, and the state back ahead of
  * every one.  What it prints is to be what a run without it prints.  Both
- * tell what a state and a restore cost.  ahead=<n>,1 is the state alone.
+ * tell what a state and a restore cost.  ahead=<n>,1 is the state alone,
+ * ahead=<n>,0,<k> is k frames ahead, and ahead=<n>,0,<k>,1 has the host
+ * take a whole state on either side of it too, from the second on (the core
+ * gives the first a whole one, whose things are made again in another order),
+ * and exit 3 where the two are not the same.
+ * leads=<n>,<k> is the run-ahead as it is played, and the other way about:
+ * the frame itself is not shown, and the last of the k after it is, for what
+ * it is of the run.  They get that frame's input, so that it is the picture a
+ * run without it has there.
  * unseen=<n> has the core told from frame n on that two of every three
  * frames are not shown, as it is of a run-ahead's own: the third is to be
  * the picture it is without.
@@ -631,8 +639,10 @@ static void write_ppm(const char *path, unsigned w, unsigned h)
 /* states= and ahead= */
 #define STATE_FRAMES 1024
 static int states_at = -1, states_len, states_laps, states_lap;
-static int ahead_from = -1, ahead_state_only;
+static int ahead_from = -1, ahead_state_only, ahead_count = 1, ahead_check;
+static int ahead_context;             /* in a run-ahead's own save or load */
 static int unseen_from = -1;
+static int leads_from = -1, leads_count = 1, leads_running;
 static int states_failed;
 static int state_hidden;              /* a frame that is run and not shown */
 static unsigned long state_picture[STATE_FRAMES][2];   /* the first lap's */
@@ -1110,6 +1120,16 @@ static bool env_cb(unsigned cmd_id, void *data)
          *(int *)data = state_hidden ? RETRO_AV_ENABLE_FAST_SAVESTATES
                : RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
       return true;
+   case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+      if (data)
+         *(int *)data = ahead_context ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+               : RETRO_SAVESTATE_CONTEXT_NORMAL;
+      return true;
+   case RETRO_ENVIRONMENT_GET_EXECUTION_PHASE:
+      if (data)
+         *(int *)data = leads_running || (ahead_from >= 0 && state_hidden)
+               ? RETRO_EXECUTION_PHASE_SPECULATIVE : RETRO_EXECUTION_PHASE_RETAINED;
+      return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
       *(bool *)data = true;
       return true;
@@ -1146,6 +1166,8 @@ int main(int argc, char **argv)
    bool (*r_restore)(const void *, size_t);
    void *state      = NULL;
    size_t state_len = 0;
+   unsigned char *whole = NULL;
+   size_t whole_len = 0;
    double state_ms = 0.0, restore_ms = 0.0, restore_max = 0.0;
    long states_taken = 0, states_restored = 0;
    void (*r_unload)(void);
@@ -1205,10 +1227,12 @@ int main(int argc, char **argv)
          if (states_len > STATE_FRAMES)
             states_len = STATE_FRAMES;
       }
+      else if (!strcmp(argv[i], "leads"))
+         sscanf(eq + 1, "%d,%d", &leads_from, &leads_count);
       else if (!strcmp(argv[i], "unseen"))
          unseen_from = atoi(eq + 1);
       else if (!strcmp(argv[i], "ahead"))
-         sscanf(eq + 1, "%d,%d", &ahead_from, &ahead_state_only);
+         sscanf(eq + 1, "%d,%d,%d,%d", &ahead_from, &ahead_state_only, &ahead_count, &ahead_check);
       else if (!strcmp(argv[i], "wander"))
          sscanf(eq + 1, "%d,%u", &wander_from, &wander_seed);
       else if (!strcmp(argv[i], "stick"))
@@ -1322,9 +1346,21 @@ int main(int argc, char **argv)
          if (     (states_at >= 0 && !states_lap && frame_index == states_at)
                || (ahead_from >= 0 && frame_index >= ahead_from))
          {
-            double t = slow_now();
-            state_len = r_state_size();
-            state     = realloc(state, state_len + 1);
+            double t;
+            if (ahead_from >= 0 && ahead_check && frame_index > ahead_from)
+            {
+               whole_len = r_state_size();
+               whole     = realloc(whole, whole_len + 1);
+               if (!r_state(whole, whole_len))
+                  return 3;
+            }
+            ahead_context = ahead_from >= 0;
+            t = slow_now();
+            if (!ahead_context || !state_len)
+            {
+               state_len = r_state_size();
+               state     = realloc(state, state_len + 1);
+            }
             if (!r_state(state, state_len))
             {
                fprintf(stderr, "vk_host: no state ahead of frame %d\n", frame_index);
@@ -1332,6 +1368,7 @@ int main(int argc, char **argv)
             }
             state_ms += slow_now() - t;
             states_taken++;
+            ahead_context = 0;
          }
          if (     (ahead_from >= 0 && frame_index >= ahead_from && !ahead_state_only)
                || (states_at >= 0 && states_laps > 0 && frame_index == states_at + states_len))
@@ -1339,10 +1376,13 @@ int main(int argc, char **argv)
             double t;
             if (ahead_from >= 0)
             {
+               int k;
                state_hidden = 1;
-               r_run();
+               for (k = 0; k < ahead_count; k++)
+                  r_run();
                state_hidden = 0;
             }
+            ahead_context = ahead_from >= 0;
             t = slow_now();
             if (!r_restore(state, state_len))
             {
@@ -1353,6 +1393,41 @@ int main(int argc, char **argv)
             restore_ms += t;
             restore_max = t > restore_max ? t : restore_max;
             states_restored++;
+            ahead_context = 0;
+            if (ahead_from >= 0 && ahead_check && frame_index > ahead_from)
+            {
+               size_t len = r_state_size(), at = 0;
+               unsigned char *now = malloc(len + 1);
+               if (!r_state(now, len))
+                  return 3;
+               while (at < len && at < whole_len && now[at] == whole[at])
+                  at++;
+               if (at < len || at < whole_len)
+               {
+                  if (!states_failed)
+                     printf("frame %d: %lu bytes of state, %lu after running ahead, not the same from %lu\n",
+                           frame_index, (unsigned long)whole_len, (unsigned long)len, (unsigned long)at);
+                  states_failed++;
+                  if (getenv("VK_HOST_STATES") && states_failed == 1)
+                  {
+                     char name[1024];
+                     FILE *f;
+                     sprintf(name, "%.1000s_a", getenv("VK_HOST_STATES"));
+                     if ((f = fopen(name, "wb")))
+                     {
+                        fwrite(whole, 1, whole_len, f);
+                        fclose(f);
+                     }
+                     sprintf(name, "%.1000s_b", getenv("VK_HOST_STATES"));
+                     if ((f = fopen(name, "wb")))
+                     {
+                        fwrite(now, 1, len, f);
+                        fclose(f);
+                     }
+                  }
+               }
+               free(now);
+            }
             if (states_at >= 0)
             {
                if (states_lap)
@@ -1372,7 +1447,51 @@ int main(int argc, char **argv)
          }
          state_hidden = unseen_from >= 0 && frame_index >= unseen_from
                && (frame_index - unseen_from) % 3 != 2;
-         r_run();
+         if (leads_from >= 0 && frame_index >= leads_from)
+         {
+            const int now = frame_index;
+            double t;
+            state_hidden = 1;
+            r_run();
+            ahead_context = 1;
+            if (!state_len)
+            {
+               state_len = r_state_size();
+               state     = realloc(state, state_len + 1);
+            }
+            t = slow_now();
+            if (!r_state(state, state_len))
+            {
+               fprintf(stderr, "vk_host: no state after frame %d\n", now);
+               return 3;
+            }
+            state_ms += slow_now() - t;
+            states_taken++;
+            ahead_context = 0;
+            leads_running = 1;
+            while (frame_index < now + leads_count)
+            {
+               frame_index++;
+               state_hidden = frame_index < now + leads_count;
+               r_run();
+            }
+            leads_running = 0;
+            frame_index   = now;
+            ahead_context = 1;
+            t = slow_now();
+            if (!r_restore(state, state_len))
+            {
+               fprintf(stderr, "vk_host: the state was refused after frame %d\n", now);
+               return 3;
+            }
+            t = slow_now() - t;
+            restore_ms += t;
+            restore_max = t > restore_max ? t : restore_max;
+            states_restored++;
+            ahead_context = 0;
+         }
+         else
+            r_run();
          state_hidden = 0;
          if (slow_ms > 0.0)
          {
@@ -1404,7 +1523,7 @@ int main(int argc, char **argv)
       free_device();
       if (states_failed)
       {
-         fprintf(stderr, "vk_host: a restored state did not go on as it was\n");
+         fprintf(stderr, "vk_host: a restored state did not go on as it was, %d times\n", states_failed);
          return 3;
       }
       if (draw_path_pipelines < 0)

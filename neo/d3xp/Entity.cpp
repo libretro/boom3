@@ -510,7 +510,7 @@ void idEntity::FixupLocalizedStrings() {
 	for ( int i = 0; i < spawnArgs.GetNumKeyVals(); i++ ) {
 		const idKeyValue *kv = spawnArgs.GetKeyVal( i );
 		if ( idStr::Cmpn( kv->GetValue(), STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 ){
-			spawnArgs.Set( kv->GetKey(), common->GetLanguageDict()->GetString( kv->GetValue() ) );
+			spawnArgs.Set( kv->GetKey(), Engine_LanguageDict()->GetString( kv->GetValue() ) );
 		}
 	}
 }

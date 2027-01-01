@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/SimpleWindow.h"
+#include "framework/EngineCalls.h"
 
 idSimpleWindow::idSimpleWindow(idWindow *win) {
 	gui = win->GetGui();

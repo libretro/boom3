@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/MapFile.h"
 #include "framework/Session_local.h"
+#include "sound/snd_local.h"
 #if defined(BOOM3_VR)
 #include "renderer/vr.h"
 #endif
@@ -339,6 +340,7 @@ idSessionLocal::Clear
 */
 void idSessionLocal::Clear() {
 
+	imageKept = false;
 	insideUpdateScreen = false;
 	insideExecuteMapChange = false;
 
@@ -1385,6 +1387,8 @@ void idSessionLocal::TimeCmdDemo( const char *demoName ) {
 	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / 60, sec );
 }
 
+static idFile_Memory sess_image( "image" );		// what ImageSave puts away by way of a file
+
 /*
 ===============
 idSessionLocal::UnloadMap
@@ -1395,6 +1399,8 @@ Exits with mapSpawned = false
 ===============
 */
 void idSessionLocal::UnloadMap() {
+	ImageDrop();
+	sess_image.Clear( true );
 	StopPlayingRenderDemo();
 
 	// end the current map in the game
@@ -2908,6 +2914,11 @@ idSessionLocal::ProcessEvent
 ===============
 */
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
+	// (a menu does things that are not undone, and the console is not put back)
+	if ( imageKept && ( guiActive || console->Active() ) ) {
+		return true;
+	}
+
 	// hitting escape anywhere brings up the menu
 	// DG: but shift-escape should bring up console instead so ignore that
 	if ( !guiActive && event->evType == SE_KEY && event->evValue2 == 1
@@ -2934,7 +2945,7 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 	}
 
 	// let the pull-down console take it if desired
-	if ( console->ProcessEvent( event, false ) ) {
+	if ( !imageKept && console->ProcessEvent( event, false ) ) {
 		return true;
 	}
 
@@ -3635,9 +3646,108 @@ static const char *Session_CreditsCommand( const char *menuCommand ) {
 }
 
 /*
-================
+===============
+idSessionLocal::ImageSave
+===============
+*/
+bool idSessionLocal::ImageSave( void ) {
+	static bool named;
+
+	ImageDrop();
+	if ( !mapSpawned || MapLoadInProgress() || loadingSaveGame || savegameFile || msgRunning
+			|| linkGame != LINK_NONE || readDemo || writeDemo || cmdDemoFile || viewMapActive || guiTest ) {
+		return false;
+	}
+	if ( !named ) {
+		game->ImageGlobals();
+		uiManager->ImageGlobals();
+		named = true;
+	}
+
+	sess_image.Clear( false );
+	usercmdGen->WriteToSavestate( &sess_image );
+
+	image.ticNumber = com_ticNumber;
+	image.ticPhase = Com_GetTicPhase();
+	image.latchedTicNumber = latchedTicNumber;
+	image.lastGameTic = lastGameTic;
+	image.timeHitch = timeHitch;
+	image.logIndex = logIndex;
+	image.statIndex = statIndex;
+	image.syncNextGameFrame = syncNextGameFrame;
+	image.wipeMaterial = wipeMaterial;
+	image.wipeStartTime = wipeStartTime;
+	image.wipeStopTime = wipeStopTime;
+	image.wipeHold = wipeHold;
+
+	if ( !Mem_GameImageSave() ) {
+		return false;
+	}
+	renderSystem->ImageSave();
+	soundSystemLocal.ImageSave();
+	cmdSystem->ImageSave();
+	imageKept = true;
+	return true;
+}
+
+/*
+===============
+idSessionLocal::ImageRestore
+===============
+*/
+bool idSessionLocal::ImageRestore( void ) {
+	if ( !imageKept ) {
+		return false;
+	}
+	imageKept = false;
+
+	Com_SetTicNumber( image.ticNumber );
+	Com_SetTicPhase( image.ticPhase );
+	latchedTicNumber = image.latchedTicNumber;
+	lastGameTic = image.lastGameTic;
+	timeHitch = image.timeHitch;
+	logIndex = image.logIndex;
+	statIndex = image.statIndex;
+	syncNextGameFrame = image.syncNextGameFrame;
+	wipeMaterial = image.wipeMaterial;
+	wipeStartTime = image.wipeStartTime;
+	wipeStopTime = image.wipeStopTime;
+	wipeHold = image.wipeHold;
+
+	// the game first: the rest points into it
+	Mem_GameImageRestore();
+	Mem_GameImageDrop();
+	renderSystem->ImageRestore();
+	soundSystemLocal.ImageRestore();
+	game->ImageDone( true );
+	cmdSystem->ImageRestore();
+
+	idFile_Memory from( "image", (const char *)sess_image.GetDataPtr(), sess_image.Length() );
+	usercmdGen->ReadFromSavestate( &from );
+	return true;
+}
+
+/*
+===============
+idSessionLocal::ImageDrop
+===============
+*/
+void idSessionLocal::ImageDrop( void ) {
+	if ( !imageKept ) {
+		return;
+	}
+	imageKept = false;
+	Mem_GameImageDrop();
+	renderSystem->ImageDrop();
+	soundSystemLocal.ImageDrop();
+	game->ImageDone( false );
+	cmdSystem->ImageDrop();
+}
+
+/*
+===============
 idSessionLocal::RunGameTic
-================
+===============
 */
 void idSessionLocal::RunGameTic() {
 	logCmd_t	logCmd;
@@ -3706,7 +3816,7 @@ void idSessionLocal::RunGameTic() {
 
 	syncNextGameFrame = ret.syncNextGameFrame;
 
-	if ( ret.sessionCommand[0] ) {
+	if ( ret.sessionCommand[0] && !imageKept ) {
 		idCmdArgs args;
 
 		args.TokenizeString( ret.sessionCommand, false );

@@ -61,7 +61,7 @@ idSessionLocal::StartMainMenu
 ==============
 */
 void idSessionLocal::StartMenu( bool playIntro ) {
-	if ( guiActive == guiMainMenu ) {
+	if ( guiActive == guiMainMenu || imageKept ) {
 		return;
 	}
 
@@ -133,6 +133,9 @@ idSessionLocal::SetGUI
 =================
 */
 void idSessionLocal::SetGUI( idUserInterface *gui, HandleGuiCommand_t handle ) {
+	if ( gui && imageKept ) {
+		return;
+	}
 	guiActive = gui;
 	guiHandle = handle;
 	if ( guiMsgRestore ) {
@@ -1368,6 +1371,9 @@ void idSessionLocal::GuiFrameEvents() {
 		usercmdGen->InhibitUsercmd( INHIBIT_SESSION, false );
 	}
 
+	if ( imageKept ) {
+		return;
+	}
 	if ( guiTest ) {
 		gui = guiTest;
 	} else if ( guiActive ) {

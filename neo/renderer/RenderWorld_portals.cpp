@@ -1006,6 +1006,11 @@ void		idRenderWorldLocal::SetPortalState( qhandle_t portal, int blockTypes ) {
 	if ( old == blockTypes ) {
 		return;
 	}
+	if ( imageKept ) {
+		imagePortal_t &was = imagePortals.Alloc();
+		was.portal = portal;
+		was.blockingBits = old;
+	}
 	doublePortals[portal-1].blockingBits = blockTypes;
 
 	// leave the connectedAreaGroup the same on one side,

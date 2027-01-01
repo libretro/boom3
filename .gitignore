@@ -29,6 +29,8 @@ boom3_libretro_android.so
 /tools/egl_host/egl_host
 /tools/egl_host/ppmdiff
 /tools/vk_host/vk_host
+/tools/game_arena/game_arena_test
+/tools/game_arena/game_arena_test.exe
 /tools/link_host/link_host
 /tools/renderer_switch/renderer_switch
 /tools/renderer_switch/*.so

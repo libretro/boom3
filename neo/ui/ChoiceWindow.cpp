@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/ChoiceWindow.h"
+#include "framework/EngineCalls.h"
 
 /*
 ============
@@ -293,7 +294,7 @@ void idChoiceWindow::UpdateChoicesAndVals( void ) {
 				if ( token == ";" ) {
 					if ( str2.Length() ) {
 						str2.StripTrailingWhitespace();
-						str2 = common->GetLanguageDict()->GetString( str2 );
+						str2 = Engine_LanguageDict()->GetString( str2 );
 						choices.Append(str2);
 						str2 = "";
 					}

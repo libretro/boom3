@@ -47,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "tools/guied/GEWindowWrapper.h"
 
 #include "ui/Window.h"
+#include "framework/EngineCalls.h"
 
 bool idWindow::registerIsTemporary[MAX_EXPRESSION_REGISTERS];		// statics to assist during parsing
 //float idWindow::shaderRegisters[MAX_EXPRESSION_REGISTERS];

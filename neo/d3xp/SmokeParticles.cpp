@@ -79,7 +79,7 @@ void idSmokeParticles::Init( void ) {
 	renderEntity.shaderParms[ SHADERPARM_BLUE ]		= 1;
 	renderEntity.shaderParms[3] = 1;
 
-	renderEntity.hModel = renderModelManager->AllocModel();
+	renderEntity.hModel = Game_AllocModel();
 	renderEntity.hModel->InitEmpty( smokeParticle_SnapshotName );
 
 	// we certainly don't want particle shadows
@@ -110,7 +110,7 @@ void idSmokeParticles::Shutdown( void ) {
 		renderEntityHandle = -1;
 	}
 	if ( renderEntity.hModel != NULL ) {
-		renderModelManager->FreeModel( renderEntity.hModel );
+		Game_FreeModel( renderEntity.hModel );
 		renderEntity.hModel = NULL;
 	}
 	initialized = false;

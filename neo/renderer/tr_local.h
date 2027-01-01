@@ -764,6 +764,9 @@ public:
 	virtual int				GetScreenHeight( void ) const;
 	virtual idRenderWorld *	AllocRenderWorld( void );
 	virtual void			FreeRenderWorld( idRenderWorld *rw );
+	virtual void			ImageSave( void );
+	virtual void			ImageRestore( void );
+	virtual void			ImageDrop( void );
 	virtual void			BeginLevelLoad( void );
 	virtual void			EndLevelLoad( void );
 	virtual void			EndLevelLoadStart( void );
@@ -836,6 +839,7 @@ public:
 	float					sortOffset;				// for determinist sorting of equal sort materials
 
 	idList<idRenderWorldLocal*>worlds;
+	bool					imageKept;			// see ImageSave
 
 	idRenderWorldLocal *	primaryWorld;
 	renderView_t			primaryRenderView;

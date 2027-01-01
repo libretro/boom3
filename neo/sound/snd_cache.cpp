@@ -166,6 +166,7 @@ Adds a sound object to the cache and returns a handle for it.
 ===================
 */
 idSoundSample *idSoundCache::FindSound( const idStr& filename, bool loadOnDemandOnly ) {
+	Mem_EngineScope();
 	idStr fname;
 
 	fname = filename;
@@ -363,6 +364,7 @@ loads the sample a second time.
 ====================
 */
 void idSoundCache::LoadPending( idSoundSample *sample ) {
+	Mem_EngineScope();
 	int ahead = levelLoadCursor;
 
 	while ( !sample->FinishLoad( false ) ) {
@@ -453,6 +455,7 @@ As LoadPending. A loop that is not done with none left to do is done here too.
 ====================
 */
 void idSoundCache::LoadLoop( idSoundSample *sample ) {
+	Mem_EngineScope();
 	int ahead = levelLoopCursor;
 
 	while ( !sample->FinishLoop( false ) ) {
@@ -577,6 +580,7 @@ resident before gameplay proper instead of hitching one by one.
 ====================
 */
 void idSoundCache::DrainPending() {
+	Mem_EngineScope();
 	for ( int i = 0 ; i < listCache.Num() ; i++ ) {
 		idSoundSample *sample = listCache[ i ];
 		if ( sample && sample->purged && sample->levelLoadReferenced ) {
@@ -764,6 +768,7 @@ path rather than retrying every query.
 ===================
 */
 void idSoundSample::EnsureAmplitudeData( int upTo ) {
+	Mem_EngineScope();
 	static const int CHUNK = 4096;		// a multiple of the table's 512
 	float buf[CHUNK];
 
@@ -827,6 +832,7 @@ idSoundSample::MakeDefault
 ===================
 */
 void idSoundSample::MakeDefault( void ) {
+	Mem_EngineScope();
 	int		i;
 	float	v;
 	int		sample;
@@ -978,6 +984,7 @@ of the plain ones; idWaveFile has a go at it then.
 ===================
 */
 bool idSoundSample::LoadWAV( void ) {
+	Mem_EngineScope();
 	void *fileBuf = NULL;
 	int fileLen = fileSystem->ReadFile( name, &fileBuf, NULL );
 	wavdata_t wav;
@@ -1000,6 +1007,7 @@ Has the work pool do the most of loading a WAV file that is in a pak.
 ===================
 */
 void idSoundSample::StartLoad( void ) {
+	Mem_EngineScope();
 	struct rzip_s *pak;
 	int index;
 	int len = name.Length();
@@ -1035,6 +1043,7 @@ the job left to run out.
 ===================
 */
 bool idSoundSample::FinishLoad( bool must ) {
+	Mem_EngineScope();
 	wavjob_t *job = loadJob;
 
 	if ( job && workjob_state( &job->work ) == WORKJOB_OUT ) {
@@ -1067,6 +1076,7 @@ Lets go of the job, wherever it is.
 ===================
 */
 void idSoundSample::DropLoad( void ) {
+	Mem_EngineScope();
 	wavjob_t *job = loadJob;
 
 	loadJob = NULL;
@@ -1123,6 +1133,7 @@ Has the work pool decode it whole; with no pool FinishLoop() does.
 ===================
 */
 void idSoundSample::StartLoop( void ) {
+	Mem_EngineScope();
 	if ( !loopJob ) {
 		loopJob = NewLoopJob();
 		if ( loopJob ) {
@@ -1141,6 +1152,7 @@ it was, and is decoded as it plays.
 ===================
 */
 bool idSoundSample::FinishLoop( bool must ) {
+	Mem_EngineScope();
 	oggjob_t *job;
 
 	StartLoop();
@@ -1206,6 +1218,7 @@ with it, and the sample has none: it is for the caller to purge it.
 ===================
 */
 void idSoundSample::DropLoop( void ) {
+	Mem_EngineScope();
 	oggjob_t *job = loopJob;
 
 	loopJob = NULL;
@@ -1231,6 +1244,7 @@ idSoundSample::FreeData
 ===================
 */
 void idSoundSample::FreeData( void ) {
+	Mem_EngineScope();
 	if ( nonCacheData ) {
 		if ( nonCacheDataBorrowed ) {
 			fileSystem->ReleaseFileView( nonCacheData );
@@ -1250,6 +1264,7 @@ Loads based on name, possibly doing a MakeDefault if necessary
 ===================
 */
 void idSoundSample::Load( void ) {
+	Mem_EngineScope();
 	DropLoad();
 	defaultSound = false;
 	purged = false;
@@ -1370,6 +1385,7 @@ idSoundSample::PurgeSoundSample
 ===================
 */
 void idSoundSample::PurgeSoundSample() {
+	Mem_EngineScope();
 	DropLoad();
 	DropLoop();
 	purged = true;
@@ -1393,6 +1409,7 @@ idSoundSample::Reload
 ===================
 */
 void idSoundSample::Reload( bool force ) {
+	Mem_EngineScope();
 	if ( !force ) {
 		ID_TIME_T newTimestamp;
 

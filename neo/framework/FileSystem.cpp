@@ -1332,6 +1332,7 @@ timestamp can be NULL if not required
 ============
 */
 int idFileSystemLocal::ReadFile( const char *relativePath, void **buffer, ID_TIME_T *timestamp ) {
+	Mem_EngineScope();
 	idFile *	f;
 	byte *		buf;
 	int			len;
@@ -1459,6 +1460,7 @@ idFileSystemLocal::FreeFile
 =============
 */
 void idFileSystemLocal::FreeFile( void *buffer ) {
+	Mem_EngineScope();
 	if ( !searchPaths ) {
 		common->FatalError( "Filesystem call made without initialization\n" );
 	}
@@ -3527,6 +3529,7 @@ and the fallback costs one open/close, cheap under a mapping.
 =================
 */
 const void *idFileSystemLocal::GetFileView( const char *relativePath, int *len, ID_TIME_T *timestamp ) {
+	Mem_EngineScope();
 	if ( len ) {
 		*len = 0;
 	}
@@ -3586,6 +3589,7 @@ separate file or a ZIP file.
 ===========
 */
 idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int searchFlags, pack_t **foundInPak, bool allowCopyFiles, const char* gamedir ) {
+	Mem_EngineScope();
 	searchpath_t *	search;
 	idStr			netpath;
 	pack_t *		pak;

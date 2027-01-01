@@ -1687,6 +1687,7 @@ called before compiling a batch of files, clears the pr struct
 ==============
 */
 void idProgram::BeginCompilation( void ) {
+	Mem_EngineScope();		// the scripts are read only, but for variables[]
 	statement_t	*statement;
 
 	FreeData();
@@ -1727,6 +1728,7 @@ Called after all files are compiled to check for errors
 ==============
 */
 void idProgram::FinishCompilation( void ) {
+	Mem_EngineScope();		// the scripts are read only, but for variables[]
 	int	i;
 
 	top_functions	= functions.Num();
@@ -1817,6 +1819,7 @@ rather than a NUL-terminated private copy.
 ================
 */
 bool idProgram::CompileText( const char *source, const char *text, int textLength, bool console ) {
+	Mem_EngineScope();		// the scripts are read only, but for variables[]
 	idCompiler	compiler;
 	int			i;
 	idVarDef	*def;
@@ -1874,6 +1877,7 @@ idProgram::CompileFile
 ================
 */
 void idProgram::CompileFile( const char *filename ) {
+	Mem_EngineScope();		// the scripts are read only, but for variables[]
 	char *src;
 	bool result;
 	int length = 0;
@@ -1960,6 +1964,7 @@ idProgram::Startup
 ================
 */
 void idProgram::Startup( const char *defaultScript ) {
+	Mem_EngineScope();		// the scripts are read only, but for variables[]
 	gameLocal.Printf( "Initializing scripts\n" );
 
 	// make sure all data is freed up
@@ -2319,4 +2324,20 @@ idProgram::ReturnEntity
 */
 void idProgram::ReturnEntity( idEntity *ent ) {
 	*returnDef->value.entityNumberPtr = EntityValue( ent );
+}
+
+/*
+================
+idProgram::ImageGlobals
+
+All but the compiled scripts, which are most of it and stay as they are
+================
+*/
+void idProgram::ImageGlobals( void *object, size_t size ) {
+	byte *from = (byte *)object;
+	byte *scripts = (byte *)&variableDefaults;
+	byte *behind = (byte *)&types;
+
+	Mem_GameGlobal( from, scripts - from );
+	Mem_GameGlobal( behind, from + size - behind );
 }

@@ -53,6 +53,7 @@ public:
 	virtual				~idForce( void );
 	static void			DeletePhysics( const idPhysics *phys );
 	static void			ClearForceList( void );
+	static void			ImageGlobals( void );
 
 public: // common force interface
 						// evalulate the force up to the given time

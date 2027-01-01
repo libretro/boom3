@@ -729,6 +729,9 @@ R_FreeEntityDefFadedDecals
 ===================
 */
 void R_FreeEntityDefFadedDecals( idRenderEntityLocal *def, int time ) {
+	if ( def->decals && def->world->imageKept ) {
+		def->world->ImageTouchEntity( def->index, true );
+	}
 	def->decals = idRenderModelDecal::RemoveFadedDecals( def->decals, time );
 }
 

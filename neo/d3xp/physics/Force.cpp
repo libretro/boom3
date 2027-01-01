@@ -90,3 +90,12 @@ idForce::RemovePhysics
 */
 void idForce::RemovePhysics( const idPhysics *phys ) {
 }
+
+/*
+================
+idForce::ImageGlobals
+================
+*/
+void idForce::ImageGlobals( void ) {
+	Mem_GameGlobal( &forceList, sizeof( forceList ) );
+}

@@ -954,6 +954,7 @@ idAnimManager::GetAnim
 ====================
 */
 idMD5Anim *idAnimManager::GetAnim( const char *name ) {
+	Mem_EngineScope();		// it is never changed
 	idMD5Anim **animptrptr;
 	idMD5Anim *anim;
 

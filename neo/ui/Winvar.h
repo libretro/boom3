@@ -794,7 +794,7 @@ public:
 			if ( data == "" ) {
 				(*mat) = NULL;
 			} else {
-				(*mat) = declManager->FindMaterial(data);
+				(*mat) = Mem_EngineCall( declManager )->FindMaterial(data);
 			}
 		}
 		return data;
@@ -807,7 +807,7 @@ public:
 			if ( data == "" ) {
 				(*mat) = NULL;
 			} else {
-				(*mat) = declManager->FindMaterial(data);
+				(*mat) = Mem_EngineCall( declManager )->FindMaterial(data);
 			}
 		}
 		return *this;
@@ -837,7 +837,7 @@ public:
 			if ( data == "" ) {
 				(*mat) = NULL;
 			} else {
-				(*mat) = declManager->FindMaterial(data);
+				(*mat) = Mem_EngineCall( declManager )->FindMaterial(data);
 			}
 		}
 	}
@@ -850,7 +850,7 @@ public:
 				if ( data == "" ) {
 					(*mat) = NULL;
 				} else {
-					(*mat) = declManager->FindMaterial(data);
+					(*mat) = Mem_EngineCall( declManager )->FindMaterial(data);
 				}
 			}
 		}
@@ -885,7 +885,7 @@ public:
 		}
 		if ( mat ) {
 			if ( len > 0 ) {
-				(*mat) = declManager->FindMaterial( data );
+				(*mat) = Mem_EngineCall( declManager )->FindMaterial( data );
 			} else {
 				(*mat) = NULL;
 			}

@@ -67,6 +67,9 @@ public:
 
 	virtual void			BufferCommandText( cmdExecution_t exec, const char *text );
 	virtual void			ExecuteCommandBuffer( void );
+	virtual void			ImageSave( void );
+	virtual void			ImageRestore( void );
+	virtual void			ImageDrop( void );
 
 	virtual void			ArgCompletion_FolderExtension( const idCmdArgs &args, void(*callback)( const char *s ), const char *folder, bool stripFolder, ... );
 	virtual void			ArgCompletion_DeclName( const idCmdArgs &args, void(*callback)( const char *s ), int type );
@@ -87,6 +90,12 @@ private:
 	int						wait;
 	int						textLength;
 	byte					textBuf[MAX_CMD_BUFFER];
+
+	bool					imageKept;			// see ImageSave
+	int						imageWait;
+	int						imageLength;
+	byte					imageBuf[MAX_CMD_BUFFER];
+	idList<idCmdArgs>		imageTokenized;
 
 	idStr					completionString;
 	idStrList				completionParms;
@@ -339,6 +348,7 @@ void idCmdSystemLocal::Init( void ) {
 
 	textLength = 0;
 	wait = 0;
+	imageKept = false;
 	postReload.Clear();
 }
 
@@ -497,6 +507,7 @@ void idCmdSystemLocal::ExecuteTokenizedString( const idCmdArgs &args ) {
 			if ( !cmd->function ) {
 				break;
 			} else {
+				Mem_ScopeIf( cmd->flags & CMD_FL_GAME );
 				cmd->function( args );
 			}
 			return;
@@ -623,6 +634,48 @@ void idCmdSystemLocal::BufferCommandArgs( cmdExecution_t exec, const idCmdArgs &
 
 /*
 ============
+idCmdSystemLocal::ImageSave
+============
+*/
+void idCmdSystemLocal::ImageSave( void ) {
+	imageKept = true;
+	imageWait = wait;
+	imageLength = textLength;
+	memcpy( imageBuf, textBuf, textLength );
+	if ( tokenizedCmds.Num() || imageTokenized.Num() ) {
+		imageTokenized = tokenizedCmds;
+	}
+}
+
+/*
+============
+idCmdSystemLocal::ImageRestore
+============
+*/
+void idCmdSystemLocal::ImageRestore( void ) {
+	if ( !imageKept ) {
+		return;
+	}
+	imageKept = false;
+	wait = imageWait;
+	textLength = imageLength;
+	memcpy( textBuf, imageBuf, imageLength );
+	if ( tokenizedCmds.Num() || imageTokenized.Num() ) {
+		tokenizedCmds = imageTokenized;
+	}
+}
+
+/*
+============
+idCmdSystemLocal::ImageDrop
+============
+*/
+void idCmdSystemLocal::ImageDrop( void ) {
+	imageKept = false;
+}
+
+/*
+============
 idCmdSystemLocal::ExecuteCommandBuffer
 ============
 */
@@ -631,6 +684,10 @@ void idCmdSystemLocal::ExecuteCommandBuffer( void ) {
 	char *		text;
 	int			quotes;
 	idCmdArgs	args;
+
+	if ( imageKept ) {
+		return;
+	}
 
 	while( textLength ) {
 

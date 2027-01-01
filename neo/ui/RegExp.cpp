@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/RegExp.h"
+#include "framework/EngineCalls.h"
 
 int idRegister::REGCOUNT[NUMTYPES] = {4, 1, 1, 1, 0, 2, 3, 4};
 
@@ -260,7 +261,7 @@ void idRegisterList::AddReg( const char *name, int type, idParser *src, idWindow
 		if ( type == idRegister::STRING ) {
 			idToken tok;
 			if ( src->ReadToken( &tok ) ) {
-				tok = common->GetLanguageDict()->GetString( tok );
+				tok = Engine_LanguageDict()->GetString( tok );
 				var->Init( tok, win );
 			}
 		} else {
