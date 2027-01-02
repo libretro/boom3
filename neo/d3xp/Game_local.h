@@ -343,7 +343,7 @@ public:
 													// NOTE: on a listen server, isClient is false
 	int						localClientNum;			// number of the local client. MP: -1 on a dedicated
 
-	bool					coop;					// two linked consoles in the single player game
+	bool					coop;					// linked consoles in the single player game
 	int						coopClient;				// the player of this one, for drawing and nothing else
 	bool					versus;					// or in a deathmatch, which both of them run
 	bool					coopMirroring;			// inside an idCoopMirror
@@ -541,10 +541,11 @@ public:
 	idPlayer *				GetLocalPlayer() const;
 
 	// the other of the two co-operative players, or NULL; alive if asked for
-	idPlayer *				CoopPartner( const idPlayer *player, bool alive ) const;
+	idPlayer *				CoopMate( const idPlayer *player, bool nearest ) const;
 	void					CoopRespawn( idPlayer *player );
 	idVec3					CoopBeside( idPlayer *player, const idVec3 &origin, float yaw ) const;
 	void					CoopFrame( void );
+	void					CoopGone( idPlayer *player );
 
 	void					SpreadLocations();
 	idLocationEntity *		LocationForPoint( const idVec3 &point );	// May return NULL
@@ -709,15 +710,15 @@ extern bool					retro_savestate_input;		// ... that has the state of the input w
 /*
 ===============================================================================
 
-	What the single player game does to its player it does to both of the
+	What the single player game does to its player it does to all of the
 	co-operative ones.  A method of idPlayer that is such a thing starts with
 
-		idCoopMirror both( this );
-		if ( both.partner ) {
-			both.partner->SameMethod( ... );
+		idCoopMirror all( this );
+		for ( int mate = 0; mate < all.numMates; mate++ ) {
+			all.mates[ mate ]->SameMethod( ... );
 		}
 
-	partner is NULL outside co-operative play, and in what that call or the
+	There are none outside co-operative play, and in what that call or the
 	rest of the method goes on to call.
 
 ===============================================================================
@@ -726,7 +727,8 @@ class idCoopMirror {
 public:
 						idCoopMirror( const idPlayer *player );
 						~idCoopMirror();
-	idPlayer *			partner;
+	idPlayer *			mates[ MAX_CLIENTS ];	// the other players
+	int					numMates;
 private:
 	bool				outermost;
 };

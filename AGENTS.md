@@ -775,11 +775,11 @@ reference frames stay the same.
 The core has a netpacket interface, so a frontend's netplay is Link Play
 (`neo/sys/libretro/link_port.c`, `idSessionLocal::LinkFrame`): each player has
 a game of its own, and no savestates go between them. All open Link Play in the
-main menu, and any one starts: who has the page open then is in the game. Two
-to four play a deathmatch, two a co-operative game. To try it with one machine,
-start RetroArch processes with `--host` and `--connect 127.0.0.1`, each with its
-own save directory; `linkPlay` in an `autoexec.cfg` opens the page. At the end
-of a game the console says how many comparisons of the games agreed.
+main menu, and any one starts: who has the page open then is in the game,
+two to four of them. To try it with one machine, start RetroArch processes with
+`--host` and `--connect 127.0.0.1`, each with its own save directory; `linkPlay`
+in an `autoexec.cfg` opens the page. At the end of a game the console says how
+many comparisons of the games agreed.
 `tools/link_host` runs up to four consoles in one process, and `wander=` plays
 on each.
 
@@ -798,6 +798,10 @@ games part, the match begins again.
 - **A player has a number, and an end of the cable.** The number is his rank
   among those who began the game; `coopEnds` has the end. Ends come and go
   while a game is on, numbers do not.
+- **What the campaign does to its player it does to all**: a method of
+  `idPlayer` that is such a thing starts with `idCoopMirror` (`Game_local.h`).
+  What one finds is found for all, and who dies comes back beside the nearest
+  of the others.
 - **Who leaves is out from one tic on**, the same everywhere: player 0 says
   which (`COOP_MSG_LEAVES`). When player 0 leaves, or only one is left, the game
   is over.
@@ -807,7 +811,8 @@ When a command is made and when a tic is run is up to
 others takes, and the game moves evenly over a network that does not.
 `make -C tools/link_pace` shows what it makes of several; `lag=`, `jitter=` and
 `stall=` give `link_host` a network. What goes over the cable has a version,
-`B3LINK_VERSION`: count it up with any change to a message.
+`B3LINK_VERSION`: count it up with any change to a message, or to what the game
+does with the same commands.
 
 ## The Metal renderer
 

@@ -662,7 +662,7 @@ const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum ) {
 	if ( ent && ent->IsType( idPlayer::Type ) ) {
 		static_cast<idPlayer *>(ent)->SavePersistantInfo();
 		if ( coop && ent->health <= 0 ) {
-			// the other one ended the level while he lay dead: he is back
+			// another one ended the level while he lay dead: he is back
 			// for the next, as CoopRespawn would have had him
 			persistentPlayerInfo[ clientNum ].SetInt( "health", 100 );
 		}
@@ -857,8 +857,14 @@ idCoopMirror
 */
 idCoopMirror::idCoopMirror( const idPlayer *player ) {
 	outermost = gameLocal.coop && !gameLocal.coopMirroring;
-	partner = outermost ? gameLocal.CoopPartner( player, false ) : NULL;
+	numMates = 0;
 	if ( outermost ) {
+		for ( int i = 0; i < gameLocal.numClients; i++ ) {
+			idEntity *ent = gameLocal.entities[ i ];
+			if ( ent && ent != player && ent->IsType( idPlayer::Type ) ) {
+				mates[ numMates++ ] = static_cast<idPlayer *>( ent );
+			}
+		}
 		gameLocal.coopMirroring = true;
 	}
 }
@@ -871,20 +877,43 @@ idCoopMirror::~idCoopMirror() {
 
 /*
 ===========
-idGameLocal::CoopPartner
+idGameLocal::CoopMate
+
+Of the other players that are alive the one nearest to him, or farthest
 ============
 */
-idPlayer *idGameLocal::CoopPartner( const idPlayer *player, bool alive ) const {
-	if ( !coop ) {
-		return NULL;
-	}
-	for ( int i = 0; i < numClients; i++ ) {
-		if ( entities[ i ] && entities[ i ] != player && entities[ i ]->IsType( idPlayer::Type ) ) {
-			idPlayer *other = static_cast< idPlayer * >( entities[ i ] );
-			return ( alive && other->health <= 0 ) ? NULL : other;
+idPlayer *idGameLocal::CoopMate( const idPlayer *player, bool nearest ) const {
+	idPlayer *mate = NULL;
+	float best = 0.0f;
+
+	for ( int i = 0; coop && i < numClients; i++ ) {
+		if ( !entities[ i ] || entities[ i ] == player || entities[ i ]->health <= 0 || !entities[ i ]->IsType( idPlayer::Type ) ) {
+			continue;
+		}
+		const float away = ( entities[ i ]->GetPhysics()->GetOrigin() - player->GetPhysics()->GetOrigin() ).LengthSqr();
+		if ( !mate || ( nearest ? away < best : away > best ) ) {
+			mate = static_cast<idPlayer *>( entities[ i ] );
+			best = away;
 		}
 	}
-	return NULL;
+	return mate;
+}
+
+/*
+===========
+idGameLocal::CoopGone
+
+A player who left the game is about to be deleted
+============
+*/
+void idGameLocal::CoopGone( idPlayer *player ) {
+	idEntity *on = player->GetBindMaster();
+
+	if ( player->quake4Riding.GetEntity() ) {
+		player->quake4Riding.GetEntity()->Leave( player, NULL, true );
+	} else if ( on && on->IsType( idAFEntity_Vehicle::Type ) ) {
+		static_cast<idAFEntity_Vehicle *>( on )->Use( player );
+	}
 }
 
 /*
@@ -892,40 +921,59 @@ idPlayer *idGameLocal::CoopPartner( const idPlayer *player, bool alive ) const {
 idGameLocal::CoopBeside
 
 A place for a player next to the one given: to a side, behind or ahead, where
-he fits and there is ground.  The place itself if there is none.
+he fits and there is ground.  One where no other stands if there is such, and
+the place itself if there is none at all.
 ============
 */
 idVec3 idGameLocal::CoopBeside( idPlayer *player, const idVec3 &origin, float yaw ) const {
-	static const float turns[ 4 ] = { -90.0f, 90.0f, 180.0f, 0.0f };
+	static const float turns[ 8 ] = { -90.0f, 90.0f, 180.0f, 0.0f, -135.0f, 135.0f, -45.0f, 45.0f };
 	const float width = pm_bboxwidth.GetFloat();
 	idTraceModel box( idBounds( idVec3( -width * 0.5f, -width * 0.5f, 0.0f ), idVec3( width * 0.5f, width * 0.5f, pm_normalheight.GetFloat() ) ) );
 	idClipModel body( box );
 	const idVec3 start = origin + idVec3( 0.0f, 0.0f, 4.0f );
+	idVec3 shared = origin;
+	bool some = false;
 
-	for ( int i = 0; i < 4; i++ ) {
-		const idVec3 end = start + idAngles( 0.0f, yaw + turns[ i ], 0.0f ).ToForward() * ( width + 12.0f );
+	for ( int i = 0; i < 16; i++ ) {
+		// around him, and then farther from him
+		const idVec3 end = start + idAngles( 0.0f, yaw + turns[ i & 7 ], 0.0f ).ToForward() * ( width + 12.0f ) * ( 1 + i / 8 );
 		trace_t trace;
 
 		if ( gameLocal.clip.Translation( trace, start, end, &body, mat3_identity, MASK_PLAYERSOLID, player ) ) {
 			continue;
 		}
 		if ( gameLocal.clip.Translation( trace, end, end - idVec3( 0.0f, 0.0f, 40.0f ), &body, mat3_identity, MASK_PLAYERSOLID, player ) ) {
-			return trace.endpos + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON );
+			const idVec3 place = trace.endpos + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON );
+			bool taken = false;
+
+			for ( int j = 0; j < numClients; j++ ) {
+				if ( entities[ j ] && entities[ j ] != player && entities[ j ]->health > 0
+						&& ( entities[ j ]->GetPhysics()->GetOrigin() - place ).LengthSqr() < Square( width ) ) {
+					taken = true;
+				}
+			}
+			if ( !taken ) {
+				return place;
+			}
+			if ( !some ) {
+				shared = place;
+				some = true;
+			}
 		}
 	}
-	return origin;
+	return shared;
 }
 
 /*
 ===========
 idGameLocal::CoopRespawn
 
-A player who died comes back where the other one is.  With both dead it is
-where one of them last stood for a while without being hurt.
+A player who died comes back where the nearest other one is.  With all dead it
+is where one of them last stood for a while without being hurt.
 ============
 */
 void idGameLocal::CoopRespawn( idPlayer *player ) {
-	idPlayer *other = CoopPartner( player, true );
+	idPlayer *other = CoopMate( player, true );
 	idAngles angles( 0.0f, 0.0f, 0.0f );
 	idVec3 origin;
 
@@ -940,10 +988,13 @@ void idGameLocal::CoopRespawn( idPlayer *player ) {
 		angles.yaw = player->viewAngles.yaw;
 	}
 
-	// with all he carried
+	// with all he carried, and with the level's objectives, which are not taken
+	// along to another level
+	const idList<idObjectiveInfo> objectives = player->inventory.objectiveNames;
 	player->SavePersistantInfo();
 	persistentPlayerInfo[ player->entityNumber ].SetInt( "health", 100 );
 	player->SpawnToPoint( origin, angles );
+	player->inventory.objectiveNames = objectives;
 	player->GetPhysics()->SetContents( CONTENTS_BODY );
 }
 
@@ -4424,7 +4475,7 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 			continue;
 		}
 
-		// the two of them can stand in one place
+		// they can stand in one place
 		if ( coop && ent->IsType( idPlayer::Type ) && hit->IsType( idPlayer::Type ) ) {
 			continue;
 		}
@@ -4837,7 +4888,7 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 	// this should fix going into a cinematic when dead.. rare but happens
 	idPlayer *client = GetLocalPlayer();
 	if ( coop && cam ) {
-		// neither misses it, and it is not missed for one of them
+		// nobody misses it, and it is not missed for one of them
 		for ( i = 0; i < numClients; i++ ) {
 			if ( entities[ i ] && entities[ i ]->health <= 0 ) {
 				CoopRespawn( static_cast< idPlayer * >( entities[ i ] ) );

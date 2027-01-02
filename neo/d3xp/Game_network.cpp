@@ -355,6 +355,9 @@ void idGameLocal::ServerClientDisconnect( int clientNum ) {
 	outMsg.WriteBits( ( spawnIds[ clientNum ] << GENTITYNUM_BITS ) | clientNum, 32 ); // see GetSpawnId
 	networkSystem->ServerSendReliableMessage( -1, outMsg );
 
+	if ( coop && entities[ clientNum ] ) {
+		CoopGone( static_cast<idPlayer *>( entities[ clientNum ] ) );
+	}
 	if ( versus && entities[ clientNum ] ) {
 		mpGame.AddChatLine( "%s left the game.", userInfo[ clientNum ].GetString( "ui_name" ) );
 	}

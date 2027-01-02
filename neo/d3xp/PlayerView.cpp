@@ -685,9 +685,9 @@ assumes: color.w is 0 or 1
 */
 void idPlayerView::Fade( idVec4 color, int time ) {
 
-	idCoopMirror both( player );
-	if ( both.partner ) {
-		both.partner->playerView.Fade( color, time );
+	idCoopMirror all( player );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->playerView.Fade( color, time );
 	}
 	SetTimeState ts( player->timeGroup );
 

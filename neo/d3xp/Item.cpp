@@ -377,11 +377,13 @@ idItem::Pickup
 */
 bool idItem::Pickup( idPlayer *player ) {
 
-	// what one co-operative player finds is found for both
-	idCoopMirror both( player );
+	// what one co-operative player finds is found for all
+	idCoopMirror all( player );
 	bool given = GiveToPlayer( player );
-	if ( both.partner && both.partner->health > 0 && GiveToPlayer( both.partner ) ) {
-		given = true;
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		if ( all.mates[ mate ]->health > 0 && GiveToPlayer( all.mates[ mate ] ) ) {
+			given = true;
+		}
 	}
 	if ( !given ) {
 		return false;

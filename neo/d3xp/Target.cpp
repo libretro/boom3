@@ -258,10 +258,13 @@ void idTarget_WaitForButton::Think( void ) {
 
 	if ( thinkFlags & TH_THINK ) {
 		player = gameLocal.GetLocalPlayer();
-		// either player's, in a co-operative game
-		idPlayer *partner = gameLocal.CoopPartner( player, false );
-		if ( partner && !( partner->oldButtons & BUTTON_ATTACK ) && ( partner->usercmd.buttons & BUTTON_ATTACK ) ) {
-			player = partner;
+		// any player's, in a co-operative game
+		const idCoopMirror all( player );
+		for ( int mate = 0; mate < all.numMates; mate++ ) {
+			if ( !( all.mates[ mate ]->oldButtons & BUTTON_ATTACK ) && ( all.mates[ mate ]->usercmd.buttons & BUTTON_ATTACK ) ) {
+				player = all.mates[ mate ];
+				break;
+			}
 		}
 		if ( player && !( player->oldButtons & BUTTON_ATTACK ) && ( player->usercmd.buttons & BUTTON_ATTACK ) ) {
 			player->usercmd.buttons &= ~BUTTON_ATTACK;
@@ -897,20 +900,20 @@ idTarget_SetInfluence::Event_Flash
 */
 void idTarget_SetInfluence::Event_Flash( float flash, int out ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
-	idPlayer *partner = gameLocal.CoopPartner( player, false );
 	player->playerView.Fade( idVec4( 1, 1, 1, 1 ), flash );
+	const idCoopMirror all( player );
 	const idSoundShader *shader = NULL;
 	if ( !out && flashInSound.Length() ){
 		shader = declManager->FindSound( flashInSound );
 		player->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
-		if ( partner ) {
-			partner->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
+		for ( int mate = 0; mate < all.numMates; mate++ ) {
+			all.mates[ mate ]->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
 		}
 	} else if ( out && ( flashOutSound.Length() || flashInSound.Length() ) ) {
 		shader = declManager->FindSound( flashOutSound.Length() ? flashOutSound : flashInSound );
 		player->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
-		if ( partner ) {
-			partner->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
+		for ( int mate = 0; mate < all.numMates; mate++ ) {
+			all.mates[ mate ]->StartSoundShader( shader, SND_CHANNEL_VOICE, 0, false, NULL );
 		}
 	}
 	PostEventSec( &EV_ClearFlash, flash, flash );
@@ -1412,13 +1415,15 @@ idTarget_SetPrimaryObjective::Event_Activate
 */
 void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
-	idPlayer *partner = gameLocal.CoopPartner( player, false );
+	const idCoopMirror all( player );
 	const char *text = spawnArgs.GetString( "text", Engine_LanguageDict()->GetString( "#str_04253" ) );
 	if ( player && player->objectiveSystem ) {
 		player->objectiveSystem->SetStateString( "missionobjective", text );
 	}
-	if ( partner && partner->objectiveSystem ) {
-		partner->objectiveSystem->SetStateString( "missionobjective", text );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		if ( all.mates[ mate ]->objectiveSystem ) {
+			all.mates[ mate ]->objectiveSystem->SetStateString( "missionobjective", text );
+		}
 	}
 }
 

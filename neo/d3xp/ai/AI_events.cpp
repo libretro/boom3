@@ -487,6 +487,8 @@ void idAI::Event_FindEnemy( int useFOV ) {
 	int			i;
 	idEntity	*ent;
 	idActor		*actor;
+	idActor		*nearest = NULL;
+	float		best = 0.0f;
 
 	if ( gameLocal.InPlayerPVS( this ) ) {
 		for ( i = 0; i < gameLocal.numClients ; i++ ) {
@@ -502,13 +504,20 @@ void idAI::Event_FindEnemy( int useFOV ) {
 			}
 
 			if ( CanSee( actor, useFOV != 0 ) ) {
-				idThread::ReturnEntity( actor );
-				return;
+				// of several players not always the first
+				const float away = gameLocal.coop ? ( actor->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin() ).LengthSqr() : 0.0f;
+				if ( !nearest || away < best ) {
+					nearest = actor;
+					best = away;
+				}
+				if ( !gameLocal.coop ) {
+					break;
+				}
 			}
 		}
 	}
 
-	idThread::ReturnEntity( NULL );
+	idThread::ReturnEntity( nearest );
 }
 
 /*

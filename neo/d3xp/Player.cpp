@@ -4297,9 +4297,9 @@ idPlayer::GiveInventoryItem
 ===============
 */
 bool idPlayer::GiveInventoryItem( idDict *item ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->GiveInventoryItem( item );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->GiveInventoryItem( item );
 	}
 
 	if ( gameLocal.isMultiplayer && spectating ) {
@@ -4377,9 +4377,9 @@ idPlayer::GiveObjective
 ===============
 */
 void idPlayer::GiveObjective( const char *title, const char *text, const char *screenshot ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->GiveObjective( title, text, screenshot );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->GiveObjective( title, text, screenshot );
 	}
 
 	idObjectiveInfo info;
@@ -4403,9 +4403,9 @@ idPlayer::CompleteObjective
 ===============
 */
 void idPlayer::CompleteObjective( const char *title ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->CompleteObjective( title );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->CompleteObjective( title );
 	}
 
 	int c = inventory.objectiveNames.Num();
@@ -4432,9 +4432,9 @@ idPlayer::GiveVideo
 ===============
 */
 void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->GiveVideo( videoName, item );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->GiveVideo( videoName, item );
 	}
 
 
@@ -4461,9 +4461,9 @@ idPlayer::GiveSecurity
 ===============
 */
 void idPlayer::GiveSecurity( const char *security ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->GiveSecurity( security );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->GiveSecurity( security );
 	}
 
 	GetPDA()->SetSecurity( security );
@@ -4479,9 +4479,9 @@ idPlayer::GiveEmail
 ===============
 */
 void idPlayer::GiveEmail( const char *emailName ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->GiveEmail( emailName );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->GiveEmail( emailName );
 	}
 
 
@@ -4504,9 +4504,9 @@ idPlayer::GivePDA
 */
 void idPlayer::GivePDA( const char *pdaName, idDict *item )
 {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->GivePDA( pdaName, item );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->GivePDA( pdaName, item );
 	}
 
 	if ( gameLocal.isMultiplayer && spectating ) {
@@ -4584,9 +4584,9 @@ idPlayer::RemoveInventoryItem
 ===============
 */
 void idPlayer::RemoveInventoryItem( const char *name ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->RemoveInventoryItem( name );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->RemoveInventoryItem( name );
 	}
 
 	//Hack for localization
@@ -7084,7 +7084,8 @@ void idPlayer::PerformImpulse( int impulse ) {
 			break;
 		}
 		case IMPULSE_61: {
-			idPlayer *other = gameLocal.CoopPartner( this, true );
+			// the farthest, so that pressed again it goes on to the next
+			idPlayer *other = gameLocal.CoopMate( this, false );
 			if ( other && health > 0 && !gameLocal.inCinematic ) {
 				idCoopMirror alone( this );
 				Teleport( gameLocal.CoopBeside( this, other->GetPhysics()->GetOrigin(), other->viewAngles.yaw ),
@@ -7777,7 +7778,7 @@ Called every tic for each player
 */
 void idPlayer::Think( void ) {
 	if ( gameLocal.coop ) {
-		// he is the local player while it is his turn, on both consoles
+		// he is the local player while it is his turn, on every console
 		const int saved = gameLocal.localClientNum;
 		gameLocal.localClientNum = entityNumber;
 		ThinkTurn();
@@ -7793,9 +7794,9 @@ idPlayer::HudEvent
 ==============
 */
 void idPlayer::HudEvent( const char *event ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->HudEvent( event );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->HudEvent( event );
 	}
 	if ( hud ) {
 		hud->HandleNamedEvent( event );
@@ -7811,9 +7812,9 @@ idPlayer::HudState
 ==============
 */
 void idPlayer::HudState( const char *name, const char *value ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->HudState( name, value );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->HudState( name, value );
 	}
 	if ( hud ) {
 		hud->SetStateString( name, value );
@@ -8365,7 +8366,7 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 	}
 
 	if ( gameLocal.coop ) {
-		// the other one is fighting on: back to him without being asked
+		// the others are fighting on: back to them without being asked
 		maxRespawnTime = minRespawnTime + 1000;
 	}
 
@@ -8794,9 +8795,11 @@ void idPlayer::Teleport( const idVec3 &origin, const idAngles &angles, idEntity 
 	idVec3 org;
 
 	// where the level sends one of them, the other has to go as well
-	idCoopMirror both( this );
-	if ( both.partner && both.partner->health > 0 ) {
-		both.partner->Teleport( origin, angles, destination );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		if ( all.mates[ mate ]->health > 0 ) {
+			all.mates[ mate ]->Teleport( origin, angles, destination );
+		}
 	}
 
 	if ( weapon.GetEntity() ) {
@@ -10030,9 +10033,9 @@ idPlayer::SetInfluenceLevel
 =============
 */
 void idPlayer::SetInfluenceLevel( int level ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->SetInfluenceLevel( level );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->SetInfluenceLevel( level );
 	}
 
 	if ( level != influenceActive ) {
@@ -10062,9 +10065,9 @@ idPlayer::SetInfluenceView
 =============
 */
 void idPlayer::SetInfluenceView( const char *mtr, const char *skinname, float radius, idEntity *ent ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->SetInfluenceView( mtr, skinname, radius, ent );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->SetInfluenceView( mtr, skinname, radius, ent );
 	}
 
 	influenceMaterial = NULL;
@@ -10092,9 +10095,9 @@ idPlayer::SetInfluenceFov
 =============
 */
 void idPlayer::SetInfluenceFov( float fov ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->SetInfluenceFov( fov );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->SetInfluenceFov( fov );
 	}
 
 	influenceFov = fov;
@@ -10212,9 +10215,9 @@ idPlayer::Event_EnableWeapon
 ==================
 */
 void idPlayer::Event_EnableWeapon( void ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->Event_EnableWeapon();
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->Event_EnableWeapon();
 	}
 
 	hiddenWeapon = gameLocal.world->spawnArgs.GetBool( "no_Weapons" );
@@ -10230,9 +10233,9 @@ idPlayer::Event_DisableWeapon
 ==================
 */
 void idPlayer::Event_DisableWeapon( void ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->Event_DisableWeapon();
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->Event_DisableWeapon();
 	}
 
 	hiddenWeapon = gameLocal.world->spawnArgs.GetBool( "no_Weapons" );
@@ -11099,9 +11102,9 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->ShowTip( title, tip, autoHide );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->ShowTip( title, tip, autoHide );
 	}
 
 	if ( tipUp ) {
@@ -11122,9 +11125,9 @@ idPlayer::HideTip
 ===============
 */
 void idPlayer::HideTip( void ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->HideTip();
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->HideTip();
 	}
 
 	hud->HandleNamedEvent( "tipWindowDown" );
@@ -11146,9 +11149,9 @@ idPlayer::ShowObjective
 ===============
 */
 void idPlayer::ShowObjective( const char *obj ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->ShowObjective( obj );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->ShowObjective( obj );
 	}
 
 	hud->HandleNamedEvent( obj );
@@ -11213,9 +11216,9 @@ All is over then
 ==============
 */
 void idPlayer::FailObjective( const char *title, const char *text ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->FailObjective( title, text );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->FailObjective( title, text );
 	}
 	Event_Quake4EnableObjectives();
 	Quake4Objective( "objectiveFailed", title, text, "" );
@@ -11230,9 +11233,9 @@ idPlayer::HideObjective
 ===============
 */
 void idPlayer::HideObjective( void ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->HideObjective();
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->HideObjective();
 	}
 
 	if ( com_quake4 && objectiveSystem ) {
@@ -11288,9 +11291,9 @@ idPlayer::RemoveWeapon
 ===============
 */
 void idPlayer::RemoveWeapon( const char *weap ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->RemoveWeapon( weap );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->RemoveWeapon( weap );
 	}
 
 	if ( weap && *weap ) {
@@ -11313,9 +11316,9 @@ idPlayer::SetLevelTrigger
 ===============
 */
 void idPlayer::SetLevelTrigger( const char *levelName, const char *triggerName ) {
-	idCoopMirror both( this );
-	if ( both.partner ) {
-		both.partner->SetLevelTrigger( levelName, triggerName );
+	idCoopMirror all( this );
+	for ( int mate = 0; mate < all.numMates; mate++ ) {
+		all.mates[ mate ]->SetLevelTrigger( levelName, triggerName );
 	}
 
 	if ( levelName && *levelName && triggerName && *triggerName ) {

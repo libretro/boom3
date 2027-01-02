@@ -1964,9 +1964,6 @@ const char *idSessionLocal::LinkCannotStart( void ) {
 			}
 		}
 	}
-	if ( others > 1 && b3menu_get_rules()->mode == B3MENU_COOPERATIVE ) {
-		return "A co-operative game is for two players.";
-	}
 	return NULL;
 }
 
@@ -1992,7 +1989,7 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 			guiLink->SetStateString( va( "link_value%d", i ), "" );
 		}
 		guiLink->SetStateString( "link_name0", "RESUME" );
-		guiLink->SetStateString( "link_name1", "GO TO THE OTHER PLAYER" );
+		guiLink->SetStateString( "link_name1", CoopLeft() > 2 ? "GO TO ANOTHER PLAYER" : "GO TO THE OTHER PLAYER" );
 		guiLink->SetStateString( "link_name2", "LEAVE THE GAME" );
 		guiLink->SetStateString( "link_hint", "UP, DOWN: CHOOSE A LINE\nBOTTOM BUTTON: PRESS IT     RIGHT BUTTON: BACK TO THE GAME" );
 		guiLink->StateChanged( com_frameTime );
@@ -2756,7 +2753,9 @@ void idSessionLocal::CoopListen( void ) {
 	unsigned from;
 	int size;
 
-	while ( ( size = b3link_recv( B3LINK_CHANNEL_SYNC, &from, buffer, sizeof( buffer ) - 1 ) ) >= 0 ) {
+	// (what comes behind a saved game is for after it is loaded)
+	while ( !( coopSelf && coopStateSize && coopStateDone >= coopStateSize )
+			&& ( size = b3link_recv( B3LINK_CHANNEL_SYNC, &from, buffer, sizeof( buffer ) - 1 ) ) >= 0 ) {
 		const int other = CoopPlayerAt( from );
 		idBitMsg msg;
 
@@ -2855,7 +2854,7 @@ void idSessionLocal::CoopListen( void ) {
 idSessionLocal::CoopSendState
 
 Console 0: the game as it is here, saved, and sent as the cable has room.
-The other console waits for it: nothing is made for a tic, or run, meanwhile.
+The other consoles wait for it: nothing is made for a tic, or run, meanwhile.
 =================
 */
 void idSessionLocal::CoopSendState( void ) {
@@ -2899,7 +2898,7 @@ void idSessionLocal::CoopSendState( void ) {
 =================
 idSessionLocal::CoopTakeState
 
-All of it is here, on this console: the same one is loaded on both
+All of it is here, on this console: the same one is loaded on each
 =================
 */
 void idSessionLocal::CoopTakeState( void ) {
@@ -2911,10 +2910,17 @@ void idSessionLocal::CoopTakeState( void ) {
 		coopTaken[ i ] = coopStateTic;
 	}
 	b3pace_reset( &coopPace );
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		// who was out by then is not in it, and who was not goes now
+		coopLeft[ i ] = coopLeaves[ i ] < coopStateTic;
+		if ( coopLeaves[ i ] != COOP_STAYS ) {
+			coopLeaves[ i ] = Min( coopLeaves[ i ], coopStateTic );
+		}
+	}
 	coopStateSize = coopStateDone = 0;
 	coopParted = false;
 	memset( coopHashes, -1, sizeof( coopHashes ) );
-	common->Printf( "co-operative: both go on from the saved game of tic %d\n", coopStateTic );
+	common->Printf( "co-operative: all go on from the saved game of tic %d\n", coopStateTic );
 	SetGUI( NULL, NULL );
 	if ( !LoadGame( "link", file ) ) {
 		linkMessage = "The two games went apart, and could not be brought together.";
