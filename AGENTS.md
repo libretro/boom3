@@ -772,6 +772,13 @@ save directory; `linkPlay` in an `autoexec.cfg` opens the page. At the end of a
 co-operative game the console says how many comparisons of the two games
 agreed. `tools/link_host` runs two consoles in one process.
 
+When a command is made and when a tic is run is up to
+`neo/sys/libretro/link_pace.c`: both players have the same lag, as much as the
+way between them takes, and the game moves evenly over a network that does not.
+`make -C tools/link_pace` shows what it makes of several; `lag=`, `jitter=` and
+`stall=` give `link_host` a network. What goes over the cable has a version,
+`B3LINK_VERSION`: count it up with any change to a message.
+
 ## The Metal renderer
 
 `neo/renderer/metal/` is the device side for macOS, iOS and tvOS, behind

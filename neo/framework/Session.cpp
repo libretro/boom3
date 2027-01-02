@@ -505,6 +505,7 @@ void idSessionLocal::Shutdown() {
 
 	if ( linkGame == LINK_COOP ) {
 		common->Printf( "co-operative: %d tics run, %d comparisons agreed%s\n", coopTic, coopAgreed, coopParted ? ", then the two games differed" : "" );
+		common->Printf( "co-operative: waited in %lu of %lu frames\n", coopPace.told_stood, coopPace.told_frames );
 	}
 	LinkRestoreCVars();
 	Stop();

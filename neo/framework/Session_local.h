@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Session.h"
 #include "framework/UsercmdGen.h"
 #include "framework/KeyInput.h"
+#include "sys/libretro/link_pace.h"
 #include "framework/DeclEntityDef.h"
 #include "renderer/RenderSystem.h"
 #include "renderer/RenderWorld.h"
@@ -479,8 +480,7 @@ public:
 
 	// Co-operative: a tic is run once both players' commands for it are here
 	enum {
-		COOP_AHEAD		= 10,	// tics of the player's own commands made ahead of the game
-		COOP_WINDOW		= 64,	// of either player's kept
+		COOP_WINDOW		= 256,	// of either player's kept
 		COOP_HASH_TICS	= 30,	// between two comparisons
 		COOP_HASHES		= 16
 	};
@@ -488,6 +488,7 @@ public:
 	int					coopTic;			// the next to run
 	int					coopMade;			// the next to make this player's command for
 	int					coopTaken;			// the next the other one's is due for
+	b3pace_t			coopPace;			// when to make one, and when to run a tic
 	int					coopLatched;		// com_ticNumber when last looked at
 	int					coopStalled;		// frames without a tic
 	int					coopImpulse;		// to put in the next command, 0 for none

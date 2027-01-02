@@ -2497,6 +2497,7 @@ void idSessionLocal::CoopBegin( void ) {
 	coopVersus = rules->mode != B3MENU_COOPERATIVE;
 	coopStarted = coopSpoken = coopHeard = coopParted = false;
 	coopTic = coopMade = coopTaken = 0;
+	b3pace_reset( &coopPace );
 	coopLatched = com_ticNumber;
 	coopStalled = 0;
 	coopImpulse = 0;
@@ -2644,6 +2645,7 @@ void idSessionLocal::CoopListen( void ) {
 			cmd.mx = msg.ReadShort();
 			cmd.my = msg.ReadShort();
 			coopTaken++;
+			b3pace_heard( &coopPace, coopMade, coopTaken, coopTaken, msg.ReadChar() );
 			break;
 		}
 		case COOP_MSG_HASH: {
@@ -2727,6 +2729,7 @@ void idSessionLocal::CoopTakeState( void ) {
 
 	coopEpoch = ( coopEpoch + 1 ) & 0xff;
 	coopTic = coopMade = coopTaken = coopStateTic;
+	b3pace_reset( &coopPace );
 	coopStateSize = coopStateDone = 0;
 	coopParted = false;
 	memset( coopHashes, -1, sizeof( coopHashes ) );
@@ -2748,6 +2751,7 @@ begin it again rather than to send one's to the other
 void idSessionLocal::CoopAgain( void ) {
 	coopEpoch = ( coopEpoch + 1 ) & 0xff;
 	coopTic = coopMade = coopTaken = 0;
+	b3pace_reset( &coopPace );
 	coopParted = false;
 	memset( coopHashes, -1, sizeof( coopHashes ) );
 	common->Printf( "co-operative: the match begins again\n" );
@@ -2797,8 +2801,9 @@ idSessionLocal::CoopFrame
 */
 void idSessionLocal::CoopFrame( void ) {
 	const unsigned self = b3link_index();
-	int elapsed = com_ticNumber - coopLatched;
-	int ran;
+	const int due = Min( com_ticNumber - coopLatched, 4 );
+	int elapsed = due;
+	int run, ran;
 
 	coopLatched = lastGameTic = com_ticNumber;
 
@@ -2838,11 +2843,14 @@ void idSessionLocal::CoopFrame( void ) {
 	}
 
 	// commands for the tics that have come due
-	for ( elapsed = Min( elapsed, 4 ); elapsed > 0 && coopMade < coopTic + COOP_AHEAD; elapsed-- ) {
+	for ( ; elapsed > 0 && coopMade < coopTic + B3PACE_AHEAD * USERCMD_HZ / 60; elapsed-- ) {
 		byte buffer[ 32 ];
 		idBitMsg msg;
 		usercmd_t cmd;
 
+		if ( !b3pace_make( &coopPace, coopMade ) ) {
+			continue;
+		}
 		if ( coopImpulse ) {
 			usercmdGen->MakeImpulse( coopImpulse );
 			coopImpulse = 0;
@@ -2863,6 +2871,7 @@ void idSessionLocal::CoopFrame( void ) {
 		msg.WriteShort( cmd.angles[ 2 ] );
 		msg.WriteShort( cmd.mx );
 		msg.WriteShort( cmd.my );
+		msg.WriteChar( coopMade + 1 - coopTaken );
 		if ( !b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() ) ) {
 			break;
 		}
@@ -2871,7 +2880,8 @@ void idSessionLocal::CoopFrame( void ) {
 		coopMade++;
 	}
 
-	for ( ran = 0; ran < 4 && coopTic < coopMade && coopTic < coopTaken; ran++ ) {
+	run = b3pace_run( &coopPace, due, Min( coopMade, coopTaken ) - coopTic );
+	for ( ran = 0; ran < run; ran++ ) {
 		RunGameTic();
 		if ( mapSpawned && coopTic % COOP_HASH_TICS == 0 ) {
 			byte buffer[ 16 ];
@@ -2893,7 +2903,7 @@ void idSessionLocal::CoopFrame( void ) {
 			break;
 		}
 	}
-	coopStalled = ran ? 0 : coopStalled + 1;
+	coopStalled = ran || ( !due && coopStalled == 0 ) ? 0 : coopStalled + 1;
 }
 
 /*

@@ -36,6 +36,7 @@ boom3_libretro_android.so
 /tools/renderer_switch/*.so
 /tools/renderer_switch/*.dll
 /tools/link_host/vk_console.so
+/tools/link_pace/link_pace
 /tools/arb2_nvrec_check/arb2_nvrec_check
 /tools/arb2_nvrec_check/arb2_nvrec_check.exe
 tools/dir_cache/dentry_test

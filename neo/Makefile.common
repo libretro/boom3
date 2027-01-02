@@ -539,6 +539,7 @@ SOURCES_C	:=\
 	$(CORE_DIR)/sound/ogg_job.c \
 	$(CORE_DIR)/sys/libretro/link_port.c \
 	$(CORE_DIR)/sys/libretro/link_menu.c \
+	$(CORE_DIR)/sys/libretro/link_pace.c \
 	$(CORE_DIR)/sys/libretro/disc.c \
 	$(CORE_DIR)/sys/libretro/inno.c \
 	$(wildcard $(LIBRETRO_COMM_DIR)/formats/rar/*.c $(LIBRETRO_COMM_DIR)/formats/7z/*.c) \
