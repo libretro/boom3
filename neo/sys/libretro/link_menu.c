@@ -6,7 +6,7 @@
 
 /* A change to any message below takes a new number: two builds that disagree
  * see no console at the other end. */
-#define B3MENU_WIRE        1
+#define B3MENU_WIRE        2
 #define B3MENU_SPEAK_EVERY 30
 
 enum b3menu_message
@@ -19,15 +19,19 @@ enum b3menu_message
 };
 
 #define B3MENU_RULES_SIZE  (B3MENU_MAP_NAME + 6)
+/* kind, revision, who made it, the rules, the game's number, who is in it */
+#define B3MENU_MSG_RULES_SIZE (1 + 4 + 1 + B3MENU_RULES_SIZE + 4 + 1)
 
 static struct
 {
    struct b3menu_rules rules;
    uint32_t revision;            /* of the rules: the higher one stands */
+   unsigned revised_by;          /* of two alike, the lower end's */
    uint32_t game;                /* the number of the last one started */
-   struct b3menu_console peer;
+   unsigned players;             /* and who is in it */
+   struct b3menu_console peers[B3LINK_ENDS];
    struct b3menu_console said;
-   unsigned generation;          /* of the cable, when peer was learnt */
+   unsigned generations[B3LINK_ENDS]; /* of the ends, when peers was learnt */
    unsigned silent;              /* frames since this console last spoke */
 } b3menu;
 
@@ -69,14 +73,15 @@ static bool b3menu_get_rules_from(const unsigned char *s, struct b3menu_rules *r
    return r->mode < B3MENU_MODES && r->skill < 4;
 }
 
-/* RULES, and GO with the game's number behind it */
 static void b3menu_send_rules(unsigned char kind)
 {
-   unsigned char m[1 + 4 + B3MENU_RULES_SIZE + 4];
+   unsigned char m[B3MENU_MSG_RULES_SIZE];
    m[0] = kind;
    b3menu_put32(m + 1, b3menu.revision);
-   b3menu_put_rules(m + 5, &b3menu.rules);
-   b3menu_put32(m + 5 + B3MENU_RULES_SIZE, b3menu.game);
+   m[5] = (unsigned char)b3menu.revised_by;
+   b3menu_put_rules(m + 6, &b3menu.rules);
+   b3menu_put32(m + 6 + B3MENU_RULES_SIZE, b3menu.game);
+   m[10 + B3MENU_RULES_SIZE] = (unsigned char)b3menu.players;
    b3link_send(B3LINK_CHANNEL_CONTROL, m, sizeof(m));
 }
 
@@ -88,17 +93,30 @@ void b3menu_reset(void)
 void b3menu_speak(const struct b3menu_console *self)
 {
    unsigned char m[8];
+   unsigned i;
+   bool came = false;
 
-   if (b3link_get_state() != B3LINK_CONNECTED)
+   for (i = 0; i < B3LINK_ENDS; i++)
    {
-      memset(&b3menu.peer, 0, sizeof(b3menu.peer));
-      return;
+      if (b3menu.generations[i] != b3link_generation(i))
+      {
+         b3menu.generations[i] = b3link_generation(i);
+         came                  = true;
+         /* who comes to others takes what they have chosen */
+         if (i && i == b3link_index())
+            b3menu.revision    = 0;
+         if (i == b3link_index())
+            b3menu.revised_by  = i;
+      }
+      else if (b3link_ends() & (1u << i))
+         continue;
+      memset(&b3menu.peers[i], 0, sizeof(b3menu.peers[i]));
    }
-   if (b3menu.generation != b3link_generation())
+   if (b3link_get_state() != B3LINK_CONNECTED)
+      return;
+   if (came)
    {
-      memset(&b3menu.peer, 0, sizeof(b3menu.peer));
-      b3menu.generation = b3link_generation();
-      b3menu.silent     = B3MENU_SPEAK_EVERY;
+      b3menu.silent = B3MENU_SPEAK_EVERY;
       b3menu_send_rules(B3MENU_MSG_RULES);
    }
    if (     ++b3menu.silent <= B3MENU_SPEAK_EVERY
@@ -119,49 +137,56 @@ void b3menu_speak(const struct b3menu_console *self)
    }
 }
 
-enum b3menu_event b3menu_listen(void)
+enum b3menu_event b3menu_listen(unsigned *from)
 {
    unsigned char m[128];
    int len;
 
-   while ((len = b3link_recv(B3LINK_CHANNEL_CONTROL, m, sizeof(m))) >= 0)
+   while ((len = b3link_recv(B3LINK_CHANNEL_CONTROL, from, m,
+               sizeof(m))) >= 0)
    {
       if (len < 1)
          continue;
       if (m[0] == B3MENU_MSG_STATUS)
       {
+         struct b3menu_console *peer = &b3menu.peers[*from];
          if (len != 8 || m[1] != B3MENU_WIRE)
             continue;
-         b3menu.peer.here          = true;
-         b3menu.peer.on_page       = (m[2] & 1) != 0;
-         b3menu.peer.playing       = (m[2] & 2) != 0;
-         b3menu.peer.tick_rate     = m[3];
-         b3menu.peer.data_checksum = b3menu_get32(m + 4);
+         peer->here          = true;
+         peer->on_page       = (m[2] & 1) != 0;
+         peer->playing       = (m[2] & 2) != 0;
+         peer->tick_rate     = m[3];
+         peer->data_checksum = b3menu_get32(m + 4);
          continue;
       }
       if (m[0] == B3MENU_MSG_RULES || m[0] == B3MENU_MSG_GO)
       {
          struct b3menu_rules rules;
          uint32_t revision;
-         if (len != 1 + 4 + B3MENU_RULES_SIZE + 4)
+         if (len != B3MENU_MSG_RULES_SIZE)
             continue;
          memset(&rules, 0, sizeof(rules));
          revision = b3menu_get32(m + 1);
-         if (!b3menu_get_rules_from(m + 5, &rules))
+         if (!b3menu_get_rules_from(m + 6, &rules))
             continue;
          if (m[0] == B3MENU_MSG_GO)
          {
-            b3menu.rules    = rules;
-            b3menu.revision = revision;
-            b3menu.game     = b3menu_get32(m + 5 + B3MENU_RULES_SIZE);
+            if (*from)
+               continue;
+            b3menu.rules      = rules;
+            b3menu.revision   = revision;
+            b3menu.revised_by = m[5];
+            b3menu.game       = b3menu_get32(m + 6 + B3MENU_RULES_SIZE);
+            b3menu.players    = m[10 + B3MENU_RULES_SIZE];
             return B3MENU_GO;
          }
-         /* two changes that crossed on the wire: end 0's stands */
+         /* of changes that crossed on the wire the lowest end's stands */
          if (     revision > b3menu.revision
-               || (revision == b3menu.revision && b3link_index() == 1))
+               || (revision == b3menu.revision && m[5] < b3menu.revised_by))
          {
-            b3menu.rules    = rules;
-            b3menu.revision = revision;
+            b3menu.rules      = rules;
+            b3menu.revision   = revision;
+            b3menu.revised_by = m[5];
             return B3MENU_RULES;
          }
          continue;
@@ -187,12 +212,13 @@ void b3menu_set_rules(const struct b3menu_rules *rules)
       len = B3MENU_MAP_NAME - 1;
    memset(b3menu.rules.map + len, 0, B3MENU_MAP_NAME - len);
    b3menu.revision++;
+   b3menu.revised_by = b3link_index();
    b3menu_send_rules(B3MENU_MSG_RULES);
 }
 
-const struct b3menu_console *b3menu_peer(void)
+const struct b3menu_console *b3menu_peer(unsigned end)
 {
-   return &b3menu.peer;
+   return &b3menu.peers[end];
 }
 
 void b3menu_ask_start(void)
@@ -201,10 +227,16 @@ void b3menu_ask_start(void)
    b3link_send(B3LINK_CHANNEL_CONTROL, &m, 1);
 }
 
-void b3menu_go(uint32_t game)
+void b3menu_go(uint32_t game, unsigned players)
 {
-   b3menu.game = game;
+   b3menu.game    = game;
+   b3menu.players = players;
    b3menu_send_rules(B3MENU_MSG_GO);
+}
+
+unsigned b3menu_players(void)
+{
+   return b3menu.players;
 }
 
 uint32_t b3menu_game(void)

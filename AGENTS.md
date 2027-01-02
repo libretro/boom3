@@ -768,24 +768,37 @@ reference frames stay the same.
 
 The core has a netpacket interface, so a frontend's netplay is Link Play
 (`neo/sys/libretro/link_port.c`, `idSessionLocal::LinkFrame`): each player has
-a game of its own, and no savestates go between the two. Both open Link Play
-in the main menu, and either one starts. To try it with one machine, start two
-RetroArch processes with `--host` and `--connect 127.0.0.1`, each with its own
-save directory; `linkPlay` in an `autoexec.cfg` opens the page. At the end of a
-game the console says how many comparisons of the two games
-agreed. `tools/link_host` runs two consoles in one process.
+a game of its own, and no savestates go between them. All open Link Play in the
+main menu, and any one starts: who has the page open then is in the game. Two
+to four play a deathmatch, two a co-operative game. To try it with one machine,
+start RetroArch processes with `--host` and `--connect 127.0.0.1`, each with its
+own save directory; `linkPlay` in an `autoexec.cfg` opens the page. At the end
+of a game the console says how many comparisons of the games agreed.
+`tools/link_host` runs up to four consoles in one process, and `wander=` plays
+on each.
 
-**Both consoles run the whole game**, tic by tic by both players' commands, in
+**Every console runs the whole game**, tic by tic by every player's commands, in
 a co-operative game and in a deathmatch, of Doom 3 and of Quake 4. Nothing of
 the engine's own network game goes over the cable. In a deathmatch
 (`idGameLocal::versus`, `idSessionLocal::coopVersus`) each console is the
-server of a match of its own, and `localClientNum` is who plays there: that is
-for what he sees and hears, and must decide nothing in the game. If the two
-part, the match begins again.
+server of a match of its own, and `localClientNum` is who plays there. If the
+games part, the match begins again.
+
+- **Who plays here decides nothing in the game.** `localClientNum` and
+  `GetLocalPlayer` are for what he sees and hears. What draws from
+  `gameLocal.random` or turns a view, and so a gun, is done for every player or
+  for none; what the sound world says of loudness is not asked. To look for a
+  break of this, set `COOP_HASH_TICS` to 1 and have `link_host` play.
+- **A player has a number, and an end of the cable.** The number is his rank
+  among those who began the game; `coopEnds` has the end. Ends come and go
+  while a game is on, numbers do not.
+- **Who leaves is out from one tic on**, the same everywhere: player 0 says
+  which (`COOP_MSG_LEAVES`). When player 0 leaves, or only one is left, the game
+  is over.
 
 When a command is made and when a tic is run is up to
-`neo/sys/libretro/link_pace.c`: both players have the same lag, as much as the
-way between them takes, and the game moves evenly over a network that does not.
+`neo/sys/libretro/link_pace.c`: nobody has more of the lag than the way to the
+others takes, and the game moves evenly over a network that does not.
 `make -C tools/link_pace` shows what it makes of several; `lag=`, `jitter=` and
 `stall=` give `link_host` a network. What goes over the cable has a version,
 `B3LINK_VERSION`: count it up with any change to a message.

@@ -30,8 +30,6 @@ If you have questions concerning this license or the applicable additional terms
 #include <encodings/crc32.h>
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"
-#include "sys/libretro/link_menu.h"
-#include "sys/libretro/link_port.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
 #include "framework/save_job.h"
@@ -398,7 +396,7 @@ void idSessionLocal::Clear() {
 	authMsg.Clear();
 
 	linkGame = LINK_NONE;
-	linkGameCable = 0;
+	coopPlayers = coopSelf = 0;
 	coopVersus = false;
 	linkSelected = 0;
 	linkMoved = linkMovedKey = linkMovedTime = linkOpenedTime = 0;
@@ -408,8 +406,9 @@ void idSessionLocal::Clear() {
 	guiLink = NULL;
 	coopStarted = false;
 	coopStalled = 0;
-	coopUserInfo[ 0 ].Clear();
-	coopUserInfo[ 1 ].Clear();
+	for ( int i = 0; i < COOP_PLAYERS; i++ ) {
+		coopUserInfo[ i ].Clear();
+	}
 	if ( coopState.GetDataPtr() ) {
 		coopState.Clear( true );
 	}
@@ -1925,7 +1924,7 @@ void idSessionLocal::MapLoad_Begin() {
 
 	// if net play, we get the number of clients during mapSpawnInfo processing
 	if ( !idAsyncNetwork::IsActive() )
-		numClients = linkGame == LINK_COOP ? 2 : 1;
+		numClients = linkGame == LINK_COOP ? coopPlayers : 1;
 
 	mapLoadStartTime = Core_Milliseconds();
 
@@ -2006,6 +2005,9 @@ void idSessionLocal::MapLoad_SpawnPlayers() {
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		// spawn players
 		for ( int i = 0; i < numClients; i++ ) {
+			if ( linkGame == LINK_COOP && coopLeft[ i ] ) {
+				continue;
+			}
 			game->SpawnPlayer( i );
 		}
 	}
@@ -3797,7 +3799,7 @@ idSessionLocal::RunGameTic
 void idSessionLocal::RunGameTic() {
 	logCmd_t	logCmd;
 	usercmd_t	cmd;
-	usercmd_t	coopPair[ 2 ];
+	usercmd_t	coopAll[ COOP_PLAYERS ];
 	const bool	coop = linkGame == LINK_COOP;
 
 	// if we are doing a command demo, read or write from the file
@@ -3823,9 +3825,14 @@ void idSessionLocal::RunGameTic() {
 
 	// if we didn't get one from the file, get it locally
 	if ( coop ) {
-		coopPair[ 0 ] = coopCmds[ 0 ][ coopTic % COOP_WINDOW ];
-		coopPair[ 1 ] = coopCmds[ 1 ][ coopTic % COOP_WINDOW ];
-		cmd = coopPair[ b3link_index() ];
+		for ( int i = 0; i < coopPlayers; i++ ) {
+			if ( coopLeft[ i ] ) {
+				memset( &coopAll[ i ], 0, sizeof( coopAll[ i ] ) );
+			} else {
+				coopAll[ i ] = coopCmds[ i ][ coopTic % COOP_WINDOW ];
+			}
+		}
+		cmd = coopAll[ coopSelf ];
 	} else if ( !cmdDemoFile ) {
 		// get a locally created command
 		cmd = usercmdGen->GetDirectUsercmd();
@@ -3833,7 +3840,7 @@ void idSessionLocal::RunGameTic() {
 	}
 
 	// run the game logic every player move
-	gameReturn_t	ret = game->RunFrame( coop ? coopPair : &cmd );
+	gameReturn_t	ret = game->RunFrame( coop ? coopAll : &cmd );
 
 	// check for constency failure from a recorded command
 	if ( cmdDemoFile ) {
@@ -4012,7 +4019,7 @@ idSessionLocal::GetLocalClientNum
 */
 int idSessionLocal::GetLocalClientNum() {
 	if ( linkGame == LINK_COOP ) {
-		return (int)b3link_index();
+		return coopSelf;
 	}
 	if ( idAsyncNetwork::client.IsActive() ) {
 		return idAsyncNetwork::client.GetLocalClientNum();

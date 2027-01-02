@@ -1,12 +1,18 @@
 /*
- * link_port: the cable between two consoles running this core.
+ * link_port: the cable between two to four consoles running this core.
  *
  * What is behind it is either a link bus the frontend hosts
  * (RETRO_ENVIRONMENT_GET_LINK_INTERFACE, consoles side by side in one
  * frontend) or a netpacket session (RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE,
- * two frontends over a network).  Above it both are the same thing: two ends,
- * numbered 0 and 1, and messages that arrive whole and in order, at the start
- * of the frame after the one they were sent in.
+ * frontends over a network).  Above it both are the same thing: ends, numbered
+ * from 0, and messages that go to every other end and arrive there whole and
+ * in the order their sender sent them, at the start of a later frame.
+ *
+ * An end keeps its number while its console is there.  The one that hosts a
+ * netpacket session is end 0, and gives the others theirs; what one of those
+ * sent before it left reaches everyone ahead of what end 0 says of its leaving.
+ * On a link bus the numbers are the bus's: with anyone coming or going every
+ * end is taken for a new one.
  *
  * Every call is made on the thread that runs retro_run.  Nothing here
  * allocates, sleeps or reads a clock.
@@ -22,11 +28,13 @@
 extern "C" {
 #endif
 
+#define B3LINK_ENDS 4
+
 enum b3link_state
 {
    B3LINK_NONE = 0,   /* the frontend has no cable to offer */
    B3LINK_WAITING,    /* a socket, with nothing at the other end */
-   B3LINK_CONNECTED   /* another console at the other end */
+   B3LINK_CONNECTED   /* another console at another end */
 };
 
 enum b3link_channel
@@ -52,19 +60,23 @@ void b3link_frame_begin(void);
 void b3link_frame_end(void);
 
 enum b3link_state b3link_get_state(void);
-/* 0 or 1; 0 when there is no other end. */
+/* This console's end; 0 when there is no other. */
 unsigned b3link_index(void);
-/* Counts the times another console appeared at the other end.  What a user
- * of the port knew of the peer holds while this stands still. */
-unsigned b3link_generation(void);
+/* A bit for every end with a console at it, this one among them. */
+unsigned b3link_ends(void);
+/* Counts the times a console appeared at an end.  What a user of the port
+ * knew of it holds while this stands still. */
+unsigned b3link_generation(unsigned end);
 
 /* False: not connected, longer than B3LINK_MAX_MESSAGE, or no room left this
  * frame.  b3link_room says how much there is. */
 bool b3link_send(enum b3link_channel channel, const void *data, size_t len);
 size_t b3link_room(void);
-/* The next message's length, or -1 with none waiting.  One longer than max
- * is dropped and skipped. */
-int b3link_recv(enum b3link_channel channel, void *data, size_t max);
+/* The next message's length, and the end it is from, or -1 with none waiting.
+ * One longer than max is dropped and skipped.  What an end sent before it left
+ * is still given. */
+int b3link_recv(enum b3link_channel channel, unsigned *from, void *data,
+      size_t max);
 /* Forgets what has arrived on a channel and was not taken. */
 void b3link_flush(enum b3link_channel channel);
 

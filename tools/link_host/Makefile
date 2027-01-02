@@ -1,4 +1,4 @@
-# link_host: two consoles of the core on one link cable, headless, drawn in
+# link_host: two to four consoles of the core on one link cable, headless, drawn in
 # Vulkan by vk_host.  See link_host.c.
 #
 #   make

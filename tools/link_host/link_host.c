@@ -1,12 +1,15 @@
 /*
- * link_host: two consoles, each the core drawn by its own vk_host, joined by
- * a cable - the libretro link interface with both ends in one process.
+ * link_host: two to four consoles, each the core drawn by its own vk_host,
+ * joined by a cable - the libretro link interface with every end in one
+ * process.
  *
  *   link_host <core.so> <content 0> <content 1> <frames> <out dir> [arg ...]
  *
- * An argument "0:key=value" or "1:key=value" goes to that console's vk_host
+ * content=<path>, once or twice, is for a third console and a fourth.
+ *
+ * An argument "0:key=value" to "3:key=value" goes to that console's vk_host
  * (see there: options, ppm=, shots=, pad=, stick=), one without a number to
- * both.  plug=<frame> and pull=<frame> put the cable in and take it out at
+ * all.  plug=<frame> and pull=<frame> put the cable in and take it out at
  * that frame; it is in from the start unless the first of them is a plug.
  * nolink=1 answers no link interface at all.
  *
@@ -16,12 +19,12 @@
  * comes after it.  Nothing overtakes, and a run still repeats exactly.
  *
  * Each console is loaded from its own copy of the core and of vk_host, so
- * neither sees the other's statics, and runs on its own thread; only one of
- * the two ever runs, and it changes at an advance that has to wait for the
- * other console, so a run repeats exactly.  Each one's output goes to
+ * none sees another's statics, and runs on its own thread; only one of them
+ * ever runs, and it changes at an advance that has to wait for another
+ * console, so a run repeats exactly.  Each one's output goes to
  * <out dir>/<n>.txt.
  *
- * This is the smallest bus that keeps the interface's rules for two ports.
+ * This is the smallest bus that keeps the interface's rules for a few ports.
  * RetroArch's own is libretro-common/link; samples/link/harness there hosts
  * the same consoles on it.
  */
@@ -36,7 +39,7 @@
 
 #include "../../neo/sys/libretro-common/include/libretro.h"
 
-#define CONSOLES    2
+#define CONSOLES    4
 #define MAX_ARGS    1024
 #define MAX_EVENTS  64
 #define FOREVER     1.0e18
@@ -48,6 +51,7 @@ struct message
    struct message *next;
    double lands;              /* seconds */
    size_t len;
+   unsigned from;
    unsigned char data[RETRO_LINK_MAX_PAYLOAD];
 };
 
@@ -73,6 +77,7 @@ struct console
 };
 
 static struct console consoles[CONSOLES];
+static unsigned console_count = 2;
 static struct { long frame; bool plug; } events[MAX_EVENTS];
 static int event_count;
 static bool no_link;
@@ -96,16 +101,16 @@ static void take_output(void)
    dup2(current()->log, 2);
 }
 
-/* Lets the other console run until it lets this one. */
-static void hand_over(struct console *c)
+/* Lets another console run until this one is let. */
+static void hand_over(struct console *c, unsigned to)
 {
    unsigned self = c->index;
-   if (finished[!self])
+   if (finished[to])
       return;
    fflush(stdout);
    fflush(stderr);
    pthread_mutex_lock(&lock);
-   turn = !self;
+   turn = to;
    pthread_cond_broadcast(&turned);
    while (turn != self)
       pthread_cond_wait(&turned, &lock);
@@ -172,7 +177,7 @@ static int RETRO_CALLCONV link_peers(retro_link_port_t *handle, unsigned *count)
 {
    struct console *c = (struct console *)handle;
    if (count)
-      *count = c->cabled ? 2 : 0;
+      *count = c->cabled ? console_count : 0;
    return c->cabled ? (int)c->index : -1;
 }
 
@@ -180,9 +185,8 @@ static bool RETRO_CALLCONV link_send(retro_link_port_t *handle, uint64_t tick,
       unsigned to, const void *buf, size_t len)
 {
    struct console *c     = (struct console *)handle;
-   struct console *other = &consoles[!c->index];
    double at             = (double)tick / c->rate;
-   struct message *m;
+   unsigned k;
    if (len > RETRO_LINK_MAX_PAYLOAD || (!buf && len))
       return false;
    if (at + 1.0e-9 < c->local)
@@ -192,23 +196,33 @@ static bool RETRO_CALLCONV link_send(retro_link_port_t *handle, uint64_t tick,
    }
    if (at < c->promise)
       at = c->promise;
-   if (!c->cabled || !other->attached)
+   if (!c->cabled)
       return true;
-   if (to != RETRO_LINK_BROADCAST && to != other->index)
+   if (to != RETRO_LINK_BROADCAST && (to == c->index || to >= console_count))
       return false;
-   m        = (struct message *)calloc(1, sizeof(*m));
    at       = net_lands(c, at);
-   if (other->tail && at < other->tail->lands)
-      at    = other->tail->lands;
-   m->lands = at;
-   m->len   = len;
-   if (len)
-      memcpy(m->data, buf, len);
-   if (other->tail)
-      other->tail->next = m;
-   else
-      other->head = m;
-   other->tail = m;
+   for (k = 0; k < console_count; k++)
+   {
+      struct console *other = &consoles[k];
+      struct message *m;
+      double lands          = at;
+      if (k == c->index || (to != RETRO_LINK_BROADCAST && to != k)
+            || !other->attached)
+         continue;
+      m        = (struct message *)calloc(1, sizeof(*m));
+      if (other->tail && lands < other->tail->lands)
+         lands = other->tail->lands;
+      m->lands = lands;
+      m->len   = len;
+      m->from  = c->index;
+      if (len)
+         memcpy(m->data, buf, len);
+      if (other->tail)
+         other->tail->next = m;
+      else
+         other->head = m;
+      other->tail = m;
+   }
    c->sent++;
    c->bytes += (unsigned long)len;
    return true;
@@ -231,7 +245,7 @@ static const void *RETRO_CALLCONV link_peek(retro_link_port_t *handle,
    if (tick)
       *tick = (uint64_t)(m->lands * c->rate + 0.5);
    if (from)
-      *from = !c->index;
+      *from = m->from;
    return m->data;
 }
 
@@ -261,8 +275,8 @@ static uint64_t RETRO_CALLCONV link_advance(retro_link_port_t *handle,
       uint64_t local, uint64_t safe, uint64_t request, uint32_t *wake)
 {
    struct console *c     = (struct console *)handle;
-   struct console *other = &consoles[!c->index];
    double want           = (double)request / c->rate;
+   unsigned k;
 
    if (request > safe)
    {
@@ -276,11 +290,13 @@ static uint64_t RETRO_CALLCONV link_advance(retro_link_port_t *handle,
       c->in_frame = false;    /* the frame-end publish asks for nothing */
       return request;
    }
-   if (!c->index && !c->frame && !finished[1])
-      hand_over(c);           /* the other one loads: they start together */
+   if (!c->frame && c->index + 1 < console_count)
+      hand_over(c, c->index + 1); /* the next one loads: they start together */
    if (!c->in_frame)
    {
-      bool in     = cable_at(c->frame) && other->attached;
+      bool in     = cable_at(c->frame);
+      for (k = 0; k < console_count; k++)
+         in       = in && consoles[k].attached;
       c->in_frame = true;
       c->frame++;
       if (in != c->cabled)
@@ -297,8 +313,10 @@ static uint64_t RETRO_CALLCONV link_advance(retro_link_port_t *handle,
    }
    /* the consoles keep in step with the cable out as well, so that a frame
     * number means the same moment on both */
-   while (!finished[other->index] && other->attached && other->promise + 1.0e-9 < want)
-      hand_over(c);
+   for (k = 0; k < console_count; k++)
+      while (!finished[k] && k != c->index && consoles[k].attached
+            && consoles[k].promise + 1.0e-9 < want)
+         hand_over(c, k);
    c->granted = want;
    if (wake && ready(c))
       *wake |= RETRO_LINK_WAKE_MESSAGE;
@@ -331,11 +349,12 @@ static bool link_env(void *data)
    return true;
 }
 
-/* --- the two of them ------------------------------------------------------ */
+/* --- all of them ------------------------------------------------------ */
 
 static void *console_thread(void *data)
 {
    struct console *c = (struct console *)data;
+   unsigned k;
    pthread_mutex_lock(&lock);
    while (turn != c->index)
       pthread_cond_wait(&turned, &lock);
@@ -346,7 +365,9 @@ static void *console_thread(void *data)
    fflush(stderr);
    pthread_mutex_lock(&lock);
    finished[c->index] = true;
-   turn               = !c->index;
+   for (k = 0; k < console_count; k++)
+      if (!finished[k])
+         turn = k;
    pthread_cond_broadcast(&turned);
    pthread_mutex_unlock(&lock);
    return NULL;
@@ -383,7 +404,7 @@ int main(int argc, char **argv)
    pthread_t threads[CONSOLES];
    pthread_attr_t attr;
    char self[1024], name[64];
-   const char *out;
+   const char *out, *contents[CONSOLES];
    int report, i;
    unsigned k;
    long n;
@@ -393,7 +414,9 @@ int main(int argc, char **argv)
       fprintf(stderr, "usage: %s <core.so> <content 0> <content 1> <frames> <out dir> [arg ...]\n", argv[0]);
       return 2;
    }
-   out = argv[5];
+   out         = argv[5];
+   contents[0] = argv[2];
+   contents[1] = argv[3];
    mkdir(out, 0777);
    n = (long)readlink("/proc/self/exe", self, sizeof(self) - 32);
    if (n < 0)
@@ -405,6 +428,8 @@ int main(int argc, char **argv)
    for (i = 6; i < argc; i++)
    {
       bool plug = !strncmp(argv[i], "plug=", 5);
+      if (!strncmp(argv[i], "content=", 8) && console_count < CONSOLES)
+         contents[console_count++] = argv[i] + 8;
       if (!strcmp(argv[i], "nolink=1"))
          no_link = true;
       if (!strncmp(argv[i], "lag=", 4))
@@ -423,7 +448,7 @@ int main(int argc, char **argv)
          events[event_count++].plug = plug;
       }
    }
-   for (k = 0; k < CONSOLES; k++)
+   for (k = 0; k < console_count; k++)
    {
       struct console *c = &consoles[k];
       char *core, *host, *dir;
@@ -448,13 +473,15 @@ int main(int argc, char **argv)
       *(void **)&c->run    = dlsym(so, "vk_host_console");
       c->argv[c->argc++]   = host;
       c->argv[c->argc++]   = core;
-      c->argv[c->argc++]   = argv[2 + k];
+      c->argv[c->argc++]   = (char *)contents[k];
       c->argv[c->argc++]   = argv[4];
       c->argv[c->argc++]   = text("dir=", dir);
       for (i = 6; i < argc && c->argc < MAX_ARGS; i++)
       {
          const char *arg = argv[i];
-         if ((arg[0] == '0' || arg[0] == '1') && arg[1] == ':')
+         if (!strncmp(arg, "content=", 8))
+            continue;
+         if (arg[0] >= '0' && arg[0] < '0' + CONSOLES && arg[1] == ':')
          {
             if ((unsigned)(arg[0] - '0') != k)
                continue;
@@ -465,13 +492,16 @@ int main(int argc, char **argv)
    }
    pthread_attr_init(&attr);
    pthread_attr_setstacksize(&attr, 16u << 20);
-   for (k = 0; k < CONSOLES; k++)
+   for (k = 0; k < console_count; k++)
       pthread_create(&threads[k], &attr, console_thread, &consoles[k]);
-   for (k = 0; k < CONSOLES; k++)
+   for (k = 0; k < console_count; k++)
       pthread_join(threads[k], NULL);
    dup2(report, 2);
-   for (k = 0; k < CONSOLES; k++)
+   for (k = 0; k < console_count; k++)
       fprintf(stderr, "link_host: console %u: exit %d, %lu messages sent, %lu bytes, %lu taken\n",
             k, consoles[k].result, consoles[k].sent, consoles[k].bytes, consoles[k].received);
-   return consoles[0].result ? consoles[0].result : consoles[1].result;
+   for (k = 0; k < console_count; k++)
+      if (consoles[k].result)
+         return consoles[k].result;
+   return 0;
 }

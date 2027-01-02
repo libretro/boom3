@@ -1,10 +1,11 @@
 /*
- * link_menu: what the link page of two consoles says to one another - who is
- * on it, what game is chosen there, and when it starts.
+ * link_menu: what the link pages of the consoles say to one another - who is
+ * on them, what game is chosen there, and when it starts.
  *
- * The choice is one choice seen on both screens: either player changes it,
- * and the later change stands.  The console at end 0 of the cable is the one
- * that starts a game; a start asked for at the other end is asked of it.
+ * The choice is one choice seen on every screen: any player changes it, and
+ * the later change stands.  The console at end 0 of the cable is the one that
+ * starts a game, and says who is in it; a start asked for at another end is
+ * asked of it.
  */
 #ifndef BOOM3_LINK_MENU_H
 #define BOOM3_LINK_MENU_H
@@ -34,7 +35,7 @@ struct b3menu_rules
    unsigned skill;               /* 0-3 */
 };
 
-/* What a console is, to the other one. */
+/* What a console is, to the others. */
 struct b3menu_console
 {
    bool here;                    /* a console at that end that speaks this */
@@ -47,27 +48,32 @@ struct b3menu_console
 enum b3menu_event
 {
    B3MENU_NOTHING = 0,
-   B3MENU_RULES,                 /* the choice was changed at the other end */
-   B3MENU_START_ASKED,           /* the other end asks this one to start */
-   B3MENU_GO,                    /* the game starts, by the rules held now */
-   B3MENU_LEFT                   /* the other console left the game */
+   B3MENU_RULES,                 /* the choice was changed at another end */
+   B3MENU_START_ASKED,           /* another end asks end 0 to start */
+   B3MENU_GO,                    /* the game starts, by the rules held now, for
+                                  * b3menu_players */
+   B3MENU_LEFT                   /* the console at that end left the game */
 };
 
 void b3menu_reset(void);
 /* Once a frame: says what this console is when that has changed, or when it
  * has not been said for a while. */
 void b3menu_speak(const struct b3menu_console *self);
-/* The next thing the other console said; until B3MENU_NOTHING, every frame. */
-enum b3menu_event b3menu_listen(void);
+/* The next thing another console said, and which; until B3MENU_NOTHING, every
+ * frame. */
+enum b3menu_event b3menu_listen(unsigned *from);
 
 const struct b3menu_rules *b3menu_get_rules(void);
 void b3menu_set_rules(const struct b3menu_rules *rules);
-const struct b3menu_console *b3menu_peer(void);
+/* What the console at an end said of itself. */
+const struct b3menu_console *b3menu_peer(unsigned end);
 
 void b3menu_ask_start(void);
-/* The game starts, and this is its number, on both sides from then on: what
- * comes late from the one before is told by it. */
-void b3menu_go(uint32_t game);
+/* The game starts, and this is its number, on every console from then on: what
+ * comes late from the one before is told by it.  players has a bit for each end
+ * that is in it. */
+void b3menu_go(uint32_t game, unsigned players);
+unsigned b3menu_players(void);
 uint32_t b3menu_game(void);
 void b3menu_leave(void);
 

@@ -35,7 +35,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Session.h"
 #include "framework/UsercmdGen.h"
 #include "framework/KeyInput.h"
+#include "sys/libretro/link_menu.h"
 #include "sys/libretro/link_pace.h"
+#include "sys/libretro/link_port.h"
 #include "framework/DeclEntityDef.h"
 #include "renderer/RenderSystem.h"
 #include "renderer/RenderWorld.h"
@@ -443,14 +445,13 @@ public:
 	void				SetPbMenuGuiVars( void );
 
 	//------------------
-	// The link cable: two consoles, one game (Session_menu.cpp)
+	// The link cable: up to four consoles, one game (Session_menu.cpp)
 
 	enum linkGame_t {
 		LINK_NONE = 0,
-		LINK_COOP				// both run the game, by both players' commands
+		LINK_COOP				// each runs the game, by every player's commands
 	};
 	linkGame_t			linkGame;
-	unsigned			linkGameCable;		// b3link_generation when it began
 	int					linkSelected;		// line of the page
 	int					linkMoved;			// the last arrow pressed, on what and when
 	int					linkMovedKey;
@@ -468,6 +469,8 @@ public:
 	void				HandleLinkMenuCommands( const char *menuCommand );
 	void				LinkMenuPress( int row );
 	void				LinkMenuChange( int row, int dir );
+	const char *		LinkNotReady( unsigned end );
+	unsigned			LinkReady( int &others );
 	const char *		LinkCannotStart( void );
 	void				LinkStart( void );
 	void				LinkBegin( void );
@@ -475,22 +478,32 @@ public:
 	void				LinkSetCVar( const char *name, const char *value );
 	void				LinkRestoreCVars( void );
 
-	// Co-operative: a tic is run once both players' commands for it are here
+	// A tic is run once every player's command for it is here.  A player's number
+	// is his rank among the ends that began the game
 	enum {
-		COOP_WINDOW		= 256,	// of either player's kept
+		COOP_PLAYERS	= B3LINK_ENDS,
+		COOP_STAYS		= 0x7fffffff,
+		COOP_WINDOW		= 256,	// of each player's kept
 		COOP_HASH_TICS	= 30,	// between two comparisons
 		COOP_HASHES		= 16
 	};
-	usercmd_t			coopCmds[ 2 ][ COOP_WINDOW ];
+	int					coopPlayers;		// who began it
+	int					coopSelf;			// this console's one
+	unsigned			coopEnds[ COOP_PLAYERS ];
+	unsigned			coopCables[ COOP_PLAYERS ];	// b3link_generation of each when it began
+	int					coopLeaves[ COOP_PLAYERS ];	// the tic he is not in any more, COOP_STAYS for none
+	bool				coopLeft[ COOP_PLAYERS ];	// and that has been run
+	b3menu_rules		coopRules;
+	usercmd_t			coopCmds[ COOP_PLAYERS ][ COOP_WINDOW ];
 	int					coopTic;			// the next to run
 	int					coopMade;			// the next to make this player's command for
-	int					coopTaken;			// the next the other one's is due for
+	int					coopTaken[ COOP_PLAYERS ];	// the next each other one's is due for
 	b3pace_t			coopPace;			// when to make one, and when to run a tic
 	int					coopLatched;		// com_ticNumber when last looked at
 	int					coopStalled;		// frames without a tic
 	int					coopImpulse;		// to put in the next command, 0 for none
 	bool				coopSpoken;			// this console has said who plays on it
-	bool				coopHeard;			// and the other one
+	unsigned			coopHeard;			// a bit for each who has
 	bool				coopStarted;
 	bool				coopVersus;			// a deathmatch, and not the campaign
 	bool				coopParted;			// the two games are not the same any more
@@ -502,10 +515,10 @@ public:
 	int					coopStateSize;		// 0 with none on its way
 	int					coopStateDone;
 	int					coopStateTic;
-	idDict				coopUserInfo[ 2 ];
+	idDict				coopUserInfo[ COOP_PLAYERS ];
 	struct {
-		int				tic[ 2 ];			// this console's, the other's
-		unsigned int	hash[ 2 ];
+		int				tic[ COOP_PLAYERS ];
+		unsigned int	hash[ COOP_PLAYERS ];
 	}					coopHashes[ COOP_HASHES ];
 
 	void				CoopBegin( void );
@@ -513,6 +526,11 @@ public:
 	void				CoopListen( void );
 	void				CoopStart( void );
 	void				CoopFrame( void );
+	int					CoopPlayerAt( unsigned end ) const;
+	int					CoopReady( void ) const;
+	int					CoopLeft( void ) const;
+	void				CoopLeave( int player, int tic );
+	const char *		CoopMissing( unsigned left );
 	void				CoopCompare( int which, int tic, unsigned int hash );
 	void				CoopSendState( void );
 	void				CoopAgain( void );

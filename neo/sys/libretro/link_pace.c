@@ -14,33 +14,38 @@
 void b3pace_reset(b3pace_t *pace)
 {
    memset(pace, 0, sizeof(*pace));
-   pace->settle_at   = -1;
+   pace->settle_at   = -2 * B3PACE_NONE;
    pace->spare_least = B3PACE_NONE;
 }
 
-void b3pace_heard(b3pace_t *pace, int made, int taken, int other_made,
-      int other_lead)
+static void b3pace_forget(b3pace_t *pace)
+{
+   memset(pace->lead_sum, 0, sizeof(pace->lead_sum));
+   memset(pace->lead_count, 0, sizeof(pace->lead_count));
+}
+
+void b3pace_heard(b3pace_t *pace, unsigned other, int made, int taken,
+      int other_made, int other_lead)
 {
    int ahead;
 
    if (pace->skip_left)
       return;
-   if (pace->settle_at >= 0)
-   {
-      /* what it says now is of before this console fell back */
-      if (other_made - other_lead < pace->settle_at)
-         return;
-      pace->settle_at = -1;
-   }
-   /* (the other one counted the command itself, and this one's is due) */
-   pace->lead_sum += made + 1 - taken - other_lead;
-   if (++pace->lead_count < B3PACE_HEARD)
+   /* what it says now is of before this console fell back */
+   if (other_made - other_lead < pace->settle_at)
       return;
-   ahead            = pace->lead_sum / (2 * B3PACE_HEARD);
-   pace->lead_sum   = 0;
-   pace->lead_count = 0;
+   /* (the other one counted the command itself, and this one's is due) */
+   pace->lead_sum[other] += made + 1 - taken - other_lead;
+   if (++pace->lead_count[other] < B3PACE_HEARD)
+      return;
+   ahead                   = pace->lead_sum[other] / (2 * B3PACE_HEARD);
+   pace->lead_sum[other]   = 0;
+   pace->lead_count[other] = 0;
    if (ahead > 0)
+   {
       pace->skip_left = ahead;
+      b3pace_forget(pace);
+   }
 }
 
 int b3pace_make(b3pace_t *pace, int made)
