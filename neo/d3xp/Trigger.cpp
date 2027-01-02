@@ -1432,3 +1432,73 @@ void idTrigger_Flag::Event_Touch( idEntity *other, trace_t *trace ) {
 }
 
 #endif
+
+/*
+===============================================================================
+
+  idQuake4JumpPad
+
+===============================================================================
+*/
+CLASS_DECLARATION( idTrigger, idQuake4JumpPad )
+	EVENT( EV_Touch,		idQuake4JumpPad::Event_Touch )
+	EVENT( EV_Activate,		idQuake4JumpPad::Event_Trigger )
+END_CLASS
+
+idQuake4JumpPad::idQuake4JumpPad( void ) {
+	on = true;
+	nextEffect = 0;
+}
+
+void idQuake4JumpPad::Spawn( void ) {
+	on = spawnArgs.GetBool( "start_on", "1" );
+	idQuake4Effects::Precache( spawnArgs.GetString( "fx_jump" ) );
+}
+
+void idQuake4JumpPad::Save( idSaveGame *savefile ) const {
+	savefile->WriteBool( on );
+	savefile->WriteInt( nextEffect );
+}
+
+void idQuake4JumpPad::Restore( idRestoreGame *savefile ) {
+	savefile->ReadBool( on );
+	savefile->ReadInt( nextEffect );
+}
+
+void idQuake4JumpPad::Event_Trigger( idEntity *activator ) {
+	on = !on;
+}
+
+void idQuake4JumpPad::Event_Touch( idEntity *other, trace_t *trace ) {
+	const idEntity *apex = targets.Num() ? targets[ 0 ].GetEntity() : NULL;
+
+	if ( !on || !apex || !other->IsType( idActor::Type ) || other->health <= 0 ) {
+		return;
+	}
+	if ( other->IsType( idPlayer::Type ) && static_cast<idPlayer *>( other )->spectating ) {
+		return;
+	}
+	const idVec3 from = GetPhysics()->GetAbsBounds().GetCenter();
+	const float gravity = gameLocal.GetGravity().Length();
+	idVec3 way = apex->GetPhysics()->GetOrigin() - from;
+	const float time = way.z > 0.0f && gravity > 0.0f ? idMath::Sqrt( 2.0f * way.z / gravity ) : 0.0f;
+
+	if ( time <= 0.0f ) {
+		return;
+	}
+	way.z = 0.0f;
+	idVec3 velocity = way / time;
+	velocity.z = time * gravity;
+	other->GetPhysics()->SetLinearVelocity( velocity );
+
+	// he is on it for some tics
+	if ( gameLocal.time >= nextEffect ) {
+		const char *effect = spawnArgs.GetString( "fx_jump" );
+
+		nextEffect = gameLocal.time + 200;
+		other->StartSoundShader( declManager->FindSound( spawnArgs.GetString( "snd_jump" ) ), SND_CHANNEL_ITEM, 0, false, NULL );
+		if ( effect[ 0 ] && gameLocal.quake4Effects ) {
+			gameLocal.quake4Effects->Play( effect, from, mat3_identity );
+		}
+	}
+}

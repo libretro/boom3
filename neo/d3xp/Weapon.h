@@ -350,6 +350,7 @@ private:
 	void					Quake4FindZoomGui( void );
 	void					Event_Quake4Lamp( void );
 	void					Event_Quake4Alt( int alt );
+	void					Event_Quake4Saw( void );
 	jointHandle_t			guiLightJointView;
 	jointHandle_t			ventLightJointView;
 

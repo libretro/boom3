@@ -73,6 +73,7 @@ const idEventDef EV_Weapon_WeaponLowering( "weaponLowering" );
 const idEventDef EV_Weapon_Flashlight( "flashlight", "d" );
 const idEventDef EV_Weapon_Quake4Lamp( "quake4Lamp", NULL, 'd' );
 const idEventDef EV_Weapon_Quake4Alt( "quake4Alt", "d" );
+const idEventDef EV_Weapon_Quake4Saw( "quake4Saw", NULL, 'f' );
 const idEventDef EV_Weapon_LaunchProjectiles( "launchProjectiles", "dffff" );
 const idEventDef EV_Weapon_CreateProjectile( "createProjectile", NULL, 'e' );
 const idEventDef EV_Weapon_EjectBrass( "ejectBrass" );
@@ -128,6 +129,7 @@ CLASS_DECLARATION( idAnimatedEntity, idWeapon )
 	EVENT( EV_Weapon_Flashlight,				idWeapon::Event_Flashlight )
 	EVENT( EV_Weapon_Quake4Lamp,				idWeapon::Event_Quake4Lamp )
 	EVENT( EV_Weapon_Quake4Alt,					idWeapon::Event_Quake4Alt )
+	EVENT( EV_Weapon_Quake4Saw,					idWeapon::Event_Quake4Saw )
 	EVENT( EV_Light_GetLightParm,				idWeapon::Event_GetLightParm )
 	EVENT( EV_Light_SetLightParm,				idWeapon::Event_SetLightParm )
 	EVENT( EV_Light_SetLightParms,				idWeapon::Event_SetLightParms )
@@ -3902,6 +3904,42 @@ void idWeapon::Event_Quake4Alt( int alt ) {
 	projectileDict.TransferKeyValues( quake4AltDict );
 	quake4AltDict.TransferKeyValues( other );
 	quake4Alt = !quake4Alt;
+}
+
+/*
+================
+idWeapon::Event_Quake4Saw
+
+The gauntlet's blade for a tic: 1 is a wall, 2 somebody, and 0 the air
+================
+*/
+void idWeapon::Event_Quake4Saw( void ) {
+	trace_t tr;
+
+	if ( IsHidden() || gameLocal.isClient ) {
+		idThread::ReturnFloat( 0.0f );
+		return;
+	}
+	const idVec3 end = playerViewOrigin + playerViewAxis[ 0 ] * Keys().GetFloat( "range", "48" );
+	gameLocal.clip.TracePoint( tr, playerViewOrigin, end, MASK_SHOT_RENDERMODEL, owner );
+	if ( tr.fraction >= 1.0f ) {
+		idThread::ReturnFloat( 0.0f );
+		return;
+	}
+	idEntity *ent = gameLocal.GetTraceEntity( tr );
+	if ( gameLocal.time >= nextStrikeFx ) {
+		const char *impact = idQuake4Effects::ImpactName( Keys(), tr );
+
+		nextStrikeFx = gameLocal.time + SEC2MS( Keys().GetFloat( "fireRate", "0.4" ) );
+		if ( ent && ent->fl.takedamage ) {
+			ent->Damage( owner, owner, playerViewAxis[ 0 ], Keys().GetString( "def_damage" ), owner->PowerUpModifier( MELEE_DAMAGE ), CLIPMODEL_ID_TO_JOINT_HANDLE( tr.c.id ) );
+		}
+		if ( impact[ 0 ] ) {
+			gameLocal.quake4Effects->Play( impact, tr.c.point, tr.c.normal.ToMat3() );
+		}
+		owner->WeaponFireFeedback( &Keys() );
+	}
+	idThread::ReturnFloat( ent && ent->IsType( idActor::Type ) ? 2.0f : 1.0f );
 }
 
 bool idWeapon::Quake4Zooms( void ) const {

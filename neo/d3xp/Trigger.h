@@ -321,4 +321,29 @@ private:
 
 #endif /* CTF */
 
+/*
+===============================================================================
+
+  Quake 4's jump pad: throws whoever steps on it so high that his way is
+  through the place of what it targets.
+
+===============================================================================
+*/
+class idQuake4JumpPad : public idTrigger {
+public:
+	CLASS_PROTOTYPE( idQuake4JumpPad );
+
+						idQuake4JumpPad( void );
+	void				Spawn( void );
+	void				Save( idSaveGame *savefile ) const;
+	void				Restore( idRestoreGame *savefile );
+
+private:
+	bool				on;
+	int					nextEffect;
+
+	void				Event_Touch( idEntity *other, trace_t *trace );
+	void				Event_Trigger( idEntity *activator );
+};
+
 #endif /* !__GAME_TRIGGER_H__ */
