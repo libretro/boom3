@@ -4383,6 +4383,7 @@ void idQuake4Vehicle::AskToLeave( idActor *who ) {
 	if ( locked || !SeatOf( who ) || leaveTime ) {
 		if ( locked ) {
 			StartSound( "snd_voiceNoExit", SND_CHANNEL_VOICE, 0, false, NULL );
+			DisplayEvent( "warning_locked" );
 		}
 		return;
 	}
@@ -5144,6 +5145,7 @@ void idQuake4Vehicle::Damage( idEntity *inflictor, idEntity *attacker, const idV
 	const int result = quake4_vehicle_hull_damage( &hullState, amount, def->GetBool( "noShields" ), gameLocal.time );
 	health = Max( 0, idMath::FtoiFast( hullState.hull_health ) );
 	HudEvent( "vehicleHit" );
+	DisplayEvent( "shot_static" );
 	if ( result < 2 ) {
 		const char *shield = spawnArgs.GetString( "fx_shield" );
 		if ( shield[ 0 ] && gameLocal.quake4Effects ) {
@@ -5193,6 +5195,14 @@ What who plays sees of it
 */
 void idQuake4Vehicle::ShowCrosshair( idPlayer *player, const quake4VehicleSeat_t &seat ) const {
 	player->Quake4Crosshair( seat.numGuns ? seat.guns[ seat.gun ].def->GetString( "mtr_crosshair" ) : "" );
+}
+
+void idQuake4Vehicle::DisplayEvent( const char *name ) {
+	for ( int i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
+		if ( renderEntity.gui[ i ] ) {
+			renderEntity.gui[ i ]->HandleNamedEvent( name );
+		}
+	}
 }
 
 void idQuake4Vehicle::HudEvent( const char *name ) {

@@ -174,6 +174,7 @@ public:
 	idEntity *				Quake4Locked( void ) const { return quake4Locked.GetEntity(); }
 	float					Quake4ZoomTime( void ) const;
 	idUserInterface *		Quake4ZoomGui( void ) const { return quake4ZoomGui; }
+	void					Quake4ShowLock( idUserInterface *scope ) const;
 	void					Quake4ToggleLamp( void );
 	void					GetWeaponAngleOffsets( int *average, float *scale, float *max );
 	void					GetWeaponTimeOffsets( float *time, float *scale );

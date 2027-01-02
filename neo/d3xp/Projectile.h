@@ -178,6 +178,7 @@ public :
 	void					SetEnemy( idEntity *ent );
 	void					Event_SetEnemy(idEntity *ent);
 	void					Event_Quake4Guides( void );
+	const idEntity *		Quake4Target( void ) const { return state == LAUNCHED && !unGuided ? enemy.GetEntity() : NULL; }
 
 protected:
 	float					speed;

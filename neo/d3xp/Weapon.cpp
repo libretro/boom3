@@ -1668,6 +1668,49 @@ void idWeapon::UpdateGUI( void ) {
 
 	//Grabber Gui Info
 	renderEntity.gui[ 0 ]->SetStateString( "grabber_state", va("%i", grabberState));
+
+	if ( com_quake4 ) {
+		// these look at what is left when they are told to
+		idUserInterface *shows = renderEntity.gui[ 0 ];
+		const int left = ClipSize() ? inclip : Max( 0, ammoamount );
+
+		if ( !ClipSize() ) {
+			shows->SetStateInt( "player_ammo", left );
+		}
+		if ( shows->State().GetInt( "quake4_ammo", "-1" ) != left ) {
+			const int most = ClipSize() ? ClipSize() : owner->inventory.MaxAmmoForAmmoClass( owner, Keys().GetString( "ammoType" ) );
+			shows->SetStateInt( "quake4_ammo", left );
+			shows->SetStateFloat( "player_ammopct", most > 0 ? idMath::ClampFloat( 0.0f, 1.0f, (float)left / most ) : 1.0f );
+			shows->StateChanged( gameLocal.time );
+			shows->HandleNamedEvent( "weapon_ammo" );
+			if ( !left ) {
+				shows->HandleNamedEvent( "weapon_noammo" );
+			}
+		}
+	}
+}
+
+/*
+================
+idWeapon::Quake4ShowLock
+
+On the scope of what can follow an enemy
+================
+*/
+void idWeapon::Quake4ShowLock( idUserInterface *scope ) const {
+	const idEntity *locked = quake4Locked.GetEntity();
+
+	if ( locked ) {
+		const idVec3 to = locked->GetPhysics()->GetAbsBounds().GetCenter() - playerViewOrigin;
+		scope->SetStateInt( "lockRange", idMath::FtoiFast( to.Length() ) );
+		scope->SetStateInt( "lockTime", Max( 0, ( quake4LockUntil - gameLocal.time + 999 ) / 1000 ) );
+		scope->SetStateFloat( "lockYaw", idMath::AngleNormalize180( to.ToYaw() - playerViewAxis[ 0 ].ToYaw() ) );
+	}
+	if ( scope->State().GetBool( "quake4_lock" ) != ( locked != NULL ) ) {
+		scope->SetStateBool( "quake4_lock", locked != NULL );
+		scope->StateChanged( gameLocal.realClientTime );
+		scope->HandleNamedEvent( locked ? "lockAquired" : "lockStop" );
+	}
 }
 
 /***********************************************************************

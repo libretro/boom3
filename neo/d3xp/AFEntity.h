@@ -705,6 +705,8 @@ public:
 	bool					OwnHud( void ) const { return hud != NULL; }
 	void					DrawHud( idPlayer *player );
 	void					HudEvent( const char *name );
+	void					DisplayEvent( const char *name );	// its screen inside
+	idUserInterface *		Hud( void ) const { return hud; }
 	float					ZoomFov( const idPlayer *player ) const;
 	bool					Shields( void ) const { return kind != VEHICLE_STATIC && fl.takedamage; }
 

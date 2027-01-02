@@ -648,6 +648,15 @@ reference frames stay the same.
   (`R_OrderEffects`), and layers of one in the order of its file. A gui saves
   a running fade by the window and the number of the variable, also for a
   part of a color. The display on a gun that is not in hand is not saved.
+- **The game's guis wait to be told.** Each `onNamedEvent` in them that
+  neither the source nor a script nor a level sends, and each `gui::` value
+  nobody sets, is something the player does not get to see: look for those
+  (the crosshair's names and marks, where a hit or a missile comes from, what
+  is left in a gun and the scope's lock were all there, and dark). What was
+  sent last is kept in the gui's own state (`quake4_aimed`, `quake4_missile`,
+  `quake4_ammo`, `quake4_lock`), which a save has already. `rotate` turns to
+  the left. Still not sent, for it is not known when: `showBrackets`,
+  `electricWarningOn`, `shock_stall`, `static_on`, `showCrossUsable`.
 - **Load a save in a session of its own** when what is saved changes. In the
   one that made it, sounds and models it needs are still there: effects were
   restored before the sounds of the save, and only that showed it.

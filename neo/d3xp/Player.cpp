@@ -1784,6 +1784,9 @@ void idPlayer::Spawn( void ) {
 		}
 		if ( hud ) {
 			hud->Activate( true, gameLocal.time );
+			if ( com_quake4 ) {
+				hud->HandleNamedEvent( "resetfade" );	// of who died before
+			}
 #ifdef CTF
 			if ( gameLocal.mpGame.IsGametypeFlagBased() ) {
 				hud->SetStateInt( "red_team_score", gameLocal.mpGame.GetFlagPoints(0) );
@@ -3248,7 +3251,7 @@ void idPlayer::UpdateHudQuake4( idUserInterface *_hud ) {
 	_hud->HandleNamedEvent( "weaponChange" );
 
 	if ( cursor ) {
-		cursor->SetStateInt( "mp", 0 );
+		cursor->SetStateInt( "mp", gameLocal.isMultiplayer );
 		cursor->SetStateString( "crossImage", weap->spawnArgs.GetString( "mtr_crosshair" ) );
 		cursor->SetStateString( "crossColor", "1,1,1,0.7" );
 		cursor->SetStateInt( "g_crosshairSize", 32 );
@@ -3410,6 +3413,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 	if ( com_quake4 && Quake4ScopeUp() ) {
 		idUserInterface *scope = weapon.GetEntity()->Quake4ZoomGui();
 		scope->SetStateFloat( "playerYaw", viewAngles.yaw );
+		weapon.GetEntity()->Quake4ShowLock( scope );
 		scope->StateChanged( gameLocal.realClientTime );
 		scope->Redraw( gameLocal.realClientTime );
 	}
@@ -3419,7 +3423,8 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 		objectiveSystem->Redraw( gameLocal.realClientTime );
 	}
 
-	bool showCrosshair = weapon.GetEntity()->ShowCrosshair();
+	// what it says of someone is there without a weapon too, which is put down for that
+	bool showCrosshair = weapon.GetEntity()->ShowCrosshair() || ( com_quake4 && cursor && cursor->State().GetInt( "quake4_aimed" ) );
 #if defined(BOOM3_VR)
 	{
 		// the screen's centre is not where a held weapon points
@@ -3617,6 +3622,9 @@ void idPlayer::FireWeapon( void ) {
 		if ( weapon.GetEntity()->AmmoInClip() || weapon.GetEntity()->AmmoAvailable() ) {
 			AI_ATTACK_HELD = true;
 			weapon.GetEntity()->BeginAttack();
+			if ( com_quake4 && hud && !( oldButtons & BUTTON_ATTACK ) ) {
+				hud->HandleNamedEvent( "weaponFire" );	// puts the list of weapons away
+			}
 			if ( ( weapon_soulcube >= 0 ) && ( currentWeapon == weapon_soulcube ) ) {
 				if ( hud ) {
 					hud->HandleNamedEvent( "soulCubeNotReady" );
@@ -7882,6 +7890,7 @@ void idPlayer::ThinkTurn( void ) {
 				zoomFov.Init( gameLocal.time, zoomTime, closer ? CalcFov( false ) : zoomFov.GetCurrentValue( gameLocal.time ), closer ? weapon.GetEntity()->GetZoomFov() : DefaultFov() );
 			}
 			if ( closer && weapon.GetEntity()->Quake4ZoomGui() ) {
+				weapon.GetEntity()->Quake4ZoomGui()->SetStateBool( "quake4_lock", false );
 				weapon.GetEntity()->Quake4ZoomGui()->HandleNamedEvent( "zoomIn" );
 			}
 			if ( weapon.GetEntity() && weapon.GetEntity()->Quake4Zooms() ) {
@@ -7945,6 +7954,10 @@ void idPlayer::ThinkTurn( void ) {
 
 		// update GUIs, Items, and character interactions
 		UpdateFocus();
+		if ( com_quake4 ) {
+			Quake4AimedAt();
+			Quake4MissileThreat();
+		}
 
 		UpdateLocation();
 
@@ -8440,6 +8453,10 @@ void idPlayer::DamageFeedback( idEntity *victim, idEntity *inflictor, int &damag
 		}
 		else {
 			SetLastHitTime( gameLocal.time );
+			if ( com_quake4 && cursor && victim->IsType( idActor::Type )
+					&& ( gameLocal.isMultiplayer || static_cast<idActor *>( victim )->team != team ) ) {
+				cursor->HandleNamedEvent( "weaponHit" );
+			}
 		}
 	}
 }
@@ -8734,6 +8751,13 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 			// physics is turned off by calling af.Rest()
 			BecomeActive( TH_PHYSICS );
 		}
+	}
+
+	if ( com_quake4 && damage > 0 && hud && idMath::Fabs( damage_from.x ) + idMath::Fabs( damage_from.y ) > 0.1f ) {
+		// where that came from: a gui turns to the left
+		hud->SetStateFloat( "hitdir", idMath::AngleNormalize180( ( -damage_from ).ToYaw() - viewAngles.yaw ) );
+		hud->StateChanged( gameLocal.time );
+		hud->HandleNamedEvent( "playerHit" );
 	}
 
 	if ( com_quake4 && damage > 0 ) {
@@ -9582,6 +9606,110 @@ void idPlayer::Quake4Crosshair( const char *image ) {
 		cursor->SetStateString( "crossImage", image ? image : weapon.GetEntity()->spawnArgs.GetString( "mtr_crosshair" ) );
 		cursor->StateChanged( gameLocal.time );
 		cursor->HandleNamedEvent( "weaponChange" );
+	}
+}
+
+/*
+===============
+idPlayer::Quake4AimedAt
+
+Quake 4's crosshair tells what it is on. What it showed last is kept in the gui,
+as a save has that.
+===============
+*/
+void idPlayer::Quake4AimedAt( void ) {
+	static const char *const crossEvents[] = { "showCrossCombat", "showCrossBuddy", "showCrossTalk", "deadMarine", "showCrossVehicle" };
+	enum { CROSS_COMBAT, CROSS_BUDDY, CROSS_TALK, CROSS_DEAD, CROSS_VEHICLE };
+	int cross = CROSS_COMBAT;
+	const idEntity *about = NULL;
+
+	if ( !cursor ) {
+		return;
+	}
+
+	if ( quake4VehicleFocus.GetEntity() ) {
+		cross = CROSS_VEHICLE;
+		about = quake4VehicleFocus.GetEntity();
+	} else if ( focusCharacter ) {
+		cross = CROSS_TALK;
+		about = focusCharacter;
+	} else if ( health > 0 && !spectating && !quake4Riding.GetEntity() && !gameLocal.inCinematic ) {
+		const float reach = 2048.0f;
+		const idVec3 start = GetEyePosition();
+		trace_t trace;
+
+		gameLocal.clip.TracePoint( trace, start, start + viewAngles.ToForward() * reach, MASK_SHOT_RENDERMODEL, this );
+		about = trace.fraction < 1.0f ? gameLocal.entities[ trace.c.entityNum ] : NULL;
+		if ( about && about->IsType( idAFAttachment::Type ) ) {
+			about = static_cast<const idAFAttachment *>( about )->GetBody();
+		}
+		// (all are on one team in a deathmatch)
+		if ( about && !gameLocal.isMultiplayer && about->IsType( idActor::Type ) && !about->IsHidden() && static_cast<const idActor *>( about )->team == team ) {
+			if ( about->health > 0 ) {
+				cross = CROSS_BUDDY;
+			} else if ( trace.fraction * reach < 80.0f && about->spawnArgs.FindKey( "npc_name" ) ) {
+				cross = CROSS_DEAD;
+			}
+		}
+	}
+
+	// the same one still: the frame around one friend is that around the next
+	const int aimed = cross == CROSS_COMBAT ? 0 : ( cross | ( cross == CROSS_BUDDY ? 0 : ( about->entityNumber + 1 ) << 4 ) );
+	if ( aimed == cursor->State().GetInt( "quake4_aimed" ) ) {
+		return;
+	}
+	cursor->SetStateInt( "quake4_aimed", aimed );
+	if ( cross == CROSS_TALK || cross == CROSS_DEAD ) {
+		cursor->SetStateString( "npc", Engine_LanguageDict()->GetString( about->spawnArgs.GetString( "npc_name" ) ) );
+		cursor->SetStateString( "npcdesc", Engine_LanguageDict()->GetString( about->spawnArgs.GetString( "npc_description" ) ) );
+		cursor->SetStateInt( "npc_medictech", !about->spawnArgs.FindKey( "healAmt" ) ? 0 : about->spawnArgs.GetBool( "tech" ) ? 2 : 1 );
+	}
+	cursor->SetStateInt( "vehiclecursor", cross == CROSS_VEHICLE );
+	cursor->StateChanged( gameLocal.time );
+	cursor->HandleNamedEvent( crossEvents[ cross ] );
+}
+
+/*
+===============
+idPlayer::Quake4MissileThreat
+
+Says that there is a missile on its way to him, and where the nearest comes from
+===============
+*/
+void idPlayer::Quake4MissileThreat( void ) {
+	idQuake4Vehicle *riding = quake4Riding.GetEntity();
+	idUserInterface *shows = riding ? riding->Hud() : hud;
+	const idProjectile *nearest = NULL;
+	float best = idMath::INFINITY;
+
+	if ( !shows ) {
+		return;
+	}
+	if ( health > 0 && !gameLocal.inCinematic ) {
+		const idVec3 &origin = GetPhysics()->GetOrigin();
+		for ( const idEntity *ent = gameLocal.activeEntities.Next(); ent; ent = ent->activeNode.Next() ) {
+			if ( !ent->IsType( idGuidedProjectile::Type ) ) {
+				continue;
+			}
+			const idEntity *target = static_cast<const idGuidedProjectile *>( ent )->Quake4Target();
+			const float dist = ( ent->GetPhysics()->GetOrigin() - origin ).LengthSqr();
+			if ( target && ( target == this || target == riding ) && dist < best ) {
+				best = dist;
+				nearest = static_cast<const idProjectile *>( ent );
+			}
+		}
+	}
+
+	const bool was = shows->State().GetBool( "quake4_missile" );
+	if ( nearest ) {
+		const float yaw = riding && renderView ? renderView->viewaxis[ 0 ].ToYaw() : viewAngles.yaw;
+		shows->SetStateFloat( "missiledir", idMath::AngleNormalize180( ( nearest->GetPhysics()->GetOrigin() - GetPhysics()->GetOrigin() ).ToYaw() - yaw ) );
+		shows->StateChanged( gameLocal.time );
+	}
+	if ( was != ( nearest != NULL ) ) {
+		shows->SetStateBool( "quake4_missile", nearest != NULL );
+		shows->StateChanged( gameLocal.time );
+		shows->HandleNamedEvent( nearest ? "missileThreatUp" : "missileThreatDown" );
 	}
 }
 
