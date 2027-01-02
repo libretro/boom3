@@ -10,6 +10,11 @@
  * that frame; it is in from the start unless the first of them is a plug.
  * nolink=1 answers no link interface at all.
  *
+ * lag=<ms> makes the cable a network: what is sent comes that much later, and
+ * up to jitter=<ms> more.  stall=<every>,<ms> holds everything back for that
+ * long once every so many frames, as a packet that was lost does to what
+ * comes after it.  Nothing overtakes, and a run still repeats exactly.
+ *
  * Each console is loaded from its own copy of the core and of vk_host, so
  * neither sees the other's statics, and runs on its own thread; only one of
  * the two ever runs, and it changes at an advance that has to wait for the
@@ -71,6 +76,9 @@ static struct console consoles[CONSOLES];
 static struct { long frame; bool plug; } events[MAX_EVENTS];
 static int event_count;
 static bool no_link;
+static double net_lag, net_jitter, net_stall;       /* seconds */
+static long net_stall_every;
+static unsigned long net_seed = 1;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t turned = PTHREAD_COND_INITIALIZER;
@@ -113,6 +121,18 @@ static bool cable_at(long frame)
       if (events[i].frame <= frame)
          in = events[i].plug;
    return in;
+}
+
+/* When what is sent at a moment is there. */
+static double net_lands(const struct console *c, double at)
+{
+   if (net_lag <= 0.0 && net_jitter <= 0.0 && net_stall <= 0.0)
+      return at;
+   net_seed = net_seed * 1103515245ul + 12345ul;
+   at      += net_lag + net_jitter * (double)((net_seed >> 16) & 0x7fff) / 32768.0;
+   if (net_stall_every && c->frame % net_stall_every < (long)(net_stall * 60.0))
+      at   += net_stall - (double)(c->frame % net_stall_every) / 60.0;
+   return at;
 }
 
 static void drop_messages(struct console *c)
@@ -177,6 +197,9 @@ static bool RETRO_CALLCONV link_send(retro_link_port_t *handle, uint64_t tick,
    if (to != RETRO_LINK_BROADCAST && to != other->index)
       return false;
    m        = (struct message *)calloc(1, sizeof(*m));
+   at       = net_lands(c, at);
+   if (other->tail && at < other->tail->lands)
+      at    = other->tail->lands;
    m->lands = at;
    m->len   = len;
    if (len)
@@ -384,6 +407,16 @@ int main(int argc, char **argv)
       bool plug = !strncmp(argv[i], "plug=", 5);
       if (!strcmp(argv[i], "nolink=1"))
          no_link = true;
+      if (!strncmp(argv[i], "lag=", 4))
+         net_lag = atof(argv[i] + 4) / 1000.0;
+      if (!strncmp(argv[i], "jitter=", 7))
+         net_jitter = atof(argv[i] + 7) / 1000.0;
+      if (!strncmp(argv[i], "stall=", 6))
+      {
+         const char *ms  = strchr(argv[i], ',');
+         net_stall_every = atol(argv[i] + 6);
+         net_stall       = ms ? atof(ms + 1) / 1000.0 : 0.0;
+      }
       if ((plug || !strncmp(argv[i], "pull=", 5)) && event_count < MAX_EVENTS)
       {
          events[event_count].frame  = atol(argv[i] + 5);
