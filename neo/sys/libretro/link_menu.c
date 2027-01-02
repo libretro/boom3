@@ -6,7 +6,7 @@
 
 /* A change to any message below takes a new number: two builds that disagree
  * see no console at the other end. */
-#define B3MENU_WIRE        2
+#define B3MENU_WIRE        3
 #define B3MENU_SPEAK_EVERY 30
 
 enum b3menu_message
@@ -18,7 +18,7 @@ enum b3menu_message
    B3MENU_MSG_LEAVE
 };
 
-#define B3MENU_RULES_SIZE  (B3MENU_MAP_NAME + 6)
+#define B3MENU_RULES_SIZE  (B3MENU_MAP_NAME + 7)
 /* kind, revision, who made it, the rules, the game's number, who is in it */
 #define B3MENU_MSG_RULES_SIZE (1 + 4 + 1 + B3MENU_RULES_SIZE + 4 + 1)
 
@@ -59,6 +59,7 @@ static void b3menu_put_rules(unsigned char *d, const struct b3menu_rules *r)
    d[3] = (unsigned char)(r->frag_limit >> 8);
    d[4] = (unsigned char)(r->time_limit & 0xff);
    d[5] = (unsigned char)(r->time_limit >> 8);
+   d[6] = (unsigned char)r->resume;
 }
 
 static bool b3menu_get_rules_from(const unsigned char *s, struct b3menu_rules *r)
@@ -70,7 +71,8 @@ static bool b3menu_get_rules_from(const unsigned char *s, struct b3menu_rules *r
    r->skill      = s[1];
    r->frag_limit = (unsigned)s[2] | ((unsigned)s[3] << 8);
    r->time_limit = (unsigned)s[4] | ((unsigned)s[5] << 8);
-   return r->mode < B3MENU_MODES && r->skill < 4;
+   r->resume     = s[6];
+   return r->mode < B3MENU_MODES && r->skill < 4 && r->resume <= B3LINK_ENDS;
 }
 
 static void b3menu_send_rules(unsigned char kind)

@@ -3886,6 +3886,9 @@ void idSessionLocal::RunGameTic() {
 			// after the name which time it is
 			cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );
 			MoveToNewMap( args.Argv(1) );
+			if ( coop && !coopVersus ) {
+				CoopKeep( args.Argv(1), args.Argv(2) );
+			}
 		} else if ( !idStr::Icmp( args.Argv(0), "devmap" ) ) {
 			mapSpawnData.serverInfo.Set( "devmap", "1" );
 			cvarSystem->SetCVarString( "si_entityFilter", args.Argv(2) );

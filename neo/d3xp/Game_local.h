@@ -400,6 +400,8 @@ public:
 	virtual void			Shutdown( void );
 	virtual void			SetLocalClient( int clientNum );
 	virtual void			SetCoop( int localClient, bool versus );
+	virtual const idDict &	GetPersistentLevelInfo( void );
+	virtual void			SetPersistentLevelInfo( const idDict &levelInfo );
 	virtual unsigned int	CoopStateHash( void );
 	virtual void			ThrottleUserInfo( void );
 	virtual const idDict *	SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify );

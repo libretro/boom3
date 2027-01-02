@@ -682,6 +682,25 @@ void idGameLocal::SetPersistentPlayerInfo( int clientNum, const idDict &playerIn
 }
 
 /*
+===========
+idGameLocal::GetPersistentLevelInfo
+============
+*/
+const idDict &idGameLocal::GetPersistentLevelInfo( void ) {
+	return persistentLevelInfo;
+}
+
+/*
+===========
+idGameLocal::SetPersistentLevelInfo
+============
+*/
+void idGameLocal::SetPersistentLevelInfo( const idDict &levelInfo ) {
+	Mem_GameScope();
+	persistentLevelInfo = levelInfo;
+}
+
+/*
 ============
 idGameLocal::Printf
 ============

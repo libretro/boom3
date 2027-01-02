@@ -802,6 +802,11 @@ games part, the match begins again.
   `idPlayer` that is such a thing starts with `idCoopMirror` (`Game_local.h`).
   What one finds is found for all, and who dies comes back beside the nearest
   of the others.
+- **A campaign goes on another day** from the last level it came to
+  (`idSessionLocal::CoopKeep`, `savegames/linkplay.kept`). Every console writes
+  the same file when the players change level; the one whose player chooses
+  "Continue at" sends his, and all take it from that, his own console too. It
+  may come from anyone, so `LinkKeptDicts` looks at all of it before it is read.
 - **Who leaves is out from one tic on**, the same everywhere: player 0 says
   which (`COOP_MSG_LEAVES`). When player 0 leaves, or only one is left, the game
   is over.

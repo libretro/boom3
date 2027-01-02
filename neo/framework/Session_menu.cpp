@@ -1867,7 +1867,184 @@ static int LinkMaps( unsigned mode, const char *map, idStrList &maps ) {
 }
 
 static void LinkSetMap( b3menu_rules &rules, const idStrList &maps, int num ) {
+	rules.resume = 0;
 	idStr::Copynz( rules.map, maps.Num() ? maps[ num ].c_str() : LINK_NO_MAP, sizeof( rules.map ) );
+}
+
+/*
+===============================================================================
+
+	The kept game
+
+	Each console of a co-operative game writes down where it goes whenever that
+	is another level, and what the players take along: all of them the same.
+	Any one of them can go on from it later, with who is there then.
+
+	It is a few numbers, LINK_KEPT_MAGIC, the size and how many dictionaries
+	follow: what it is of, what the levels' scripts keep, and a player each.
+
+===============================================================================
+*/
+#define LINK_KEPT_FILE		"savegames/linkplay.kept"
+#define LINK_KEPT_MAGIC		0x314b4c42
+#define LINK_KEPT_START		12
+#define LINK_KEPT_MOST		( 48 * 1024 )	// what a console takes unread
+
+/*
+=================
+LinkKeptDicts
+
+How many there are, or 0 if it is no such thing: it may come from another
+console, and is read without a look afterwards
+=================
+*/
+static int LinkKeptDicts( const idList<byte> &kept ) {
+	idBitMsg msg;
+	int at = LINK_KEPT_START;
+
+	if ( kept.Num() < LINK_KEPT_START || kept.Num() > LINK_KEPT_MOST ) {
+		return 0;
+	}
+	msg.Init( kept.Ptr(), kept.Num() );
+	msg.SetSize( kept.Num() );
+	msg.BeginReading();
+	const int magic = msg.ReadInt();
+	const int size = msg.ReadInt();
+	const int dicts = msg.ReadInt();
+	if ( magic != LINK_KEPT_MAGIC || size != kept.Num() || dicts < 3 || dicts > 2 + B3LINK_ENDS ) {
+		return 0;
+	}
+	for ( int i = 0; i < dicts; i++ ) {
+		if ( at + 4 > size ) {
+			return 0;
+		}
+		const int pairs = kept[ at ] | ( kept[ at + 1 ] << 8 ) | ( kept[ at + 2 ] << 16 );
+		if ( kept[ at + 3 ] || pairs > size ) {
+			return 0;
+		}
+		at += 4;
+		for ( int j = 0; j < 2 * pairs; j++ ) {
+			const int from = at;
+			while ( at < size && kept[ at ] ) {
+				at++;
+			}
+			if ( at == size || at - from >= MAX_STRING_CHARS || ( at == from && !( j & 1 ) ) ) {
+				return 0;
+			}
+			at++;
+		}
+	}
+	return at == size ? dicts : 0;
+}
+
+/*
+=================
+idSessionLocal::LinkKeptLook
+
+What it is of.  False for one that is of no use here
+=================
+*/
+bool idSessionLocal::LinkKeptLook( const idList<byte> &kept, idDict &head ) {
+	head.Clear();
+	if ( !LinkKeptDicts( kept ) ) {
+		return false;
+	}
+	idFile_Memory file( "kept", (const char *)kept.Ptr(), kept.Num() );
+	file.Seek( LINK_KEPT_START, FS_SEEK_SET );
+	head.ReadFromFileHandle( &file );
+	return head.GetString( "map" )[ 0 ] && !idStr::Cmp( head.GetString( "data" ), va( "%x", linkDataChecksum ) )
+		&& fileSystem->ReadFile( va( "maps/%s.map", head.GetString( "map" ) ), NULL ) > 0;
+}
+
+/*
+=================
+idSessionLocal::LinkKeptRead
+
+The one of this console
+=================
+*/
+void idSessionLocal::LinkKeptRead( void ) {
+	void *buffer = NULL;
+	idDict head;
+
+	linkKept.Clear();
+	linkKeptMap.Clear();
+	linkKeptSkill = 1;
+	const int size = fileSystem->ReadFile( LINK_KEPT_FILE, &buffer );
+	if ( size > 0 && size <= LINK_KEPT_MOST && buffer ) {
+		linkKept.SetNum( size );
+		memcpy( linkKept.Ptr(), buffer, size );
+	}
+	if ( buffer ) {
+		fileSystem->FreeFile( buffer );
+	}
+	if ( LinkKeptLook( linkKept, head ) ) {
+		linkKeptMap = head.GetString( "map" );
+		linkKeptSkill = head.GetInt( "skill" ) & 3;
+	} else {
+		linkKept.Clear();
+	}
+}
+
+/*
+=================
+idSessionLocal::LinkSetKept
+=================
+*/
+void idSessionLocal::LinkSetKept( b3menu_rules &rules ) {
+	idStr::Copynz( rules.map, linkKeptMap, sizeof( rules.map ) );
+	rules.skill = (unsigned)linkKeptSkill;
+	rules.resume = b3link_index() + 1;
+}
+
+/*
+=================
+idSessionLocal::CoopKeep
+
+The players go to another level
+=================
+*/
+void idSessionLocal::CoopKeep( const char *map, const char *filter ) {
+	idFile_Memory file( "kept" );
+	idDict head;
+	int players = 0;
+
+	head.Set( "map", map );
+	head.Set( "filter", filter );
+	head.Set( "skill", cvarSystem->GetCVarString( "g_skill" ) );
+	head.Set( "data", va( "%x", linkDataChecksum ) );
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		if ( !coopLeft[ i ] ) {
+			head.Set( va( "name%d", players++ ), coopUserInfo[ i ].GetString( "ui_name" ) );
+		}
+	}
+	file.WriteInt( LINK_KEPT_MAGIC );
+	file.WriteInt( 0 );
+	file.WriteInt( 2 + players );
+	head.WriteToFileHandle( &file );
+	game->GetPersistentLevelInfo().WriteToFileHandle( &file );
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		if ( !coopLeft[ i ] ) {
+			mapSpawnData.persistentPlayerInfo[ i ].WriteToFileHandle( &file );
+		}
+	}
+	const int size = file.Length();
+	if ( size > LINK_KEPT_MOST ) {
+		return;
+	}
+	linkKept.SetNum( size );
+	memcpy( linkKept.Ptr(), file.GetDataPtr(), size );
+	for ( int i = 0; i < 4; i++ ) {
+		linkKept[ 4 + i ] = (byte)( size >> ( 8 * i ) );
+	}
+	linkKeptMap = map;
+	linkKeptSkill = head.GetInt( "skill" ) & 3;
+
+	void *buffer = Mem_Alloc( size );
+	memcpy( buffer, linkKept.Ptr(), size );
+	if ( !fileSystem->WriteFileInBackground( LINK_KEPT_FILE, buffer, size ) ) {
+		Mem_Free( buffer );
+	}
 }
 
 /*
@@ -1955,7 +2132,7 @@ const char *idSessionLocal::LinkCannotStart( void ) {
 		return "Another console has to be on the cable first.";
 	}
 	// the console at end 0 starts every game, so it is in it
-	LinkReady( others );
+	const unsigned ready = LinkReady( others );
 	for ( unsigned i = 0; i < B3LINK_ENDS; i++ ) {
 		if ( ( !others || !i ) && i != b3link_index() && ( b3link_ends() & ( 1u << i ) ) ) {
 			const char *why = LinkNotReady( i );
@@ -1963,6 +2140,9 @@ const char *idSessionLocal::LinkCannotStart( void ) {
 				return why;
 			}
 		}
+	}
+	if ( b3menu_get_rules()->resume && !( ready & ( 1u << ( b3menu_get_rules()->resume - 1 ) ) ) ) {
+		return va( "Player %u has the game to go on with, and is not ready.", b3menu_get_rules()->resume );
 	}
 	return NULL;
 }
@@ -2039,7 +2219,7 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 	guiLink->SetStateString( "link_name0", "GAME" );
 	guiLink->SetStateString( "link_value0", coop ? "CO-OPERATIVE" : "DEATHMATCH" );
 
-	guiLink->SetStateString( "link_name1", "MAP" );
+	guiLink->SetStateString( "link_name1", rules->resume ? "CONTINUE AT" : "MAP" );
 	value = rules->map;
 	value.StripPath();
 	for ( int i = 0; i < fileSystem->GetNumMaps(); i++ ) {
@@ -2099,13 +2279,28 @@ void idSessionLocal::LinkMenuChange( int row, int dir ) {
 			menuSoundWorld->PlayShaderDirectly( "guisounds_menuclickdown" );
 			return;
 		}
-		LinkSetMap( rules, maps, 0 );
+		if ( !coop && linkKept.Num() ) {
+			LinkSetKept( rules );
+		} else {
+			LinkSetMap( rules, maps, 0 );
+		}
 		break;
 	case LINK_ROW_MAP:
 		num = LinkMaps( rules.mode, rules.map, maps );
 		if ( maps.Num() ) {
-			num = num < 0 ? 0 : ( num + dir + maps.Num() ) % maps.Num();
-			LinkSetMap( rules, maps, num );
+			// this console's kept game comes behind the last map
+			const int all = maps.Num() + ( coop && linkKept.Num() ? 1 : 0 );
+			if ( rules.resume ) {
+				num = all == maps.Num() && dir > 0 ? -1 : maps.Num();
+			} else if ( num < 0 ) {
+				num = -dir;
+			}
+			num = ( num + dir + all ) % all;
+			if ( num == maps.Num() ) {
+				LinkSetKept( rules );
+			} else {
+				LinkSetMap( rules, maps, num );
+			}
 		}
 		break;
 	case LINK_ROW_RULE:
@@ -2400,9 +2595,24 @@ void idSessionLocal::LinkFrame( void ) {
 			rules.mode = B3MENU_COOPERATIVE;
 			LinkMaps( rules.mode, "", maps );
 		}
+		linkDataChecksum = (unsigned int)declManager->GetChecksum();
+		LinkKeptRead();
+		if ( rules.mode == B3MENU_COOPERATIVE && linkKept.Num() ) {
+			LinkSetKept( rules );
+		} else {
+			LinkSetMap( rules, maps, 0 );
+		}
+		b3menu_set_rules( &rules );
+	}
+	if ( linkGame == LINK_NONE && b3link_index() == 0 && b3menu_get_rules()->resume > 1
+			&& !( b3link_ends() & ( 1u << ( b3menu_get_rules()->resume - 1 ) ) ) ) {
+		// who had the game to go on with is not there any more
+		b3menu_rules rules = *b3menu_get_rules();
+		idStrList maps;
+
+		LinkMaps( rules.mode, "", maps );
 		LinkSetMap( rules, maps, 0 );
 		b3menu_set_rules( &rules );
-		linkDataChecksum = (unsigned int)declManager->GetChecksum();
 	}
 
 	self.here			= true;
@@ -2487,7 +2697,8 @@ enum {
 	COOP_MSG_HASH,				// tic, idGame::CoopStateHash after it
 	COOP_MSG_STATE,				// tic, size: a saved game follows
 	COOP_MSG_STATE_DATA,		// a part of it
-	COOP_MSG_LEAVES				// player 0's: who, and from which tic on
+	COOP_MSG_LEAVES,			// player 0's: who, and from which tic on
+	COOP_MSG_KEPT				// size, a part: the game that goes on, ahead of his WHO
 };
 
 /*
@@ -2650,6 +2861,7 @@ void idSessionLocal::CoopBegin( void ) {
 	coopPartings = 0;
 	coopPartedTic = 0;
 	coopStateSize = coopStateDone = 0;
+	coopKept.Clear();
 	memset( coopCmds, 0, sizeof( coopCmds ) );
 	memset( coopHashes, -1, sizeof( coopHashes ) );
 
@@ -2671,6 +2883,83 @@ void idSessionLocal::CoopBegin( void ) {
 
 /*
 =================
+idSessionLocal::CoopKeptSend
+
+As it is: what is taken from it has to be the same everywhere, to the letter
+=================
+*/
+void idSessionLocal::CoopKeptSend( void ) {
+	static byte buffer[ 12288 ];
+	idBitMsg msg;
+
+	if ( !linkKept.Num() || linkKeptMap.Icmp( coopRules.map ) ) {
+		return;
+	}
+	coopKept = linkKept;
+	for ( int at = 0; at < linkKept.Num(); ) {
+		const int part = Min( linkKept.Num() - at, (int)sizeof( buffer ) - 16 );
+		msg.Init( buffer, sizeof( buffer ) );
+		msg.BeginWriting();
+		msg.WriteByte( COOP_MSG_KEPT );
+		msg.WriteByte( coopEpoch );
+		msg.WriteInt( linkKept.Num() );
+		msg.WriteData( linkKept.Ptr() + at, part );
+		b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() );
+		at += part;
+	}
+}
+
+/*
+=================
+idSessionLocal::CoopKeptTake
+
+Gives every player what he had.  He is known by his name; who has another one
+takes the place of somebody who is not here, and whoever is left over comes
+with what the first one has
+=================
+*/
+bool idSessionLocal::CoopKeptTake( void ) {
+	idDict head, level, infos[ B3LINK_ENDS ];
+	int whose[ COOP_PLAYERS ];
+	bool taken[ B3LINK_ENDS ];
+
+	if ( !LinkKeptLook( coopKept, head ) || idStr::Icmp( head.GetString( "map" ), coopRules.map ) ) {
+		return false;
+	}
+	const int num = LinkKeptDicts( coopKept ) - 2;
+	idFile_Memory file( "kept", (const char *)coopKept.Ptr(), coopKept.Num() );
+	file.Seek( LINK_KEPT_START, FS_SEEK_SET );
+	head.ReadFromFileHandle( &file );
+	level.ReadFromFileHandle( &file );
+	for ( int i = 0; i < num; i++ ) {
+		infos[ i ].ReadFromFileHandle( &file );
+		taken[ i ] = false;
+	}
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		whose[ i ] = -1;
+		for ( int j = 0; j < num && whose[ i ] < 0; j++ ) {
+			if ( !taken[ j ] && !idStr::Icmp( coopUserInfo[ i ].GetString( "ui_name" ), head.GetString( va( "name%d", j ) ) ) ) {
+				whose[ i ] = j;
+				taken[ j ] = true;
+			}
+		}
+	}
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		for ( int j = 0; j < num && whose[ i ] < 0; j++ ) {
+			if ( !taken[ j ] ) {
+				whose[ i ] = j;
+				taken[ j ] = true;
+			}
+		}
+		mapSpawnData.persistentPlayerInfo[ i ] = infos[ whose[ i ] < 0 ? 0 : whose[ i ] ];
+	}
+	LinkSetCVar( "si_entityFilter", head.GetString( "filter" ) );
+	game->SetPersistentLevelInfo( level );
+	return true;
+}
+
+/*
+=================
 idSessionLocal::CoopSpeak
 =================
 */
@@ -2679,6 +2968,9 @@ void idSessionLocal::CoopSpeak( void ) {
 	const int self = coopSelf;
 	idBitMsg msg;
 
+	if ( !coopVersus && coopRules.resume && coopEnds[ self ] == coopRules.resume - 1 ) {
+		CoopKeptSend();
+	}
 	msg.Init( buffer, sizeof( buffer ) );
 	msg.SetAllowOverflow( true );
 	msg.WriteByte( COOP_MSG_WHO );
@@ -2701,6 +2993,16 @@ void idSessionLocal::CoopSpeak( void ) {
 		return;
 	}
 	coopSpoken = b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() );
+
+	// as the others get it: a letter that does not go over a cable is another
+	// one there
+	idBitMsg back;
+	back.Init( buffer, sizeof( buffer ) );
+	back.SetSize( msg.GetSize() );
+	back.BeginReading();
+	back.ReadByte();
+	back.ReadByte();
+	back.ReadDeltaDict( coopUserInfo[ self ], NULL );
 }
 
 /*
@@ -2828,6 +3130,18 @@ void idSessionLocal::CoopListen( void ) {
 		case COOP_MSG_HASH: {
 			const int tic = msg.ReadInt();
 			CoopCompare( other, tic, (unsigned int)msg.ReadInt() );
+			break;
+		}
+		case COOP_MSG_KEPT: {
+			const int whole = msg.ReadInt();
+			const int part = size - msg.GetReadCount();
+			if ( !coopStarted && coopRules.resume && from == coopRules.resume - 1 && part > 0
+					&& whole <= LINK_KEPT_MOST && coopKept.Num() + part <= whole ) {
+				const int at = coopKept.Num();
+				coopKept.AssureSize( whole );
+				coopKept.SetNum( at + part, false );
+				memcpy( coopKept.Ptr() + at, buffer + msg.GetReadCount(), part );
+			}
 			break;
 		}
 		case COOP_MSG_STATE: {
@@ -2978,13 +3292,17 @@ void idSessionLocal::CoopStart( void ) {
 		mapSpawnData.userInfo[ i ] = coopUserInfo[ i ];
 		mapSpawnData.persistentPlayerInfo[ i ].Clear();
 	}
+	LinkSetCVar( "si_entityFilter", "" );
+	game->SetPersistentLevelInfo( idDict() );
+	const bool resumed = !coopVersus && coopRules.resume && CoopKeptTake();
+	coopKept.Clear();
 	mapSpawnData.serverInfo = *cvarSystem->MoveCVarsToDict( CVAR_SERVERINFO );
 	mapSpawnData.serverInfo.Set( "si_gameType", coopVersus ? "deathmatch" : "singleplayer" );
 	mapSpawnData.serverInfo.Delete( "devmap" );
 	mapSpawnData.syncedCVars = *cvarSystem->MoveCVarsToDict( CVAR_NETWORKSYNC );
 	// past the first level the players start with what its makers gave
 	// themselves to try it out: about what one has got by then
-	if ( !coopVersus && LinkMaps( B3MENU_COOPERATIVE, rules->map, maps ) > 0 ) {
+	if ( !coopVersus && !resumed && LinkMaps( B3MENU_COOPERATIVE, rules->map, maps ) > 0 ) {
 		mapSpawnData.serverInfo.Set( "devmap", "1" );
 	}
 	game->SetCoop( coopSelf, coopVersus );

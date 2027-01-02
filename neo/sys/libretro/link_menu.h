@@ -33,6 +33,8 @@ struct b3menu_rules
    unsigned frag_limit;          /* 0: none */
    unsigned time_limit;          /* minutes, 0: none */
    unsigned skill;               /* 0-3 */
+   unsigned resume;              /* the end whose kept game goes on, and 1: map
+                                  * is where; 0 for a new game */
 };
 
 /* What a console is, to the others. */

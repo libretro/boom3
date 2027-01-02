@@ -96,6 +96,10 @@ public:
 	// the time.  localClient is the one to draw.  -1 for no such game.
 	virtual void				SetCoop( int localClient, bool versus ) = 0;
 
+	// What the scripts of one level keep for the next
+	virtual const idDict &		GetPersistentLevelInfo( void ) = 0;
+	virtual void				SetPersistentLevelInfo( const idDict &levelInfo ) = 0;
+
 	// A number for the state the game is in, for the two consoles to compare
 	virtual unsigned int		CoopStateHash( void ) = 0;
 

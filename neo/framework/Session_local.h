@@ -462,6 +462,19 @@ public:
 	idDict				linkSavedCVars;		// what the player had them at
 	idUserInterface *	guiLink;
 
+	// A co-operative game goes on another day from the last level it came to
+	idList<byte>		linkKept;			// this console's file of it, empty for none
+	idStr				linkKeptMap;		// and what it says
+	int					linkKeptSkill;
+	idList<byte>		coopKept;			// the one that goes on, from who has it
+
+	void				LinkKeptRead( void );
+	bool				LinkKeptLook( const idList<byte> &kept, idDict &head );
+	void				LinkSetKept( struct b3menu_rules &rules );
+	void				CoopKeep( const char *map, const char *filter );
+	void				CoopKeptSend( void );
+	bool				CoopKeptTake( void );
+
 	void				LinkFrame( void );
 	void				LinkMenuOpen( void );
 	void				LinkMenuGuiVars( void );
