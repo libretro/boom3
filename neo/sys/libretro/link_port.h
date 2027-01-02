@@ -32,9 +32,7 @@ enum b3link_state
 enum b3link_channel
 {
    B3LINK_CHANNEL_CONTROL = 0,  /* the link menu's own talk */
-   B3LINK_CHANNEL_TO_SERVER,    /* the engine's packets, for its server port */
-   B3LINK_CHANNEL_TO_CLIENT,    /* and for its client port */
-   B3LINK_CHANNEL_SYNC,         /* co-operative: commands and checks */
+   B3LINK_CHANNEL_SYNC,         /* commands and checks */
    B3LINK_CHANNELS
 };
 

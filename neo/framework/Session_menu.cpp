@@ -2241,7 +2241,7 @@ Console 0: starts what the page says, on both
 */
 void idSessionLocal::LinkStart( void ) {
 	b3menu_go( b3menu_game() + 1 );
-	LinkBegin( true );
+	LinkBegin();
 }
 
 /*
@@ -2249,9 +2249,7 @@ void idSessionLocal::LinkStart( void ) {
 idSessionLocal::LinkBegin
 =================
 */
-void idSessionLocal::LinkBegin( bool host ) {
-	const b3menu_rules rules = *b3menu_get_rules();
-
+void idSessionLocal::LinkBegin( void ) {
 	linkMessage.Clear();
 	linkGameCable = b3link_generation();
 
@@ -2260,45 +2258,7 @@ void idSessionLocal::LinkBegin( bool host ) {
 		LinkSetCVar( "ui_name", va( "Player %u", b3link_index() + 1 ) );
 	}
 
-	b3link_flush( B3LINK_CHANNEL_TO_SERVER );
-	b3link_flush( B3LINK_CHANNEL_TO_CLIENT );
-
-	if ( rules.mode == B3MENU_COOPERATIVE || com_quake4 ) {
-		// Quake 4's entities have no snapshots for the network game
-		CoopBegin();
-		return;
-	}
-
-	idAsyncNetwork::linked = true;
-	Sys_SetLinkPorts( true );
-	idAsyncNetwork::server.ClosePort();
-	idAsyncNetwork::client.ClosePort();
-	linkPortsOpen = true;
-
-	// what comes over the cable is there a frame later, all of it: a snapshot
-	// a tic, and no rate to keep under
-	LinkSetCVar( "net_LANServer", "1" );
-	LinkSetCVar( "net_serverSnapshotDelay", "0" );
-	LinkSetCVar( "net_serverMaxClientRate", "256000" );
-	LinkSetCVar( "net_clientMaxRate", "256000" );
-	LinkSetCVar( "ui_spectate", "Play" );
-	LinkSetCVar( "ui_ready", "Ready" );
-
-	if ( host ) {
-		linkGame = LINK_HOST;
-		LinkSetCVar( "si_gameType", "deathmatch" );
-		LinkSetCVar( "si_map", rules.map );
-		LinkSetCVar( "si_fragLimit", va( "%u", rules.frag_limit ) );
-		LinkSetCVar( "si_timeLimit", va( "%u", rules.time_limit ) );
-		LinkSetCVar( "si_maxPlayers", "2" );
-		LinkSetCVar( "si_warmup", "0" );
-		LinkSetCVar( "si_pure", "0" );
-		LinkSetCVar( "si_usePass", "0" );
-		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "spawnServer\n" );
-	} else {
-		linkGame = LINK_JOIN;
-		idAsyncNetwork::client.ConnectToServer( Sys_LinkServerAddress() );
-	}
+	CoopBegin();
 }
 
 /*
@@ -2329,13 +2289,6 @@ void idSessionLocal::LinkEnd( const char *why ) {
 		mapSpawnData.serverInfo.Delete( "devmap" );
 	}
 	linkGame = LINK_NONE;
-	if ( linkPortsOpen ) {
-		idAsyncNetwork::server.ClosePort();
-		idAsyncNetwork::client.ClosePort();
-		Sys_SetLinkPorts( false );
-		idAsyncNetwork::linked = false;
-		linkPortsOpen = false;
-	}
 	LinkRestoreCVars();
 	soundSystem->SetMute( false );
 	StartMenu();
@@ -2396,7 +2349,7 @@ void idSessionLocal::LinkFrame( void ) {
 			break;
 		case B3MENU_GO:
 			if ( linkGame == LINK_NONE && self.on_page ) {
-				LinkBegin( false );
+				LinkBegin();
 			} else {
 				b3menu_leave();
 			}
@@ -2412,10 +2365,6 @@ void idSessionLocal::LinkFrame( void ) {
 	if ( linkGame != LINK_NONE ) {
 		if ( b3link_get_state() != B3LINK_CONNECTED || linkGameCable != b3link_generation() ) {
 			over = "The link cable came out, and the game with it.";
-		} else if ( linkGame == LINK_HOST && !idAsyncNetwork::server.IsActive() ) {
-			over = "You left the game.";
-		} else if ( linkGame == LINK_JOIN && !idAsyncNetwork::client.IsActive() ) {
-			over = "You left the game.";
 		} else if ( linkGame == LINK_COOP && coopStarted && !mapSpawned && !MapLoadInProgress() ) {
 			over = "The game is over.";
 		}

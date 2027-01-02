@@ -23,7 +23,7 @@
 
 #define B3LINK_FRAME_TICKS 1000
 #define B3LINK_PROTOCOL    "doom3-net"
-#define B3LINK_VERSION     "boom3-link-2"
+#define B3LINK_VERSION     "boom3-link-3"
 #define B3LINK_FRAGMENT    4000
 #define B3LINK_NET_FRAGMENT 800
 #define B3LINK_MORE        0x80

@@ -2361,7 +2361,7 @@ idAsyncServer::UpdateTime
 int idAsyncServer::UpdateTime( int clamp ) {
 	int time, msec;
 
-	time = idAsyncNetwork::Milliseconds();
+	time = Core_Milliseconds();
 	msec = idMath::ClampInt( 0, clamp, time - realTime );
 	realTime = time;
 	serverTime += msec;
@@ -2576,7 +2576,7 @@ void idAsyncServer::PacifierUpdate( void ) {
 	if ( !IsActive() ) {
 		return;
 	}
-	realTime = idAsyncNetwork::Milliseconds();
+	realTime = Core_Milliseconds();
 	ProcessConnectionLessMessages();
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		if ( clients[i].clientState >= SCS_PUREWAIT ) {

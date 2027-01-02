@@ -761,12 +761,6 @@ reference frames stay the same.
   stay as they are. When what is saved for Quake 4 changes, raise the
   number in `idProgram::CalculateChecksum`.
 
-- **Its deathmatch runs on both consoles**, as a co-operative game does
-  (`idGameLocal::versus`, `idSessionLocal::coopVersus`): its classes have no
-  snapshots for the engine's network game. Each is the server of a match of
-  its own, and `localClientNum` is who plays there: that is for what he sees
-  and hears, and must decide nothing in the game. If the two part, the match
-  begins again.
 - **Its texts are Doom 3's with a 1 before the number** (`#str_07021` is
   `#str_107021`): `idLangDict::GetString` looks for that one second.
 
@@ -778,8 +772,16 @@ a game of its own, and no savestates go between the two. Both open Link Play
 in the main menu, and either one starts. To try it with one machine, start two
 RetroArch processes with `--host` and `--connect 127.0.0.1`, each with its own
 save directory; `linkPlay` in an `autoexec.cfg` opens the page. At the end of a
-co-operative game the console says how many comparisons of the two games
+game the console says how many comparisons of the two games
 agreed. `tools/link_host` runs two consoles in one process.
+
+**Both consoles run the whole game**, tic by tic by both players' commands, in
+a co-operative game and in a deathmatch, of Doom 3 and of Quake 4. Nothing of
+the engine's own network game goes over the cable. In a deathmatch
+(`idGameLocal::versus`, `idSessionLocal::coopVersus`) each console is the
+server of a match of its own, and `localClientNum` is who plays there: that is
+for what he sees and hears, and must decide nothing in the game. If the two
+part, the match begins again.
 
 When a command is made and when a tic is run is up to
 `neo/sys/libretro/link_pace.c`: both players have the same lag, as much as the

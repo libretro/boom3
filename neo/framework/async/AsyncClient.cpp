@@ -1744,7 +1744,7 @@ idAsyncClient::UpdateTime
 int idAsyncClient::UpdateTime( int clamp ) {
 	int time, msec;
 
-	time = idAsyncNetwork::Milliseconds();
+	time = Core_Milliseconds();
 	msec = idMath::ClampInt( 0, clamp, time - realTime );
 	realTime = time;
 	clientTime += msec;
@@ -1900,7 +1900,7 @@ void idAsyncClient::PacifierUpdate( void ) {
 	if ( !IsActive() ) {
 		return;
 	}
-	realTime = idAsyncNetwork::Milliseconds();
+	realTime = Core_Milliseconds();
 	SendEmptyToServer( false, true );
 }
 

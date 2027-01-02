@@ -447,13 +447,10 @@ public:
 
 	enum linkGame_t {
 		LINK_NONE = 0,
-		LINK_HOST,				// deathmatch, this console's server
-		LINK_JOIN,				// deathmatch, the other console's
-		LINK_COOP				// co-operative: both run the game, by both players' commands
+		LINK_COOP				// both run the game, by both players' commands
 	};
 	linkGame_t			linkGame;
 	unsigned			linkGameCable;		// b3link_generation when it began
-	bool				linkPortsOpen;
 	int					linkSelected;		// line of the page
 	int					linkMoved;			// the last arrow pressed, on what and when
 	int					linkMovedKey;
@@ -473,7 +470,7 @@ public:
 	void				LinkMenuChange( int row, int dir );
 	const char *		LinkCannotStart( void );
 	void				LinkStart( void );
-	void				LinkBegin( bool host );
+	void				LinkBegin( void );
 	void				LinkEnd( const char *why );
 	void				LinkSetCVar( const char *name, const char *value );
 	void				LinkRestoreCVars( void );

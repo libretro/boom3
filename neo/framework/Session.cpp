@@ -400,7 +400,6 @@ void idSessionLocal::Clear() {
 	linkGame = LINK_NONE;
 	linkGameCable = 0;
 	coopVersus = false;
-	linkPortsOpen = false;
 	linkSelected = 0;
 	linkMoved = linkMovedKey = linkMovedTime = linkOpenedTime = 0;
 	linkMessage.Clear();
