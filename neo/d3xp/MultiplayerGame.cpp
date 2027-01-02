@@ -207,6 +207,14 @@ void idMultiplayerGame::Reset() {
 	Clear();
 	assert( !scoreBoard && !spectateGui && !guiChat && !mainGui && !mapList );
 
+	if ( !gameLocal.isMultiplayer ) {
+		// nothing of it is shown: to read its pages is for each level, and
+		// for each savegame, that much longer to wait
+		ClearChatData();
+		warmupEndTime = 0;
+		return;
+	}
+
 #ifdef CTF
 	// CTF uses its own scoreboard
 	if ( IsGametypeFlagBased() )

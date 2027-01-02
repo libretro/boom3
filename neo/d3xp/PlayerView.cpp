@@ -71,6 +71,9 @@ idPlayerView::idPlayerView() {
 	bfgVision = false;
 	dvFinishTime = 0;
 	dvScale = 1.0f;
+	quake4TunnelEnd = 0;
+	quake4TunnelTime = 0;
+	quake4TunnelScale = 0.0f;
 	kickFinishTime = 0;
 	kickAngles.Zero();
 	lastDamageTime = 0.0f;
@@ -127,6 +130,9 @@ void idPlayerView::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( dvFinishTime );
 	if ( com_quake4 ) {
 		savefile->WriteFloat( dvScale );
+		savefile->WriteInt( quake4TunnelEnd );
+		savefile->WriteInt( quake4TunnelTime );
+		savefile->WriteFloat( quake4TunnelScale );
 	}
 	savefile->WriteMaterial( dvMaterial );
 	savefile->WriteInt( kickFinishTime );
@@ -184,6 +190,11 @@ void idPlayerView::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( dvFinishTime );
 	if ( com_quake4 ) {
 		savefile->ReadFloat( dvScale );
+		if ( gameLocal.program.Quake4Layout() >= 12 ) {
+			savefile->ReadInt( quake4TunnelEnd );
+			savefile->ReadInt( quake4TunnelTime );
+			savefile->ReadFloat( quake4TunnelScale );
+		}
 	}
 	savefile->ReadMaterial( dvMaterial );
 	savefile->ReadInt( kickFinishTime );
@@ -288,6 +299,16 @@ void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )
 			if ( dvFinishTime > gameLocal.fast.time + 5000 ) {
 				dvFinishTime = gameLocal.fast.time + 5000;
 			}
+		}
+
+		//
+		// it gets dark around him
+		//
+		const int tunnelTime = com_quake4 ? damageDef->GetInt( "tv_time" ) : 0;
+		if ( tunnelTime > 0 && gameLocal.slow.time + tunnelTime > quake4TunnelEnd ) {
+			quake4TunnelEnd = gameLocal.slow.time + tunnelTime;
+			quake4TunnelTime = tunnelTime;
+			quake4TunnelScale = idMath::ClampFloat( 0.0f, 1.0f, damageDef->GetFloat( "tv_scale", "0.5" ) );
 		}
 
 		//
@@ -610,6 +631,10 @@ void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view ) 
 		}
 		if ( alpha > 1.0f ) {
 			alpha = 1.0f;
+		}
+
+		if ( com_quake4 && gameLocal.slow.time < quake4TunnelEnd ) {
+			alpha = Min( alpha, 1.0f - quake4TunnelScale * ( quake4TunnelEnd - gameLocal.slow.time ) / quake4TunnelTime );
 		}
 
 		if ( alpha < 1.0f  ) {

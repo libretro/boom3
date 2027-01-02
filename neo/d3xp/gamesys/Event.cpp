@@ -176,11 +176,18 @@ Before idEvent::Init, and idClass::Init, which gives every class a table of them
 ================
 */
 void idEventDef::DefineScriptEvents( const char *fileName ) {
-	idParser src( LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE );
+	idParser src( LEXFL_NOSTRINGCONCAT | LEXFL_NODOLLARPRECOMPILE | LEXFL_ALLOWMULTICHARLITERALS );
 	idToken token, returnType, name;
 	int defined = 0;
 
-	if ( !src.LoadFile( fileName ) ) {
+	// few of them declare any, and to read through all of them takes its time
+	char *text = NULL;
+	const int length = fileSystem->ReadFile( fileName, (void **)&text, NULL );
+	if ( !text ) {
+		return;
+	}
+	if ( length <= 0 || !strstr( text, "scriptEvent" ) || !src.LoadMemory( text, length, fileName ) ) {
+		fileSystem->FreeFile( text );
 		return;
 	}
 	if ( numCodeEventDefs < 0 ) {
@@ -213,6 +220,8 @@ void idEventDef::DefineScriptEvents( const char *fileName ) {
 	if ( defined ) {
 		gameLocal.Printf( "%s has %i events there is no code for\n", fileName, defined );
 	}
+	src.FreeSource();
+	fileSystem->FreeFile( text );
 }
 
 /*

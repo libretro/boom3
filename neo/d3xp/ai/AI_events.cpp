@@ -4309,6 +4309,14 @@ A marine asks a player who keeps standing in front of him what he wants
 void idAI::Quake4Stared( void ) {
 	const idPlayer *player = gameLocal.GetLocalPlayer();
 
+	// he looks at one who comes that close, unless he has something else to look at
+	if ( player && player->team == team && !AI_DEAD && !enemy.GetEntity() && !gameLocal.inCinematic
+			&& spawnArgs.GetBool( "lookAtPlayer" )
+			&& ( gameLocal.time >= focusTime || focusEntity.GetEntity() == player )
+			&& ( player->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() < Square( spawnArgs.GetFloat( "focus_range", "128" ) ) ) {
+		Event_LookAtEntity( gameLocal.GetLocalPlayer(), 0.5f );
+	}
+
 	if ( !player || player->team != team || AI_DEAD || enemy.GetEntity() || !spawnArgs.MatchPrefix( "lipsync_canihelpyou" ) ) {
 		return;
 	}

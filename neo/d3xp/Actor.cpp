@@ -2383,6 +2383,9 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 
 	int	damage = damageDef->GetInt( "damage" ) * damageScale;
 	if ( com_quake4 ) {
+		if ( spawnArgs.GetBool( "bleed" ) ) {
+			damage = damageDef->GetInt( "damage_flesh", va( "%i", damageDef->GetInt( "damage" ) ) ) * damageScale;
+		}
 		damage = Quake4Shielded( damage, *damageDef, dir );
 	}
 	damage = GetDamageForLocation( damage, location );
@@ -2390,6 +2393,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 	// inform the attacker that they hit someone
 	attacker->DamageFeedback( this, inflictor, damage );
 	if ( damage > 0 ) {
+		const bool lived = health > 0;
 		health -= damage;
 
 		//Check the health against any damage cap that is currently set
@@ -2400,6 +2404,9 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 			if ( health < -999 )
 				health = -999;
 			Killed( inflictor, attacker, damage, dir, location );
+			if ( com_quake4 && lived && health <= 0 ) {
+				Quake4DeathPush( dir, damage, *damageDef, location );
+			}
 			if ( ( health < -20 ) && spawnArgs.GetBool( "gib" ) && damageDef->GetBool( "gib" ) )
 				Gib( dir, damageDefName );
 		} else
@@ -2417,6 +2424,33 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 			BecomeActive( TH_PHYSICS );
 		}
 	}
+}
+
+/*
+=====================
+idActor::Quake4DeathPush
+
+What kills one throws the body: so much for each point of damage, within the
+least and the most that the damage's def has, along the ground and upwards
+=====================
+*/
+void idActor::Quake4DeathPush( const idVec3 &dir, int damage, const idDict &damageDef, int location ) {
+	const idVec2 least = damageDef.GetVec2( "deathPushMin" );
+	const idVec2 most = damageDef.GetVec2( "deathPushMax" );
+
+	if ( most.x <= 0.0f || !af.IsActive() ) {
+		return;
+	}
+	const int hit = af.BodyForClipModelId( JOINT_HANDLE_TO_CLIPMODEL_ID( location ) );
+	const float along = idMath::ClampFloat( least.x, most.x, damage * damageDef.GetFloat( "deathPush" ) );
+	const float part = most.x > least.x ? ( along - least.x ) / ( most.x - least.x ) : 1.0f;
+	idVec3 push = dir;
+
+	push.z = 0.0f;
+	push.Normalize();
+	push *= along;
+	push.z = least.y + part * ( most.y - least.y );
+	af.GetPhysics()->ApplyImpulse( hit, af.GetPhysics()->GetAbsBounds( hit ).GetCenter(), push );
 }
 
 /*

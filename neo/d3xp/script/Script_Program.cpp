@@ -2030,7 +2030,7 @@ What Quake 4's classes save. Raised when that changes: a save from before then
 starts its level again, as with other scripts, but for those from 9 on, which
 are read.
 */
-#define QUAKE4_SAVE_LAYOUT	11
+#define QUAKE4_SAVE_LAYOUT	12
 #define QUAKE4_SAVE_OLDEST	9
 
 /*

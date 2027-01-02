@@ -639,7 +639,7 @@ reference frames stay the same.
   (`tools/vk_host`: `states=` with `wander=`, exit 3 when a picture or sound
   differs). So a save has all that the next tic looks at, also a button that
   is still held or whom the player walks through. What is added is read by
-  the number of its layout (`idProgram::Quake4Layout()`, now 11; 9 and 10 are
+  the number of its layout (`idProgram::Quake4Layout()`, now 12; 9 to 11 are
   still read). What needs another entity is put right at the end of
   `InitFromSaveGame`, not by an event: others think before it
   (`idMover::RestoreSpline`, a fighter on its way fired from where it was
@@ -648,6 +648,12 @@ reference frames stay the same.
   (`R_OrderEffects`), and layers of one in the order of its file. A gui saves
   a running fade by the window and the number of the variable, also for a
   part of a color. The display on a gun that is not in hand is not saved.
+- **What a blast does to the player** is in the damage's def: `dv_` sees
+  double, `tv_` darkens the edges, `hl_` is how long and how far he hears
+  less, with `snd_hl` ringing. Both of two
+  linked consoles start that one, as a sound draws a number. Classes 0 and 1
+  (a level's drones) fade; levels use 1 and 3 for scenes of their own.
+  `deathPush` throws the body, and `damage_flesh` is for what bleeds.
 - **The game's guis wait to be told.** Each `onNamedEvent` in them that
   neither the source nor a script nor a level sends, and each `gui::` value
   nobody sets, is something the player does not get to see: look for those

@@ -407,6 +407,9 @@ public:
 	void					Quake4Look( void );				// again, once what it rides in has moved
 	void					Quake4Crosshair( const char *image );	// NULL for that of the weapon in hand
 	void					Quake4AimedAt( void );
+	void					Quake4Deafened( const idDict &damageDef );
+	void					Quake4FadeWorld( float volumeDB, float fadeTime );
+	void					Event_Quake4Hears( float fadeTime );
 	void					Quake4MissileThreat( void );
 
 	// on the HUD, and on the other co-operative player's too

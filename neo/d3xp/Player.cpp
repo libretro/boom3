@@ -96,6 +96,7 @@ const idEventDef EV_Player_GetFlashState( "getFlashState", NULL, 'd' );
 #endif
 const idEventDef EV_Player_GetPreviousWeapon( "getPreviousWeapon", NULL, 's' );
 const idEventDef EV_Player_SelectWeapon( "selectWeapon", "s" );
+static const idEventDef EV_Player_Quake4Hears( "<quake4_hears>", "f" );
 const idEventDef EV_Player_DamageEffect( "damageEffect", "sE" );
 const idEventDef EV_Player_GetWeaponEntity( "getWeaponEntity", NULL, 'e' );
 const idEventDef EV_Player_OpenPDA( "openPDA" );
@@ -142,6 +143,7 @@ CLASS_DECLARATION( idActor, idPlayer )
 #endif
 	EVENT( EV_Player_GetPreviousWeapon,		idPlayer::Event_GetPreviousWeapon )
 	EVENT( EV_Player_SelectWeapon,			idPlayer::Event_SelectWeapon )
+	EVENT( EV_Player_Quake4Hears,			idPlayer::Event_Quake4Hears )
 	EVENT( EV_Player_DamageEffect,			idPlayer::Event_DamageEffect )
 	EVENT( EV_Player_GetWeaponEntity,		idPlayer::Event_GetWeaponEntity )
 	EVENT( EV_Player_OpenPDA,				idPlayer::Event_OpenPDA )
@@ -5654,6 +5656,7 @@ void idPlayer::UpdateFocus( void ) {
 	}
 
 	if ( com_quake4 && !gameLocal.isMultiplayer ) {
+		// into what, and whom he can talk to
 		gameLocal.clip.TracePoint( trace, start, start + viewAngles.ToForward() * 160.0f, MASK_SHOT_RENDERMODEL, this );
 		ent = trace.fraction < 1.0f ? gameLocal.entities[ trace.c.entityNum ] : NULL;
 		if ( ent && ent->IsType( idQuake4Vehicle::Type ) ) {
@@ -5664,6 +5667,16 @@ void idPlayer::UpdateFocus( void ) {
 				talkCursor = 1;
 				focusTime = gameLocal.time + FOCUS_TIME;
 			}
+		}
+		if ( ent && ent->IsType( idAFAttachment::Type ) ) {
+			ent = static_cast<idAFAttachment *>( ent )->GetBody();
+		}
+		if ( allowFocus && ent && ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->GetTalkState() >= TALK_OK
+				&& trace.fraction * 160.0f < ent->spawnArgs.GetFloat( "focus_range", "80" ) ) {
+			ClearFocus();
+			focusCharacter = static_cast<idAI *>( ent );
+			talkCursor = 1;
+			focusTime = gameLocal.time + FOCUS_TIME;
 		}
 	}
 
@@ -8753,6 +8766,9 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 		}
 	}
 
+	if ( com_quake4 && damage > 0 && health > 0 ) {
+		Quake4Deafened( damageDef->dict );
+	}
 	if ( com_quake4 && damage > 0 && hud && idMath::Fabs( damage_from.x ) + idMath::Fabs( damage_from.y ) > 0.1f ) {
 		// where that came from: a gui turns to the left
 		hud->SetStateFloat( "hitdir", idMath::AngleNormalize180( ( -damage_from ).ToYaw() - viewAngles.yaw ) );
@@ -9606,6 +9622,48 @@ void idPlayer::Quake4Crosshair( const char *image ) {
 		cursor->SetStateString( "crossImage", image ? image : weapon.GetEntity()->spawnArgs.GetString( "mtr_crosshair" ) );
 		cursor->StateChanged( gameLocal.time );
 		cursor->HandleNamedEvent( "weaponChange" );
+	}
+}
+
+/*
+===============
+idPlayer::Quake4Deafened
+
+A blast: what there is to hear goes away for a while, and his ears ring
+===============
+*/
+void idPlayer::Quake4Deafened( const idDict &damageDef ) {
+	const float howLong = damageDef.GetFloat( "hl_time" );
+	const bool already = EventIsPosted( &EV_Player_Quake4Hears );
+
+	if ( howLong <= 0.0f ) {
+		return;
+	}
+	CancelEvents( &EV_Player_Quake4Hears );
+	PostEventSec( &EV_Player_Quake4Hears, howLong, damageDef.GetFloat( "hl_fadeInTime" ) );
+	if ( already ) {
+		return;
+	}
+	if ( damageDef.GetString( "snd_hl" )[ 0 ] ) {
+		// for him alone (and both of two linked consoles do it)
+		StartSoundShader( declManager->FindSound( damageDef.GetString( "snd_hl" ) ), SND_CHANNEL_PDA, SSF_PRIVATE_SOUND, false, NULL );
+	}
+	Quake4FadeWorld( damageDef.GetFloat( "hl_volumeDB" ), damageDef.GetFloat( "hl_fadeOutTime" ) );
+}
+
+// 1 is that of a level's drones
+void idPlayer::Quake4FadeWorld( float volumeDB, float fadeTime ) {
+	if ( gameSoundWorld && entityNumber == ( gameLocal.versus ? gameLocal.localClientNum : gameLocal.coopClient ) ) {
+		gameSoundWorld->FadeSoundClasses( 0, volumeDB, fadeTime );
+		gameSoundWorld->FadeSoundClasses( 1, volumeDB, fadeTime );
+	}
+}
+
+void idPlayer::Event_Quake4Hears( float fadeTime ) {
+	Quake4FadeWorld( 0.0f, fadeTime );
+	// the ringing does not come back with the rest
+	if ( refSound.referenceSound ) {
+		refSound.referenceSound->FadeSound( SND_CHANNEL_PDA, -60.0f, fadeTime );
 	}
 }
 

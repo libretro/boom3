@@ -375,6 +375,9 @@ private:
 public:
 	int			dvFinishTime;		// double vision will be stopped at this time
 	float		dvScale;			// how far apart the two are
+	int			quake4TunnelEnd;	// of what a blast does to him
+	int			quake4TunnelTime;
+	float		quake4TunnelScale;
 	const idMaterial *	dvMaterial;		// material to take the double vision screen shot
 
 	int			kickFinishTime;		// view kick will be stopped at this time
