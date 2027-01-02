@@ -147,6 +147,8 @@ idMover::idMover
 idMover::idMover( void ) {
 	memset( &move, 0, sizeof( move ) );
 	memset( &rot, 0, sizeof( rot ) );
+	restoredSplineStart = 0;
+	restoredSplineTime = -1;
 	move_thread = 0;
 	rotate_thread = 0;
 	dest_angles.Zero();
@@ -304,13 +306,37 @@ void idMover::Restore( idRestoreGame *savefile ) {
 		savefile->ReadInt( decel );
 		savefile->ReadInt( useAngles );
 
-		PostEventMS( &EV_PostRestore, 0, starttime, totaltime, accel, decel, useAngles );
+		// that entity may not be there yet: RestoreSpline()
+		restoredSplineStart = starttime;
+		restoredSplineTime = totaltime;
 	}
 }
 
 /*
 ================
+idMover::RestoreSpline
+
+Once all of a savegame is there, and ahead of its first frame: what is on its way
+along a spline is at the end of it otherwise, and takes all that is on it along.
+================
+*/
+void idMover::RestoreSpline( void ) {
+	const idEntity *splineEntity = restoredSplineTime >= 0 ? splineEnt.GetEntity() : NULL;
+	idCurve_Spline<idVec3> *spline = splineEntity ? splineEntity->GetSpline() : NULL;
+
+	if ( spline ) {
+		spline->MakeUniform( restoredSplineTime );
+		spline->ShiftTime( restoredSplineStart - spline->GetTime( 0 ) );
+		physicsObj.RestoreSpline( spline );
+	}
+	restoredSplineTime = -1;
+}
+
+/*
+================
 idMover::Event_PostRestore
+
+What did that before, which may still be waiting in an older save
 ================
 */
 void idMover::Event_PostRestore( int start, int total, int accel, int decel, int useSplineAng ) {

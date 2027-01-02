@@ -543,6 +543,26 @@ idBounds idRenderModelQuake4Fx::Bounds( const struct renderEntity_s *ent ) const
 
 /*
 ====================
+R_Quake4FxSurface
+
+A new surface, at the place its effect has it: they are blended in that order,
+whichever of them was there first
+====================
+*/
+static modelSurface_t &R_Quake4FxSurface( idRenderModelStatic *staticModel, int id ) {
+	modelSurface_t	surf;
+	int				i;
+
+	for ( i = 0; i < staticModel->surfaces.Num() && staticModel->surfaces[ i ].id < id; i++ ) {
+	}
+	memset( &surf, 0, sizeof( surf ) );
+	surf.id = id;
+	staticModel->surfaces.Insert( surf, i );
+	return staticModel->surfaces[ i ];
+}
+
+/*
+====================
 R_Quake4FxShapes
 
 Particles that are models: all those of a segment in one surface
@@ -570,8 +590,7 @@ static void R_Quake4FxShapes( idRenderModelStatic *staticModel, const quake4fx_v
 		if ( !num ) {
 			return;
 		}
-		modelSurface_t &surf = staticModel->surfaces.Alloc();
-		surf.id = id;
+		modelSurface_t &surf = R_Quake4FxSurface( staticModel, id );
 		surf.shader = material;
 		surf.geometry = tri = R_AllocStaticTriSurf();
 		tri->streamedVerts = true;
@@ -694,8 +713,7 @@ idRenderModel *idRenderModelQuake4Fx::InstantiateDynamicModel( const struct rend
 			if ( !numQuads ) {
 				continue;
 			}
-			surf = &staticModel->surfaces.Alloc();
-			surf->id = id;
+			surf = &R_Quake4FxSurface( staticModel, id );
 			surf->shader = drawn[ id ];
 			surf->geometry = tri = R_AllocStaticTriSurf();
 			tri->streamedVerts = true;

@@ -87,6 +87,7 @@ public:
 	void					SetAngularInterpolation( int time, int accelTime, int decelTime, int duration, const idAngles &startAng, const idAngles &endAng );
 
 	void					SetSpline( idCurve_Spline<idVec3> *spline, int accelTime, int decelTime, bool useSplineAngles );
+	void					RestoreSpline( idCurve_Spline<idVec3> *spline );	// the rest of it was in the save
 	idCurve_Spline<idVec3> *GetSpline( void ) const;
 	int						GetSplineAcceleration( void ) const;
 	int						GetSplineDeceleration( void ) const;

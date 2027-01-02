@@ -315,6 +315,12 @@ void idWeapon::Save( idSaveGame *savefile ) const {
 		savefile->WriteDict( &quake4Keys );
 		quake4Locked.Save( savefile );
 		savefile->WriteInt( quake4LockUntil );
+		savefile->WriteBool( quake4LampPressed );
+		savefile->WriteBool( quake4Alt );
+		for ( int i = 0; i < QUAKE4_CHAIN_MOST; i++ ) {
+			savefile->WriteInt( quake4Chains[ i ] );
+			quake4ChainFrom[ i ].Save( savefile );
+		}
 	}
 
 	savefile->WriteInt( status );
@@ -482,6 +488,14 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 		memset( quake4Chains, 0, sizeof( quake4Chains ) );
 		quake4LampPressed = false;
 		quake4Alt = false;
+		if ( gameLocal.program.Quake4Layout() >= 11 ) {
+			savefile->ReadBool( quake4LampPressed );
+			savefile->ReadBool( quake4Alt );
+			for ( int i = 0; i < QUAKE4_CHAIN_MOST; i++ ) {
+				savefile->ReadInt( quake4Chains[ i ] );
+				quake4ChainFrom[ i ].Restore( savefile );
+			}
+		}
 	}
 
 	savefile->ReadInt( (int &)status );

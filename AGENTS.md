@@ -635,6 +635,19 @@ reference frames stay the same.
   of layout 9, whose minds end at `mind_more`. `failRate` in the defs is how
   soon it tries again, not a chance. Between blows and evading, the action
   that could have been done for the longest is next.
+- **What goes on after a load is to be what went on without it**
+  (`tools/vk_host`: `states=` with `wander=`, exit 3 when a picture or sound
+  differs). So a save has all that the next tic looks at, also a button that
+  is still held or whom the player walks through. What is added is read by
+  the number of its layout (`idProgram::Quake4Layout()`, now 11; 9 and 10 are
+  still read). What needs another entity is put right at the end of
+  `InitFromSaveGame`, not by an event: others think before it
+  (`idMover::RestoreSpline`, a fighter on its way fired from where it was
+  spawned). Nothing may be drawn or done in the order things happened to be
+  made in: effects are drawn last, by their place in the pool
+  (`R_OrderEffects`), and layers of one in the order of its file. A gui saves
+  a running fade by the window and the number of the variable, also for a
+  part of a color. The display on a gun that is not in hand is not saved.
 - **Load a save in a session of its own** when what is saved changes. In the
   one that made it, sounds and models it needs are still there: effects were
   restored before the sounds of the save, and only that showed it.

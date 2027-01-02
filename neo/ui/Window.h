@@ -242,6 +242,8 @@ public:
 	virtual idWinVar *GetWinVarByName	(const char *_name, bool winLookup = false, drawWin_t** owner = NULL);
 
 	intptr_t GetWinVarOffset( idWinVar *wv, drawWin_t *dw );
+	// one that its gui made up, or a part of a color: which it is of the window that has it, or -1
+	int			GetDefinedVar( const idWinVar *wv, idWindow **owner );
 	float GetMaxCharHeight();
 	float GetMaxCharWidth();
 	void SetFont();

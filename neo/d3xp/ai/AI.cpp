@@ -777,7 +777,7 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	harvestEnt.Restore(savefile);
 
 	if ( com_quake4 ) {
-		if ( gameLocal.program.IsQuake4Layout9() ) {
+		if ( gameLocal.program.Quake4Layout() < 10 ) {
 			// it had fewer things to do then
 			memset( &quake4Mind, 0, sizeof( quake4Mind ) );
 			savefile->Read( &quake4Mind, QUAKE4_AI_MIND_9 );

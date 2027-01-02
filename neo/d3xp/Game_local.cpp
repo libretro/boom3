@@ -1951,6 +1951,12 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 
 	clip.RestoreLinkOrder();
 
+	for ( i = 0; i < num_entities; i++ ) {
+		if ( entities[ i ] && entities[ i ]->IsType( idMover::Type ) ) {
+			static_cast<idMover *>( entities[ i ] )->RestoreSpline();
+		}
+	}
+
 	for ( i = 0; i < numClients; i++ ) {
 		if ( entities[ i ] && entities[ i ]->IsType( idPlayer::Type ) ) {
 			static_cast<idPlayer *>( entities[ i ] )->RestoreFocus();

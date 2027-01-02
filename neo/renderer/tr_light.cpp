@@ -1646,6 +1646,36 @@ idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity ) {
 
 /*
 ===================
+R_OrderEffects
+
+Effects lie over each other and are blended, so it shows which comes first. In
+the world that is by when one got to an area, which is another after a saved
+game. They come last here, by their place in the game's pool, which is the same.
+===================
+*/
+static void R_OrderEffects( viewDef_t *viewDef ) {
+	viewEntity_t *effects = NULL;
+	viewEntity_t **link = &viewDef->viewEntitys;
+
+	while ( *link ) {
+		viewEntity_t *vEntity = *link;
+		if ( !vEntity->entityDef->parms.quake4Fx ) {
+			link = &vEntity->next;
+			continue;
+		}
+		*link = vEntity->next;
+		viewEntity_t **place = &effects;
+		while ( *place && (*place)->entityDef->parms.quake4Fx < vEntity->entityDef->parms.quake4Fx ) {
+			place = &(*place)->next;
+		}
+		vEntity->next = *place;
+		*place = vEntity;
+	}
+	*link = effects;
+}
+
+/*
+===================
 R_AddModelSurfaces
 
 Here is where dynamic models actually get instantiated, and necessary
@@ -1663,6 +1693,8 @@ void R_AddModelSurfaces( void ) {
 	// clear the ambient surface list
 	tr.viewDef->numDrawSurfs = 0;
 	tr.viewDef->maxDrawSurfs = 0;	// will be set to INITIAL_DRAWSURFS on R_AddDrawSurf
+
+	R_OrderEffects( tr.viewDef );
 
 	// go through each entity that is either visible to the view, or to
 	// any light that intersects the view (for shadows)

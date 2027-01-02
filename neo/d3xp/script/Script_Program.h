@@ -465,7 +465,7 @@ private:
 	int											filenum;
 
 	int											numVariables;
-	bool										quake4Layout9;
+	int											quake4Layout;
 	union {
 		byte									variables[ MAX_GLOBALS ];
 		double									variablesAligned;	// they are read as floats and ints where they are
@@ -501,7 +501,7 @@ public:
 	// save games
 	void										Save( idSaveGame *savefile ) const;
 	bool										Restore( idRestoreGame *savefile );
-	bool										IsQuake4Layout9( void ) const { return quake4Layout9; }	// what is restored is from before 10
+	int											Quake4Layout( void ) const { return quake4Layout; }	// of what is restored
 	mutable int									checksum;			// CalculateChecksum()'s, for as long as there
 	mutable int									checksumStatements;	// are as many statements; -1 is not known
 	int											CalculateChecksum( bool forOldSavegame ) const;		// Used to insure program code has not

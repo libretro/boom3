@@ -2254,6 +2254,9 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteFloat( bloomIntensity );
 	if ( com_quake4 ) {
 		quake4Guard.Save( savefile );
+		quake4Friend.Save( savefile );
+		savefile->WriteInt( quake4FriendSince );
+		savefile->WriteBool( quake4Wrist );
 	}
 
 	// (since INTERNAL_SAVEGAME_VERSION 2)
@@ -2589,6 +2592,11 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 #endif
 	if ( com_quake4 ) {
 		quake4Guard.Restore( savefile );
+		if ( gameLocal.program.Quake4Layout() >= 11 ) {
+			quake4Friend.Restore( savefile );
+			savefile->ReadInt( quake4FriendSince );
+			savefile->ReadBool( quake4Wrist );
+		}
 	}
 
 	restoreFocusNum = -1;

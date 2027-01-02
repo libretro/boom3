@@ -3553,6 +3553,32 @@ void idWindow::WriteSaveGameString( const char *string, idFile *savefile ) {
 
 /*
 ===============
+idWindow::GetDefinedVar
+===============
+*/
+int idWindow::GetDefinedVar( const idWinVar *wv, idWindow **owner ) {
+	int i, num;
+
+	for ( i = 0; i < definedVars.Num(); i++ ) {
+		if ( definedVars[i] == wv ) {
+			*owner = this;
+			return i;
+		}
+	}
+	for ( i = 0; i < children.Num(); i++ ) {
+		num = children[i]->GetDefinedVar( wv, owner );
+		if ( num != -1 ) {
+			return num;
+		}
+	}
+	return -1;
+}
+
+// in the place of an offset, for the number of a defined variable
+static const int WINVAR_DEFINED = 0x40000000;
+
+/*
+===============
 idWindow::WriteSaveGameTransition
 ===============
 */
@@ -3566,6 +3592,16 @@ void idWindow::WriteSaveGameTransition( idTransitionData &trans, idFile *savefil
 		winName = ( dw.win ) ? dw.win->GetName() : dw.simp->name.c_str();
 	}
 	fdw = gui->GetDesktop()->FindChildByName( winName );
+	if ( offset == -1 ) {
+		const int num = gui->GetDesktop()->GetDefinedVar( trans.data, &dw.win );
+		if ( num != -1 ) {
+			winName = dw.win->GetName();
+			fdw = gui->GetDesktop()->FindChildByName( winName );
+			if ( fdw && fdw->win == dw.win ) {
+				offset = WINVAR_DEFINED | num;
+			}
+		}
+	}
 	if ( offset != -1 && fdw && ( fdw->win || fdw->simp ) ) {
 		savefile->Write( &offset, sizeof( offset ) );
 		WriteSaveGameString( winName, savefile );
@@ -3935,7 +3971,15 @@ void idWindow::FixupTransitions() {
 		delete transitions[i].data;
 		transitions[i].data = NULL;
 		if ( dw && ( dw->win || dw->simp ) ){
-			if ( dw->win ) {
+			if ( transitions[i].offset & WINVAR_DEFINED ) {
+				const int num = transitions[i].offset & ~WINVAR_DEFINED;
+				if ( dw->win && num >= 0 && num < dw->win->definedVars.Num() ) {
+					idWinVar *var = dw->win->definedVars[num];
+					if ( dynamic_cast<idWinVec4 *>( var ) || dynamic_cast<idWinRectangle *>( var ) || dynamic_cast<idWinFloat *>( var ) ) {
+						transitions[i].data = var;
+					}
+				}
+			} else if ( dw->win ) {
 				if ( transitions[i].offset == (ptrdiff_t)&this->rect - (ptrdiff_t)this ) {
 					transitions[i].data = &dw->win->rect;
 				} else if ( transitions[i].offset == (ptrdiff_t)&this->backColor - (ptrdiff_t)this ) {

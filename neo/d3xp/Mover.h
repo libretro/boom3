@@ -57,6 +57,7 @@ public:
 
 	void					Save( idSaveGame *savefile ) const;
 	void					Restore( idRestoreGame *savefile );
+	void					RestoreSpline( void );
 
 	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
 
@@ -118,6 +119,8 @@ protected:
 	} rotationState_t;
 
 	idPhysics_Parametric	physicsObj;
+	int						restoredSplineStart;	// of a savegame, until RestoreSpline()
+	int						restoredSplineTime;		// -1 for none
 
 	void					Event_OpenPortal( void );
 	void					Event_ClosePortal( void );

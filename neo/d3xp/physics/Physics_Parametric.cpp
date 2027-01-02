@@ -415,6 +415,16 @@ void idPhysics_Parametric::SetSpline( idCurve_Spline<idVec3> *spline, int accelT
 
 /*
 ================
+idPhysics_Parametric::RestoreSpline
+================
+*/
+void idPhysics_Parametric::RestoreSpline( idCurve_Spline<idVec3> *spline ) {
+	delete current.spline;
+	current.spline = spline;
+}
+
+/*
+================
 idPhysics_Parametric::GetSpline
 ================
 */
