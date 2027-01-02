@@ -657,8 +657,12 @@ const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum ) {
 	Mem_GameScope();
 	idEntity	*ent;
 
-	persistentPlayerInfo[ clientNum ].Clear();
 	ent = entities[ clientNum ];
+	if ( coop && !ent ) {
+		// what he had who left: he may come back
+		return persistentPlayerInfo[ clientNum ];
+	}
+	persistentPlayerInfo[ clientNum ].Clear();
 	if ( ent && ent->IsType( idPlayer::Type ) ) {
 		static_cast<idPlayer *>(ent)->SavePersistantInfo();
 		if ( coop && ent->health <= 0 ) {
@@ -933,6 +937,74 @@ void idGameLocal::CoopGone( idPlayer *player ) {
 	} else if ( on && on->IsType( idAFEntity_Vehicle::Type ) ) {
 		static_cast<idAFEntity_Vehicle *>( on )->Use( player );
 	}
+	player->SavePersistantInfo();
+}
+
+/*
+===========
+idGameLocal::CoopMayJoin
+============
+*/
+bool idGameLocal::CoopMayJoin( void ) {
+	if ( !coop || inCinematic ) {
+		return false;
+	}
+	for ( int i = 0; i < numClients; i++ ) {
+		if ( entities[ i ] && entities[ i ]->health > 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===========
+idGameLocal::CoopJoin
+
+He comes beside one of the others, with what that one has: what is found is
+found for all.  Who was here before has his own weapons again as well.
+============
+*/
+void idGameLocal::CoopJoin( int clientNum, const idDict &userInfo ) {
+	Mem_GameScope();
+	static const char *const own[] = { "ammo_", "clip", "armor", "current_weapon" };
+	idPlayer *mate = NULL;
+	idDict info;
+
+	for ( int i = 0; i < numClients; i++ ) {
+		if ( i != clientNum && entities[ i ] && entities[ i ]->IsType( idPlayer::Type ) && ( !mate || mate->health <= 0 ) ) {
+			mate = static_cast<idPlayer *>( entities[ i ] );
+		}
+	}
+	if ( !mate || entities[ clientNum ] ) {
+		return;
+	}
+	mate->SavePersistantInfo();
+	info = persistentPlayerInfo[ mate->entityNumber ];
+	for ( int i = 0; i < numClients; i++ ) {
+		const idDict &was = persistentPlayerInfo[ i ];
+		if ( entities[ i ] || !was.GetNumKeyVals() || idStr::Icmp( this->userInfo[ i ].GetString( "ui_name" ), userInfo.GetString( "ui_name" ) ) ) {
+			continue;
+		}
+		for ( int j = 0; j < (int)( sizeof( own ) / sizeof( own[ 0 ] ) ); j++ ) {
+			for ( const idKeyValue *kv = was.MatchPrefix( own[ j ] ); kv; kv = was.MatchPrefix( own[ j ], kv ) ) {
+				info.Set( kv->GetKey(), kv->GetValue() );
+			}
+		}
+		info.SetInt( "weapon_bits", info.GetInt( "weapon_bits" ) | was.GetInt( "weapon_bits" ) );
+		break;
+	}
+	info.SetInt( "health", 100 );
+	info.SetInt( "levelTriggers", 0 );		// of this level they went off when it began
+	SetUserInfo( clientNum, userInfo, false, false );
+	persistentPlayerInfo[ clientNum ] = info;
+	memset( &usercmds[ clientNum ], 0, sizeof( usercmds[ clientNum ] ) );
+	SpawnPlayer( clientNum );
+
+	idPlayer *player = static_cast<idPlayer *>( entities[ clientNum ] );
+	player->GetPhysics()->SetOrigin( mate->GetPhysics()->GetOrigin() );
+	CoopRespawn( player );
+	player->inventory.levelTriggers = mate->inventory.levelTriggers;
 }
 
 /*
@@ -2585,6 +2657,16 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 
 	if ( clientNum >= numClients ) {
 		numClients = clientNum + 1;
+	}
+
+	if ( coop && clientNum > 0 && entities[ 0 ] ) {
+		// what the level told the first one before this one was here
+		const idPlayer *first = static_cast<idPlayer *>( entities[ 0 ] );
+		idPlayer *player = static_cast<idPlayer *>( ent );
+		player->inventory.objectiveNames = first->inventory.objectiveNames;
+		if ( player->objectiveSystem && first->objectiveSystem ) {
+			player->objectiveSystem->SetStateString( "missionobjective", first->objectiveSystem->State().GetString( "missionobjective" ) );
+		}
 	}
 
 	mpGame.SpawnPlayer( clientNum );

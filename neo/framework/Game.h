@@ -100,6 +100,11 @@ public:
 	virtual const idDict &		GetPersistentLevelInfo( void ) = 0;
 	virtual void				SetPersistentLevelInfo( const idDict &levelInfo ) = 0;
 
+	// Somebody can come into the co-operative game now, and comes: the same on
+	// every console, ahead of the same frame
+	virtual bool				CoopMayJoin( void ) = 0;
+	virtual void				CoopJoin( int clientNum, const idDict &userInfo ) = 0;
+
 	// A number for the state the game is in, for the two consoles to compare
 	virtual unsigned int		CoopStateHash( void ) = 0;
 

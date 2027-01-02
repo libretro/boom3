@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 #include "ui/UserInterface.h"
 #include "ui/LinkGui.h"
+#include <encodings/deflate.h>
 
 #include "framework/Session_local.h"
 
@@ -2131,6 +2132,16 @@ const char *idSessionLocal::LinkCannotStart( void ) {
 	if ( b3link_get_state() != B3LINK_CONNECTED ) {
 		return "Another console has to be on the cable first.";
 	}
+	if ( b3link_index() && b3menu_peer( 0 )->playing && b3menu_peer( 0 )->open ) {
+		// this one asks to be let in
+		if ( b3menu_peer( 0 )->data_checksum != linkDataChecksum ) {
+			return "The game that is being played is of other game data.";
+		}
+		if ( b3menu_peer( 0 )->tick_rate != (unsigned)USERCMD_HZ ) {
+			return "Unlocked Framerate is not set the same in the game that is being played.";
+		}
+		return NULL;
+	}
 	// the console at end 0 starts every game, so it is in it
 	const unsigned ready = LinkReady( others );
 	for ( unsigned i = 0; i < B3LINK_ENDS; i++ ) {
@@ -2155,9 +2166,23 @@ idSessionLocal::LinkMenuGuiVars
 void idSessionLocal::LinkMenuGuiVars( void ) {
 	const b3menu_rules *rules = b3menu_get_rules();
 	const bool coop = rules->mode == B3MENU_COOPERATIVE;
+	const bool join = b3link_index() && b3menu_peer( 0 )->playing && b3menu_peer( 0 )->open;
 	const char *status, *detail;
 	idStr value;
 
+	if ( linkGame != LINK_NONE && coopLate ) {
+		guiLink->SetStateInt( "link_state", (int)b3link_get_state() );
+		guiLink->SetStateString( "link_status", "JOINING THE GAME" );
+		guiLink->SetStateString( "link_detail", !coopStateSize ? "The others stop for a moment." :
+			va( "The game comes over: %d%%", (int)( 100.0f * coopStateDone / coopStateSize ) ) );
+		guiLink->SetStateInt( "link_sel", -1 );
+		for ( int i = 0; i < LINK_ROWS; i++ ) {
+			guiLink->SetStateInt( va( "link_row%d", i ), 0 );
+		}
+		guiLink->SetStateString( "link_hint", "" );
+		guiLink->StateChanged( com_frameTime );
+		return;
+	}
 	if ( linkGame != LINK_NONE ) {
 		// in a game: the page is what stops it
 		guiLink->SetStateInt( "link_state", (int)b3link_get_state() );
@@ -2188,7 +2213,9 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 	default:
 		detail = LinkCannotStart();
 		status = va( "CONNECTED - YOU ARE PLAYER %u", b3link_index() + 1 );
-		if ( detail == NULL ) {
+		if ( detail == NULL && join ) {
+			detail = "A co-operative game is being played. You can come into it.";
+		} else if ( detail == NULL ) {
 			int others, there = 0;
 			LinkReady( others );
 			for ( unsigned i = 0; i < B3LINK_ENDS; i++ ) {
@@ -2247,7 +2274,7 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 	}
 	guiLink->SetStateString( "link_name3", "TIME LIMIT" );
 	guiLink->SetStateString( "link_value3", rules->time_limit ? va( "%u MIN", rules->time_limit ) : "NONE" );
-	guiLink->SetStateString( "link_name4", "START" );
+	guiLink->SetStateString( "link_name4", join ? "JOIN THE GAME" : "START" );
 	guiLink->SetStateString( "link_value4", "" );
 	guiLink->SetStateString( "link_name5", "BACK" );
 	guiLink->SetStateString( "link_value5", "" );
@@ -2326,6 +2353,9 @@ idSessionLocal::LinkMenuPress
 =================
 */
 void idSessionLocal::LinkMenuPress( int row ) {
+	if ( linkGame != LINK_NONE && coopLate ) {
+		return;
+	}
 	if ( linkGame != LINK_NONE ) {
 		if ( row == LINK_ROW_LEAVE ) {
 			linkMessage = "You left the game.";		// LinkFrame does it
@@ -2350,6 +2380,9 @@ void idSessionLocal::LinkMenuPress( int row ) {
 			LinkStart();
 		} else {
 			b3menu_ask_start();
+			if ( b3menu_peer( 0 )->playing ) {
+				linkMessage = "You come in as soon as the others can stop for it.";
+			}
 		}
 	} else if ( row == LINK_ROW_BACK ) {
 		menuSoundWorld->PlayShaderDirectly( "guisounds_menuclickdown" );
@@ -2528,6 +2561,47 @@ void idSessionLocal::LinkBegin( void ) {
 
 /*
 =================
+idSessionLocal::LinkJoin
+
+This console is let into the game that is on
+=================
+*/
+void idSessionLocal::LinkJoin( void ) {
+	const b3menu_game_on *on = b3menu_joined();
+
+	linkMessage.Clear();
+	coopPlayers = (int)on->players;
+	coopSelf = 0;
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		const bool gone = on->ends[ i ] == B3MENU_GONE;
+
+		if ( on->ends[ i ] == b3link_index() ) {
+			coopSelf = i;
+		}
+		coopEnds[ i ] = on->ends[ i ];
+		coopCables[ i ] = b3link_generation( on->ends[ i ] );
+		coopLeaves[ i ] = gone ? 0 : COOP_STAYS;
+		coopLeft[ i ] = gone;
+	}
+	if ( coopSelf == 0 ) {
+		b3menu_leave();
+		return;
+	}
+	if ( !idStr::Icmp( cvarSystem->GetCVarString( "ui_name" ), "Player" ) ) {
+		LinkSetCVar( "ui_name", va( "Player %d", coopSelf + 1 ) );
+	}
+	CoopBegin();
+	coopRules = on->rules;
+	coopEpoch = (int)on->epoch;
+	coopLate = true;
+	StartMenu();
+	LinkMenuOpen();
+}
+
+static void CoopStateForget( void );
+
+/*
+=================
 idSessionLocal::LinkEnd
 
 Back to the link page
@@ -2542,6 +2616,9 @@ void idSessionLocal::LinkEnd( const char *why ) {
 	if ( linkGame == LINK_COOP ) {
 		game->SetCoop( -1, false );
 		coopStarted = false;
+		coopAsked = 0;
+		coopJoin = -1;
+		coopJoinWait = coopLate = false;
 		for ( int i = 0; i < COOP_PLAYERS; i++ ) {
 			coopUserInfo[ i ].Clear();
 			if ( i ) {
@@ -2549,6 +2626,7 @@ void idSessionLocal::LinkEnd( const char *why ) {
 				mapSpawnData.persistentPlayerInfo[ i ].Clear();
 			}
 		}
+		CoopStateForget();
 		if ( coopState.GetDataPtr() ) {
 			coopState.Clear( true );
 		}
@@ -2618,6 +2696,7 @@ void idSessionLocal::LinkFrame( void ) {
 	self.here			= true;
 	self.on_page		= guiLink != NULL && guiActive == guiLink;
 	self.playing		= linkGame != LINK_NONE;
+	self.open			= CoopOpen();
 	self.tick_rate		= (unsigned)USERCMD_HZ;
 	self.data_checksum	= linkDataChecksum;
 	b3menu_speak( &self );
@@ -2627,6 +2706,15 @@ void idSessionLocal::LinkFrame( void ) {
 		case B3MENU_START_ASKED:
 			if ( linkGame == LINK_NONE && b3link_index() == 0 && LinkCannotStart() == NULL ) {
 				LinkStart();
+			} else if ( CoopOpen() ) {
+				coopAsked |= 1u << from;
+			}
+			break;
+		case B3MENU_JOIN:
+			if ( linkGame == LINK_NONE && self.on_page ) {
+				LinkJoin();
+			} else {
+				b3menu_leave();
 			}
 			break;
 		case B3MENU_GO:
@@ -2698,7 +2786,9 @@ enum {
 	COOP_MSG_STATE,				// tic, size: a saved game follows
 	COOP_MSG_STATE_DATA,		// a part of it
 	COOP_MSG_LEAVES,			// player 0's: who, and from which tic on
-	COOP_MSG_KEPT				// size, a part: the game that goes on, ahead of his WHO
+	COOP_MSG_KEPT,				// size, a part: the game that goes on, ahead of his WHO
+	COOP_MSG_JOIN,				// player 0's: who comes in, and his end
+	COOP_MSG_INFOS				// player 0's: every player's userinfo, for the one who came
 };
 
 /*
@@ -2733,12 +2823,15 @@ The player at an end of the cable, or -1
 =================
 */
 int idSessionLocal::CoopPlayerAt( unsigned end ) const {
+	int player = -1;
+
+	// (who left can have been at the end where another one is now)
 	for ( int i = 0; i < coopPlayers; i++ ) {
-		if ( coopEnds[ i ] == end ) {
-			return i;
+		if ( coopEnds[ i ] == end && ( player < 0 || coopLeaves[ i ] == COOP_STAYS ) ) {
+			player = i;
 		}
 	}
-	return -1;
+	return player;
 }
 
 /*
@@ -2781,6 +2874,13 @@ idSessionLocal::CoopLeave
 =================
 */
 void idSessionLocal::CoopLeave( int player, int tic ) {
+	if ( player == coopJoin && coopJoinWait ) {
+		// he was not in the game yet
+		coopJoin = -1;
+		coopLeaves[ player ] = 0;
+		coopLeft[ player ] = true;
+		return;
+	}
 	coopLeaves[ player ] = tic;
 	// with nothing of his loaded yet he is not loaded at all
 	coopLeft[ player ] = tic == 0 && !mapSpawned && !MapLoadInProgress();
@@ -2807,7 +2907,7 @@ const char *idSessionLocal::CoopMissing( unsigned left ) {
 
 		gone[ i ] = coopLeaves[ i ] == COOP_STAYS && ( pulled || ( left & ( 1u << end ) ) );
 		some |= gone[ i ];
-		if ( gone[ i ] && ( i == 0 || coopPlayers == 2 || !coopStarted ) ) {
+		if ( gone[ i ] && ( i == 0 || coopPlayers == 2 || ( !coopStarted && !coopLate ) ) ) {
 			return pulled ? "The link cable came out, and the game with it."
 				: coopPlayers == 2 ? "The other player left the game." : "One of the players left the game.";
 		}
@@ -2838,6 +2938,122 @@ const char *idSessionLocal::CoopMissing( unsigned left ) {
 
 /*
 =================
+idSessionLocal::CoopOpen
+
+Player 0: another one can come in
+=================
+*/
+bool idSessionLocal::CoopOpen( void ) const {
+	if ( linkGame != LINK_COOP || coopVersus || !coopStarted || coopSelf ) {
+		return false;
+	}
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		if ( coopLeft[ i ] ) {
+			return true;
+		}
+	}
+	return coopPlayers < COOP_PLAYERS;
+}
+
+/*
+=================
+idSessionLocal::CoopAdmit
+
+Player 0: lets one in who asked for it, when the game is such that it can stop
+=================
+*/
+void idSessionLocal::CoopAdmit( void ) {
+	b3menu_game_on on;
+	byte buffer[ 16 ];
+	idBitMsg msg;
+	unsigned end = 0;
+	int player = coopPlayers;
+
+	if ( !coopAsked || !CoopOpen() || coopParted || coopStateSize || coopJoin >= 0 || !coopTic || !game->CoopMayJoin() ) {
+		return;
+	}
+	for ( int i = coopPlayers - 1; i >= 0; i-- ) {
+		if ( coopLeft[ i ] ) {
+			player = i;
+		} else if ( coopLeaves[ i ] != COOP_STAYS ) {
+			return;			// one is about to go
+		}
+	}
+	while ( !( coopAsked & ( 1u << end ) ) ) {
+		end++;
+	}
+	coopAsked &= ~( 1u << end );
+	const int there = CoopPlayerAt( end );
+	if ( !( b3link_ends() & ( 1u << end ) ) || ( there >= 0 && coopLeaves[ there ] == COOP_STAYS ) || LinkNotReady( end ) ) {
+		return;
+	}
+
+	coopPlayers = Max( coopPlayers, player + 1 );
+	coopEnds[ player ] = end;
+	coopCables[ player ] = b3link_generation( end );
+	coopLeaves[ player ] = COOP_STAYS;
+	coopLeft[ player ] = false;
+	coopHeard &= ~( 1u << player );
+	coopJoin = player;
+	coopJoinWait = true;
+
+	memset( &on, 0, sizeof( on ) );
+	on.rules = coopRules;
+	on.rules.resume = 0;
+	on.game = b3menu_game();
+	on.epoch = (unsigned)coopEpoch;
+	on.players = (unsigned)coopPlayers;
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		on.ends[ i ] = coopLeft[ i ] ? B3MENU_GONE : coopEnds[ i ];
+	}
+	b3menu_let_in( end, &on );
+
+	msg.Init( buffer, sizeof( buffer ) );
+	msg.WriteByte( COOP_MSG_JOIN );
+	msg.WriteByte( coopEpoch );
+	msg.WriteByte( player );
+	msg.WriteByte( end );
+	b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() );
+}
+
+/*
+=================
+idSessionLocal::CoopJoinTell
+
+Player 0: who all are, and the game's cvars, ahead of the saved game
+=================
+*/
+void idSessionLocal::CoopJoinTell( void ) {
+	static byte buffer[ B3LINK_MAX_MESSAGE ];
+	idDict infos[ COOP_PLAYERS ];
+	idBitMsg msg;
+
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		if ( i != coopJoin && !coopLeft[ i ] && !idStr::Icmp( coopUserInfo[ i ].GetString( "ui_name" ), coopUserInfo[ coopJoin ].GetString( "ui_name" ) ) ) {
+			coopUserInfo[ coopJoin ].Set( "ui_name", va( "%s %d", idStr( coopUserInfo[ coopJoin ].GetString( "ui_name" ) ).c_str(), coopJoin + 1 ) );
+			i = -1;
+		}
+	}
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		infos[ i ] = coopUserInfo[ i ];
+	}
+	CoopSpeak();
+	msg.Init( buffer, sizeof( buffer ) );
+	msg.SetAllowOverflow( true );
+	msg.WriteByte( COOP_MSG_INFOS );
+	msg.WriteByte( coopEpoch );
+	for ( int i = 0; i < coopPlayers; i++ ) {
+		coopUserInfo[ i ] = infos[ i ];
+		mapSpawnData.userInfo[ i ] = infos[ i ];
+		msg.WriteDeltaDict( infos[ i ], NULL );
+	}
+	if ( msg.IsOverflowed() || !b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() ) ) {
+		linkMessage = "The settings of the players do not fit over the cable.";
+	}
+}
+
+/*
+=================
 idSessionLocal::CoopBegin
 =================
 */
@@ -2861,6 +3077,9 @@ void idSessionLocal::CoopBegin( void ) {
 	coopPartings = 0;
 	coopPartedTic = 0;
 	coopStateSize = coopStateDone = 0;
+	coopAsked = 0;
+	coopJoin = -1;
+	coopJoinWait = coopLate = false;
 	coopKept.Clear();
 	memset( coopCmds, 0, sizeof( coopCmds ) );
 	memset( coopHashes, -1, sizeof( coopHashes ) );
@@ -2968,7 +3187,7 @@ void idSessionLocal::CoopSpeak( void ) {
 	const int self = coopSelf;
 	idBitMsg msg;
 
-	if ( !coopVersus && coopRules.resume && coopEnds[ self ] == coopRules.resume - 1 ) {
+	if ( !coopStarted && !coopVersus && coopRules.resume && coopEnds[ self ] == coopRules.resume - 1 ) {
 		CoopKeptSend();
 	}
 	msg.Init( buffer, sizeof( buffer ) );
@@ -3080,6 +3299,20 @@ void idSessionLocal::CoopListen( void ) {
 			}
 			continue;
 		}
+		if ( kind == COOP_MSG_JOIN && other == 0 && epoch == coopEpoch && coopStarted ) {
+			const int player = msg.ReadByte();
+			const unsigned end = (unsigned)msg.ReadByte();
+			if ( player > 0 && player < COOP_PLAYERS && player <= coopPlayers && player != coopSelf ) {
+				coopPlayers = Max( coopPlayers, player + 1 );
+				coopEnds[ player ] = end;
+				coopCables[ player ] = b3link_generation( end );
+				coopLeaves[ player ] = COOP_STAYS;
+				coopLeft[ player ] = false;
+				coopJoin = player;
+				coopJoinWait = true;
+			}
+			continue;
+		}
 		if ( epoch != coopEpoch ) {
 			continue;		// of an earlier game, or from before the last saved one
 		}
@@ -3132,6 +3365,13 @@ void idSessionLocal::CoopListen( void ) {
 			CoopCompare( other, tic, (unsigned int)msg.ReadInt() );
 			break;
 		}
+		case COOP_MSG_INFOS: {
+			for ( int i = 0; other == 0 && i < coopPlayers; i++ ) {
+				msg.ReadDeltaDict( coopUserInfo[ i ], NULL );
+				mapSpawnData.userInfo[ i ] = coopUserInfo[ i ];
+			}
+			break;
+		}
 		case COOP_MSG_KEPT: {
 			const int whole = msg.ReadInt();
 			const int part = size - msg.GetReadCount();
@@ -3145,22 +3385,40 @@ void idSessionLocal::CoopListen( void ) {
 			break;
 		}
 		case COOP_MSG_STATE: {
-			coopStateTic = msg.ReadInt();
-			coopStateSize = msg.ReadInt();
-			coopStateDone = 0;
-			coopState.Clear( false );
+			const int tic = msg.ReadInt();
+			const int whole = msg.ReadInt();
+			if ( other == 0 ) {
+				CoopExpectState( tic, whole );
+			}
 			break;
 		}
 		case COOP_MSG_STATE_DATA: {
-			const int part = size - msg.GetReadCount();
-			coopState.Write( buffer + msg.GetReadCount(), part );
-			coopStateDone += part;
+			if ( other == 0 ) {
+				CoopReadState( buffer + msg.GetReadCount(), size - msg.GetReadCount() );
+			}
 			break;
 		}
 		default:
 			break;
 		}
 	}
+}
+
+/*
+The saved game goes over the cable deflated, and a part of it each frame: some
+megabytes are a few hundred kilobytes then, and no frame has to do all of it
+*/
+#define COOP_STATE_MOST		( 64 * 1024 * 1024 )
+#define COOP_STATE_STEP		( 1024 * 1024 )		// deflated in a frame
+
+static void *	coop_deflate;
+static void *	coop_inflate;
+static bool		coop_stateOut;			// all of it is deflated and sent
+
+static void CoopStateForget( void ) {
+	rdeflate_free( coop_deflate );
+	rinflate_free( coop_inflate );
+	coop_deflate = coop_inflate = NULL;
 }
 
 /*
@@ -3174,13 +3432,21 @@ The other consoles wait for it: nothing is made for a tic, or run, meanwhile.
 void idSessionLocal::CoopSendState( void ) {
 	static byte buffer[ 12288 ];
 	idBitMsg msg;
+	int left = COOP_STATE_STEP;
 
 	if ( !coopStateSize ) {
 		coopState.Clear( false );
-		if ( !SaveGame( "link", true, NULL, &coopState ) || !coopState.Length() ) {
-			linkMessage = "The two games went apart, and could not be brought together.";
+		if ( !SaveGame( "link", true, NULL, &coopState ) || !coopState.Length() || coopState.Length() > COOP_STATE_MOST ) {
+			linkMessage = "The game could not be saved for the other players.";
 			return;
 		}
+		if ( coop_deflate ) {
+			rdeflate_reset( coop_deflate, 3, -15 );
+		} else if ( ( coop_deflate = rdeflate_new( 3, -15 ) ) == NULL ) {
+			linkMessage = "There is no memory to send the game to the other players.";
+			return;
+		}
+		coop_stateOut = false;
 		syncNextGameFrame = false;
 		coopStateTic = coopTic;
 		coopStateSize = coopState.Length();
@@ -3192,20 +3458,96 @@ void idSessionLocal::CoopSendState( void ) {
 		msg.WriteInt( coopStateSize );
 		b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() );
 	}
-	while ( coopStateDone < coopStateSize ) {
-		const int part = Min( coopStateSize - coopStateDone, (int)sizeof( buffer ) - 16 );
+	while ( !coop_stateOut ) {
+		int filled = 2;
 
-		msg.Init( buffer, sizeof( buffer ) );
-		msg.BeginWriting();
-		msg.WriteByte( COOP_MSG_STATE_DATA );
-		msg.WriteByte( coopEpoch );
-		msg.WriteData( coopState.GetDataPtr() + coopStateDone, part );
-		if ( b3link_room() < (size_t)( part + 256 ) || !b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() ) ) {
+		if ( left <= 0 || b3link_room() < sizeof( buffer ) + 256 ) {
 			return;
 		}
-		coopStateDone += part;
+		buffer[ 0 ] = COOP_MSG_STATE_DATA;
+		buffer[ 1 ] = (byte)coopEpoch;
+		while ( filled < (int)sizeof( buffer ) && left > 0 && !coop_stateOut ) {
+			const int part = Min( coopStateSize - coopStateDone, 65536 );
+			size_t read = 0, wrote = 0;
+
+			rdeflate_set_in( coop_deflate, (const uint8_t *)coopState.GetDataPtr() + coopStateDone, part );
+			rdeflate_set_out( coop_deflate, buffer + filled, sizeof( buffer ) - filled );
+			if ( coopStateDone + part == coopStateSize ) {
+				rdeflate_finish( coop_deflate );
+			}
+			const int status = rdeflate_process( coop_deflate, &read, &wrote );
+			if ( status == RDEFLATE_PROCESS_ERROR || ( status != RDEFLATE_PROCESS_END && !read && !wrote ) ) {
+				linkMessage = "The game could not be sent to the other players.";
+				return;
+			}
+			coopStateDone += (int)read;
+			left -= (int)read;
+			filled += (int)wrote;
+			coop_stateOut = status == RDEFLATE_PROCESS_END;
+		}
+		if ( filled > 2 && !b3link_send( B3LINK_CHANNEL_SYNC, buffer, filled ) ) {
+			linkMessage = "The game could not be sent to the other players.";
+			return;
+		}
 	}
 	CoopTakeState();
+}
+
+/*
+=================
+idSessionLocal::CoopExpectState
+
+Another console: one is on its way
+=================
+*/
+void idSessionLocal::CoopExpectState( int tic, int size ) {
+	if ( size <= 0 || size > COOP_STATE_MOST ) {
+		linkMessage = "The game came over the cable damaged.";
+		return;
+	}
+	if ( coop_inflate ) {
+		rinflate_reset( coop_inflate, -15 );
+	} else if ( ( coop_inflate = rinflate_new( -15 ) ) == NULL ) {
+		linkMessage = "There is no memory for the game of the others.";
+		return;
+	}
+	coopStateTic = tic;
+	coopStateSize = size;
+	coopStateDone = 0;
+	coopState.Clear( false );
+}
+
+/*
+=================
+idSessionLocal::CoopReadState
+
+Another console: a part of it came
+=================
+*/
+void idSessionLocal::CoopReadState( const byte *data, int size ) {
+	static byte buffer[ 65536 ];
+
+	if ( !coopStateSize || !coop_inflate ) {
+		return;
+	}
+	while ( coopStateDone < coopStateSize ) {
+		size_t read = 0, wrote = 0;
+
+		rinflate_set_in( coop_inflate, data, size );
+		rinflate_set_out( coop_inflate, buffer, Min( (int)sizeof( buffer ), coopStateSize - coopStateDone ) );
+		const int status = rinflate_process( coop_inflate, &read, &wrote );
+		if ( status == RDEFLATE_PROCESS_ERROR ) {
+			linkMessage = "The game came over the cable damaged.";
+			return;
+		}
+		coopState.Write( buffer, (int)wrote );
+		coopStateDone += (int)wrote;
+		data += read;
+		size -= (int)read;
+		if ( status == RDEFLATE_PROCESS_END || ( !read && !wrote ) ) {
+			break;
+		}
+	}
 }
 
 /*
@@ -3218,6 +3560,14 @@ All of it is here, on this console: the same one is loaded on each
 void idSessionLocal::CoopTakeState( void ) {
 	idFile_Memory *file = new idFile_Memory( "link.save", (const char *)coopState.GetDataPtr(), coopStateSize );
 
+	if ( coopLate ) {
+		coopLate = false;
+		coopStarted = true;
+		coopJoin = coopSelf;
+		cvarSystem->ClearModifiedFlags( CVAR_USERINFO );
+		game->SetCoop( coopSelf, false );
+	}
+	coopJoinWait = false;
 	coopEpoch = ( coopEpoch + 1 ) & 0xff;
 	coopTic = coopMade = coopStateTic;
 	for ( int i = 0; i < COOP_PLAYERS; i++ ) {
@@ -3326,6 +3676,13 @@ void idSessionLocal::CoopFrame( void ) {
 		CoopSpeak();
 	}
 	CoopListen();
+	if ( coopLate ) {
+		usercmdGen->GetDirectUsercmd();
+		if ( coopStateSize && coopStateDone >= coopStateSize ) {
+			CoopTakeState();
+		}
+		return;
+	}
 	if ( !coopStarted ) {
 		usercmdGen->GetDirectUsercmd();
 		if ( coopSpoken && coopHeard == ( 1u << coopPlayers ) - 1 ) {
@@ -3338,10 +3695,19 @@ void idSessionLocal::CoopFrame( void ) {
 		CoopAgain();
 		return;
 	}
-	if ( mapSpawned && ( coopParted || coopStateSize ) ) {
+	if ( mapSpawned ) {
+		CoopAdmit();
+	}
+	if ( mapSpawned && ( coopParted || coopStateSize || coopJoinWait ) ) {
 		usercmdGen->GetDirectUsercmd();
 		coopStalled++;
 		if ( self == 0 ) {
+			if ( coopJoinWait && coopJoin >= 0 && !coopStateSize ) {
+				if ( !( coopHeard & ( 1u << coopJoin ) ) ) {
+					return;
+				}
+				CoopJoinTell();
+			}
 			CoopSendState();
 		} else if ( coopStateSize && coopStateDone >= coopStateSize ) {
 			CoopTakeState();
@@ -3399,6 +3765,10 @@ void idSessionLocal::CoopFrame( void ) {
 
 	run = b3pace_run( &coopPace, due, CoopReady() - coopTic );
 	for ( ran = 0; ran < run; ran++ ) {
+		if ( coopJoin >= 0 ) {
+			game->CoopJoin( coopJoin, coopUserInfo[ coopJoin ] );
+			coopJoin = -1;
+		}
 		for ( int i = 0; i < coopPlayers; i++ ) {
 			if ( coopLeaves[ i ] <= coopTic && !coopLeft[ i ] ) {
 				coopLeft[ i ] = true;
@@ -3437,7 +3807,7 @@ On top of the game, once it has stood still long enough to be noticed
 =================
 */
 void idSessionLocal::CoopDrawWaiting( void ) {
-	const idStr text = CoopLeft() > 2 ? "WAITING FOR THE OTHER PLAYERS" : "WAITING FOR THE OTHER PLAYER";
+	const idStr text = coopJoinWait ? "ANOTHER PLAYER COMES IN" : CoopLeft() > 2 ? "WAITING FOR THE OTHER PLAYERS" : "WAITING FOR THE OTHER PLAYER";
 
 	if ( coopStalled < 20 || guiActive ) {
 		return;

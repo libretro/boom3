@@ -402,6 +402,8 @@ public:
 	virtual void			SetCoop( int localClient, bool versus );
 	virtual const idDict &	GetPersistentLevelInfo( void );
 	virtual void			SetPersistentLevelInfo( const idDict &levelInfo );
+	virtual bool			CoopMayJoin( void );
+	virtual void			CoopJoin( int clientNum, const idDict &userInfo );
 	virtual unsigned int	CoopStateHash( void );
 	virtual void			ThrottleUserInfo( void );
 	virtual const idDict *	SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify );

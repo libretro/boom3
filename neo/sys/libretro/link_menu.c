@@ -6,7 +6,7 @@
 
 /* A change to any message below takes a new number: two builds that disagree
  * see no console at the other end. */
-#define B3MENU_WIRE        3
+#define B3MENU_WIRE        4
 #define B3MENU_SPEAK_EVERY 30
 
 enum b3menu_message
@@ -15,12 +15,16 @@ enum b3menu_message
    B3MENU_MSG_RULES,
    B3MENU_MSG_ASK,
    B3MENU_MSG_GO,
-   B3MENU_MSG_LEAVE
+   B3MENU_MSG_LEAVE,
+   B3MENU_MSG_JOIN
 };
 
 #define B3MENU_RULES_SIZE  (B3MENU_MAP_NAME + 7)
 /* kind, revision, who made it, the rules, the game's number, who is in it */
 #define B3MENU_MSG_RULES_SIZE (1 + 4 + 1 + B3MENU_RULES_SIZE + 4 + 1)
+/* kind, the end it is for, the rules, the game's number, its epoch, how many
+ * play, their ends */
+#define B3MENU_MSG_JOIN_SIZE (1 + 1 + B3MENU_RULES_SIZE + 4 + 1 + 1 + 4)
 
 static struct
 {
@@ -31,6 +35,7 @@ static struct
    unsigned players;             /* and who is in it */
    struct b3menu_console peers[B3LINK_ENDS];
    struct b3menu_console said;
+   struct b3menu_game_on joined;
    unsigned generations[B3LINK_ENDS]; /* of the ends, when peers was learnt */
    unsigned silent;              /* frames since this console last spoke */
 } b3menu;
@@ -124,12 +129,14 @@ void b3menu_speak(const struct b3menu_console *self)
    if (     ++b3menu.silent <= B3MENU_SPEAK_EVERY
          && self->on_page       == b3menu.said.on_page
          && self->playing       == b3menu.said.playing
+         && self->open          == b3menu.said.open
          && self->tick_rate     == b3menu.said.tick_rate
          && self->data_checksum == b3menu.said.data_checksum)
       return;
    m[0] = B3MENU_MSG_STATUS;
    m[1] = B3MENU_WIRE;
-   m[2] = (unsigned char)((self->on_page ? 1 : 0) | (self->playing ? 2 : 0));
+   m[2] = (unsigned char)((self->on_page ? 1 : 0) | (self->playing ? 2 : 0)
+         | (self->open ? 4 : 0));
    m[3] = (unsigned char)(self->tick_rate > 255 ? 255 : self->tick_rate);
    b3menu_put32(m + 4, self->data_checksum);
    if (b3link_send(B3LINK_CHANNEL_CONTROL, m, sizeof(m)))
@@ -157,6 +164,7 @@ enum b3menu_event b3menu_listen(unsigned *from)
          peer->here          = true;
          peer->on_page       = (m[2] & 1) != 0;
          peer->playing       = (m[2] & 2) != 0;
+         peer->open          = (m[2] & 4) != 0;
          peer->tick_rate     = m[3];
          peer->data_checksum = b3menu_get32(m + 4);
          continue;
@@ -192,6 +200,25 @@ enum b3menu_event b3menu_listen(unsigned *from)
             return B3MENU_RULES;
          }
          continue;
+      }
+      if (m[0] == B3MENU_MSG_JOIN)
+      {
+         struct b3menu_game_on on;
+         const unsigned char *s = m + 2 + B3MENU_RULES_SIZE;
+         unsigned i;
+         if (len != B3MENU_MSG_JOIN_SIZE || *from || m[1] != b3link_index())
+            continue;
+         memset(&on, 0, sizeof(on));
+         if (!b3menu_get_rules_from(m + 2, &on.rules) || s[5] > 4)
+            continue;
+         on.game    = b3menu_get32(s);
+         on.epoch   = s[4];
+         on.players = s[5];
+         for (i = 0; i < 4; i++)
+            on.ends[i] = s[6 + i];
+         b3menu.joined = on;
+         b3menu.game   = on.game;
+         return B3MENU_JOIN;
       }
       if (m[0] == B3MENU_MSG_ASK)
          return B3MENU_START_ASKED;
@@ -244,6 +271,27 @@ unsigned b3menu_players(void)
 uint32_t b3menu_game(void)
 {
    return b3menu.game;
+}
+
+void b3menu_let_in(unsigned end, const struct b3menu_game_on *on)
+{
+   unsigned char m[B3MENU_MSG_JOIN_SIZE];
+   unsigned char *d = m + 2 + B3MENU_RULES_SIZE;
+   unsigned i;
+   m[0] = B3MENU_MSG_JOIN;
+   m[1] = (unsigned char)end;
+   b3menu_put_rules(m + 2, &on->rules);
+   b3menu_put32(d, on->game);
+   d[4] = (unsigned char)on->epoch;
+   d[5] = (unsigned char)on->players;
+   for (i = 0; i < 4; i++)
+      d[6 + i] = (unsigned char)on->ends[i];
+   b3link_send(B3LINK_CHANNEL_CONTROL, m, sizeof(m));
+}
+
+const struct b3menu_game_on *b3menu_joined(void)
+{
+   return &b3menu.joined;
 }
 
 void b3menu_leave(void)

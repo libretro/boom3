@@ -534,6 +534,17 @@ public:
 		unsigned int	hash[ COOP_PLAYERS ];
 	}					coopHashes[ COOP_HASHES ];
 
+	// Who asks for it comes into a co-operative game that is on.  All stop, and
+	// go on from a saved game of player 0's, that the new one gets as well
+	unsigned			coopAsked;			// a bit for each end that did
+	int					coopJoin;			// who comes, -1 for nobody: with the saved game loaded
+	bool				coopJoinWait;		// all wait for that
+	bool				coopLate;			// this console's player is the one
+
+	bool				CoopOpen( void ) const;
+	void				CoopAdmit( void );
+	void				CoopJoinTell( void );
+	void				LinkJoin( void );
 	void				CoopBegin( void );
 	void				CoopSpeak( void );
 	void				CoopListen( void );
@@ -546,6 +557,8 @@ public:
 	const char *		CoopMissing( unsigned left );
 	void				CoopCompare( int which, int tic, unsigned int hash );
 	void				CoopSendState( void );
+	void				CoopExpectState( int tic, int size );
+	void				CoopReadState( const byte *data, int size );
 	void				CoopAgain( void );
 	void				CoopTakeState( void );
 	void				CoopDrawWaiting( void );

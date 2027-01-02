@@ -43,6 +43,7 @@ struct b3menu_console
    bool here;                    /* a console at that end that speaks this */
    bool on_page;                 /* it has the link page up */
    bool playing;                 /* it is in a link game */
+   bool open;                    /* end 0: one that lets others in */
    unsigned tick_rate;           /* the simulation's, per second */
    uint32_t data_checksum;       /* its game data's */
 };
@@ -51,9 +52,12 @@ enum b3menu_event
 {
    B3MENU_NOTHING = 0,
    B3MENU_RULES,                 /* the choice was changed at another end */
-   B3MENU_START_ASKED,           /* another end asks end 0 to start */
+   B3MENU_START_ASKED,           /* another end asks end 0 to start, or to be
+                                  * let into the game that is on */
    B3MENU_GO,                    /* the game starts, by the rules held now, for
                                   * b3menu_players */
+   B3MENU_JOIN,                  /* this console is let into the game that is
+                                  * on, see b3menu_joined */
    B3MENU_LEFT                   /* the console at that end left the game */
 };
 
@@ -78,6 +82,20 @@ void b3menu_go(uint32_t game, unsigned players);
 unsigned b3menu_players(void);
 uint32_t b3menu_game(void);
 void b3menu_leave(void);
+
+/* The game that is on, for a console that is let into it. */
+struct b3menu_game_on
+{
+   struct b3menu_rules rules;
+   uint32_t game;
+   unsigned epoch;               /* of its messages */
+   unsigned players;             /* how many, and the end of each, or */
+   unsigned ends[4];             /* B3MENU_GONE for one who left */
+};
+#define B3MENU_GONE 0xff
+
+void b3menu_let_in(unsigned end, const struct b3menu_game_on *on);
+const struct b3menu_game_on *b3menu_joined(void);
 
 #ifdef __cplusplus
 }

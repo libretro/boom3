@@ -405,6 +405,9 @@ void idSessionLocal::Clear() {
 	linkSavedCVars.Clear();
 	guiLink = NULL;
 	coopStarted = false;
+	coopAsked = 0;
+	coopJoin = -1;
+	coopJoinWait = coopLate = false;
 	coopStalled = 0;
 	for ( int i = 0; i < COOP_PLAYERS; i++ ) {
 		coopUserInfo[ i ].Clear();
