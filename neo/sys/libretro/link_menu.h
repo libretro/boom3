@@ -56,6 +56,7 @@ enum b3menu_event
                                   * let into the game that is on */
    B3MENU_GO,                    /* the game starts, by the rules held now, for
                                   * b3menu_players */
+   B3MENU_READY_ASKED,           /* the same, with the level of it loaded */
    B3MENU_JOIN,                  /* this console is let into the game that is
                                   * on, see b3menu_joined */
    B3MENU_LEFT                   /* the console at that end left the game */
@@ -74,7 +75,7 @@ void b3menu_set_rules(const struct b3menu_rules *rules);
 /* What the console at an end said of itself. */
 const struct b3menu_console *b3menu_peer(unsigned end);
 
-void b3menu_ask_start(void);
+void b3menu_ask_start(bool ready);
 /* The game starts, and this is its number, on every console from then on: what
  * comes late from the one before is told by it.  players has a bit for each end
  * that is in it. */
@@ -83,7 +84,8 @@ unsigned b3menu_players(void);
 uint32_t b3menu_game(void);
 void b3menu_leave(void);
 
-/* The game that is on, for a console that is let into it. */
+/* The game that is on, for a console that is let into it.  With no players it
+ * is for one that asked before it had the level loaded: which that is. */
 struct b3menu_game_on
 {
    struct b3menu_rules rules;

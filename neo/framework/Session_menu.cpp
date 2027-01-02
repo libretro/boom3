@@ -2170,16 +2170,20 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 	const char *status, *detail;
 	idStr value;
 
-	if ( linkGame != LINK_NONE && coopLate ) {
+	if ( linkGame == LINK_AHEAD || ( linkGame != LINK_NONE && coopLate ) ) {
 		guiLink->SetStateInt( "link_state", (int)b3link_get_state() );
 		guiLink->SetStateString( "link_status", "JOINING THE GAME" );
-		guiLink->SetStateString( "link_detail", !coopStateSize ? "The others stop for a moment." :
+		guiLink->SetStateString( "link_detail", linkGame == LINK_AHEAD ? "You come in as soon as the others can stop for it." :
+			!coopStateSize ? "The others stop for a moment." :
 			va( "The game comes over: %d%%", (int)( 100.0f * coopStateDone / coopStateSize ) ) );
-		guiLink->SetStateInt( "link_sel", -1 );
+		// it can be given up until the others have stopped
+		guiLink->SetStateInt( "link_sel", linkGame == LINK_AHEAD ? (int)LINK_ROW_BACK : -1 );
 		for ( int i = 0; i < LINK_ROWS; i++ ) {
-			guiLink->SetStateInt( va( "link_row%d", i ), 0 );
+			guiLink->SetStateInt( va( "link_row%d", i ), linkGame == LINK_AHEAD && i == LINK_ROW_BACK );
 		}
-		guiLink->SetStateString( "link_hint", "" );
+		guiLink->SetStateString( va( "link_name%d", (int)LINK_ROW_BACK ), "BACK" );
+		guiLink->SetStateString( va( "link_value%d", (int)LINK_ROW_BACK ), "" );
+		guiLink->SetStateString( "link_hint", linkGame == LINK_AHEAD ? "BOTTOM BUTTON OR RIGHT BUTTON: BACK" : "" );
 		guiLink->StateChanged( com_frameTime );
 		return;
 	}
@@ -2353,6 +2357,12 @@ idSessionLocal::LinkMenuPress
 =================
 */
 void idSessionLocal::LinkMenuPress( int row ) {
+	if ( linkGame == LINK_AHEAD ) {
+		if ( com_frameTime - linkOpenedTime >= 100 ) {
+			linkMessage = "You did not join the game.";	// LinkFrame does it
+		}
+		return;
+	}
 	if ( linkGame != LINK_NONE && coopLate ) {
 		return;
 	}
@@ -2379,10 +2389,7 @@ void idSessionLocal::LinkMenuPress( int row ) {
 		if ( b3link_index() == 0 ) {
 			LinkStart();
 		} else {
-			b3menu_ask_start();
-			if ( b3menu_peer( 0 )->playing ) {
-				linkMessage = "You come in as soon as the others can stop for it.";
-			}
+			b3menu_ask_start( false );
 		}
 	} else if ( row == LINK_ROW_BACK ) {
 		menuSoundWorld->PlayShaderDirectly( "guisounds_menuclickdown" );
@@ -2561,6 +2568,62 @@ void idSessionLocal::LinkBegin( void ) {
 
 /*
 =================
+idSessionLocal::LinkAhead
+
+This console wants into the game that is on.  Most of what there is to wait for
+is the level, so it loads that while the others play on, and asks again then
+=================
+*/
+void idSessionLocal::LinkAhead( void ) {
+	const b3menu_game_on *on = b3menu_joined();
+
+	linkMessage.Clear();
+	Stop();
+	linkGame = LINK_AHEAD;
+	linkAheadAsked = false;
+	coopVersus = on->rules.mode != B3MENU_COOPERATIVE;
+	coopSelf = 0;
+	game->SetCoop( coopVersus ? 0 : -1, coopVersus );
+	mapSpawnData.userInfo[ 0 ] = *cvarSystem->MoveCVarsToDict( CVAR_USERINFO );
+	mapSpawnData.persistentPlayerInfo[ 0 ].Clear();
+	mapSpawnData.serverInfo = *cvarSystem->MoveCVarsToDict( CVAR_SERVERINFO );
+	mapSpawnData.serverInfo.Set( "si_gameType", coopVersus ? "deathmatch" : "singleplayer" );
+	mapSpawnData.serverInfo.Delete( "devmap" );
+	mapSpawnData.syncedCVars = *cvarSystem->MoveCVarsToDict( CVAR_NETWORKSYNC );
+	MoveToNewMap( on->rules.map );
+}
+
+/*
+=================
+idSessionLocal::LinkAheadOver
+
+Why it is not to be, or NULL
+=================
+*/
+const char *idSessionLocal::LinkAheadOver( void ) {
+	if ( b3link_get_state() != B3LINK_CONNECTED || !b3menu_peer( 0 )->here ) {
+		return "The link cable came out.";
+	}
+	if ( !b3menu_peer( 0 )->playing ) {
+		return "The game is over.";
+	}
+	if ( !b3menu_peer( 0 )->open ) {
+		return "There is no more room in the game.";
+	}
+	if ( !MapLoadInProgress() && !mapSpawned ) {
+		return "The level of the game could not be loaded.";
+	}
+	if ( !MapLoadInProgress() && !linkAheadAsked ) {
+		linkAheadAsked = true;
+		soundSystem->SetMute( true );
+		LinkMenuOpen();
+		b3menu_ask_start( true );
+	}
+	return NULL;
+}
+
+/*
+=================
 idSessionLocal::LinkJoin
 
 This console is let into the game that is on
@@ -2618,6 +2681,7 @@ void idSessionLocal::LinkEnd( const char *why ) {
 		coopAsked = 0;
 		coopJoin = -1;
 		coopJoinWait = coopLate = false;
+		coopScores.Clear();
 		for ( int i = 0; i < COOP_PLAYERS; i++ ) {
 			coopUserInfo[ i ].Clear();
 			if ( i ) {
@@ -2630,6 +2694,8 @@ void idSessionLocal::LinkEnd( const char *why ) {
 			coopState.Clear( true );
 		}
 		mapSpawnData.serverInfo.Delete( "devmap" );
+	} else {
+		game->SetCoop( -1, false );
 	}
 	linkGame = LINK_NONE;
 	LinkRestoreCVars();
@@ -2693,8 +2759,8 @@ void idSessionLocal::LinkFrame( void ) {
 	}
 
 	self.here			= true;
-	self.on_page		= guiLink != NULL && guiActive == guiLink;
-	self.playing		= linkGame != LINK_NONE;
+	self.on_page		= ( guiLink != NULL && guiActive == guiLink ) || linkGame == LINK_AHEAD;
+	self.playing		= linkGame == LINK_COOP;
 	self.open			= CoopOpen();
 	self.tick_rate		= (unsigned)USERCMD_HZ;
 	self.data_checksum	= linkDataChecksum;
@@ -2703,24 +2769,38 @@ void idSessionLocal::LinkFrame( void ) {
 	while ( ( event = b3menu_listen( &from ) ) != B3MENU_NOTHING ) {
 		switch ( event ) {
 		case B3MENU_START_ASKED:
+		case B3MENU_READY_ASKED:
 			if ( linkGame == LINK_NONE && b3link_index() == 0 && LinkCannotStart() == NULL ) {
 				LinkStart();
-			} else if ( CoopOpen() ) {
+			} else if ( CoopOpen() && event == B3MENU_READY_ASKED ) {
 				coopAsked |= 1u << from;
+			} else if ( CoopOpen() && LinkNotReady( from ) == NULL ) {
+				b3menu_game_on on;
+
+				memset( &on, 0, sizeof( on ) );
+				on.rules = coopRules;
+				on.rules.resume = 0;
+				idStr::Copynz( on.rules.map, mapSpawnData.serverInfo.GetString( "si_map" ), sizeof( on.rules.map ) );
+				on.game = b3menu_game();
+				b3menu_let_in( from, &on );
 			}
 			break;
 		case B3MENU_JOIN:
-			if ( linkGame == LINK_NONE && self.on_page ) {
-				LinkJoin();
-			} else {
-				b3menu_leave();
+			if ( b3menu_joined()->players ) {
+				if ( linkGame == LINK_AHEAD && linkAheadAsked ) {
+					LinkJoin();
+				} else {
+					b3menu_leave();		// it was given up meanwhile
+				}
+			} else if ( linkGame == LINK_NONE && self.on_page ) {
+				LinkAhead();
 			}
 			break;
 		case B3MENU_GO:
 			if ( !( b3menu_players() & ( 1u << b3link_index() ) ) ) {
 				break;
 			}
-			if ( linkGame == LINK_NONE && self.on_page ) {
+			if ( linkGame != LINK_COOP && self.on_page ) {
 				LinkBegin();
 			} else {
 				b3menu_leave();
@@ -2728,17 +2808,19 @@ void idSessionLocal::LinkFrame( void ) {
 			break;
 		case B3MENU_LEFT:
 			left |= 1u << from;
+			coopAsked &= ~( 1u << from );
 			break;
 		default:
 			break;
 		}
 	}
 
-	if ( linkGame == LINK_NONE ) {
+	if ( linkGame != LINK_COOP ) {
 		// of a game this console is not in
 		b3link_flush( B3LINK_CHANNEL_SYNC );
-	} else {
-		over = CoopMissing( left );
+	}
+	if ( linkGame != LINK_NONE ) {
+		over = linkGame == LINK_AHEAD ? LinkAheadOver() : CoopMissing( left );
 		if ( !over && linkGame == LINK_COOP && coopStarted && !mapSpawned && !MapLoadInProgress() ) {
 			over = "The game is over.";
 		}
@@ -2981,14 +3063,24 @@ void idSessionLocal::CoopAdmit( void ) {
 			return;			// one is about to go
 		}
 	}
-	while ( !( coopAsked & ( 1u << end ) ) ) {
-		end++;
+	for ( ; end < B3LINK_ENDS; end++ ) {
+		if ( !( coopAsked & ( 1u << end ) ) ) {
+			continue;
+		}
+		if ( !( b3link_ends() & ( 1u << end ) ) || LinkNotReady( end ) ) {
+			coopAsked &= ~( 1u << end );
+			continue;
+		}
+		const int there = CoopPlayerAt( end );
+		if ( there < 0 || coopLeaves[ there ] != COOP_STAYS ) {
+			break;
+		}
+		// it was in the game before, and is about to be out of it
 	}
-	coopAsked &= ~( 1u << end );
-	const int there = CoopPlayerAt( end );
-	if ( !( b3link_ends() & ( 1u << end ) ) || ( there >= 0 && coopLeaves[ there ] == COOP_STAYS ) || LinkNotReady( end ) ) {
+	if ( end == B3LINK_ENDS ) {
 		return;
 	}
+	coopAsked &= ~( 1u << end );
 
 	coopPlayers = Max( coopPlayers, player + 1 );
 	coopEnds[ player ] = end;

@@ -817,6 +817,10 @@ games part, the match begins again.
   (the start's targets) is for player 0 alone to set off. In a deathmatch all
   begin the map again (`CoopAgain`), and player 0 says how the match stands:
   scores and time go on from there. That is also what a parting does to one.
+  The others stop for the last of it only: who asks is told the level, loads
+  it while they play on (`LINK_AHEAD`), and asks again with it there
+  (`B3MENU_READY_ASKED`). Until he is let in he can go back, and nothing of
+  his is in the game.
 - **A campaign goes on another day** from the last level it came to
   (`idSessionLocal::CoopKeep`, `savegames/linkplay.kept`). Every console writes
   the same file when the players change level; the one whose player chooses

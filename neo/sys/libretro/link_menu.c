@@ -6,7 +6,7 @@
 
 /* A change to any message below takes a new number: two builds that disagree
  * see no console at the other end. */
-#define B3MENU_WIRE        4
+#define B3MENU_WIRE        5
 #define B3MENU_SPEAK_EVERY 30
 
 enum b3menu_message
@@ -221,7 +221,7 @@ enum b3menu_event b3menu_listen(unsigned *from)
          return B3MENU_JOIN;
       }
       if (m[0] == B3MENU_MSG_ASK)
-         return B3MENU_START_ASKED;
+         return len > 1 && m[1] ? B3MENU_READY_ASKED : B3MENU_START_ASKED;
       if (m[0] == B3MENU_MSG_LEAVE)
          return B3MENU_LEFT;
    }
@@ -250,10 +250,12 @@ const struct b3menu_console *b3menu_peer(unsigned end)
    return &b3menu.peers[end];
 }
 
-void b3menu_ask_start(void)
+void b3menu_ask_start(bool ready)
 {
-   unsigned char m = B3MENU_MSG_ASK;
-   b3link_send(B3LINK_CHANNEL_CONTROL, &m, 1);
+   unsigned char m[2];
+   m[0] = B3MENU_MSG_ASK;
+   m[1] = ready ? 1 : 0;
+   b3link_send(B3LINK_CHANNEL_CONTROL, m, 2);
 }
 
 void b3menu_go(uint32_t game, unsigned players)

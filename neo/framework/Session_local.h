@@ -449,6 +449,7 @@ public:
 
 	enum linkGame_t {
 		LINK_NONE = 0,
+		LINK_AHEAD,				// loads the level of one that is on, to join it
 		LINK_COOP				// each runs the game, by every player's commands
 	};
 	linkGame_t			linkGame;
@@ -459,6 +460,7 @@ public:
 	int					linkOpenedTime;		// the page
 	idStr				linkMessage;		// why the last game ended, until something is pressed
 	unsigned int		linkDataChecksum;
+	bool				linkAheadAsked;		// the level is there, and it has said so
 	idDict				linkSavedCVars;		// what the player had them at
 	idUserInterface *	guiLink;
 
@@ -546,6 +548,8 @@ public:
 	bool				CoopOpen( void ) const;
 	void				CoopAdmit( void );
 	void				CoopJoinTell( void );
+	void				LinkAhead( void );
+	const char *		LinkAheadOver( void );
 	void				LinkJoin( void );
 	void				CoopBegin( const struct b3menu_rules &rules );
 	void				CoopSpeak( void );
