@@ -1477,7 +1477,6 @@ void idQuake4Effects::Happen( quake4Effect_t &effect ) {
 	const idMat3			axis = effect.renderEntity.axis;
 	const float				before = MS2SEC( effect.seenTime ) - effect.run.began;
 	const float				now = MS2SEC( gameLocal.time ) - effect.run.began;
-	idPlayer *				player = gameLocal.GetLocalPlayer();
 	const int				serial = effect.serial;
 
 	effect.seenTime = gameLocal.time;
@@ -1572,24 +1571,31 @@ void idQuake4Effects::Happen( quake4Effect_t &effect ) {
 			}
 			case QUAKE4FX_SHAKE:
 			case QUAKE4FX_DOUBLE_VISION: {
-				if ( !player ) {
-					break;
-				}
-				const float away = ( player->GetEyePosition() - origin ).Length();
-				float much = quake4fx_range( effect.run.seed + i, segment.scale );
-				if ( segment.attenuation[ 1 ] > 0.0f ) {
-					if ( away >= segment.attenuation[ 1 ] ) {
-						break;
-					}
-					if ( away > segment.attenuation[ 0 ] ) {
-						much *= ( segment.attenuation[ 1 ] - away ) / ( segment.attenuation[ 1 ] - segment.attenuation[ 0 ] );
-					}
-				}
+				// it turns the gun as well: linked consoles do it for every player
+				const bool all = gameLocal.coop || gameLocal.versus;
 				const float msec = SEC2MS( quake4fx_range( effect.run.seed + i, segment.duration ) );
-				if ( segment.kind == QUAKE4FX_SHAKE ) {
-					player->playerView.Quake4Shake( msec, much );
-				} else {
-					player->playerView.Quake4DoubleVision( msec, much );
+
+				for ( int j = 0; j < ( all ? gameLocal.numClients : 1 ); j++ ) {
+					idPlayer *player = all ? static_cast<idPlayer *>( gameLocal.entities[ j ] ) : gameLocal.GetLocalPlayer();
+					float much = quake4fx_range( effect.run.seed + i, segment.scale );
+
+					if ( !player ) {
+						continue;
+					}
+					const float away = ( player->GetEyePosition() - origin ).Length();
+					if ( segment.attenuation[ 1 ] > 0.0f ) {
+						if ( away >= segment.attenuation[ 1 ] ) {
+							continue;
+						}
+						if ( away > segment.attenuation[ 0 ] ) {
+							much *= ( segment.attenuation[ 1 ] - away ) / ( segment.attenuation[ 1 ] - segment.attenuation[ 0 ] );
+						}
+					}
+					if ( segment.kind == QUAKE4FX_SHAKE ) {
+						player->playerView.Quake4Shake( msec, much );
+					} else {
+						player->playerView.Quake4DoubleVision( msec, much );
+					}
 				}
 				break;
 			}

@@ -450,8 +450,8 @@ void idPlayerView::CalculateShake() {
 	idVec3	origin, matrix;
 
 	float shakeVolume = gameSoundWorld->CurrentShakeAmplitudeForPosition( gameLocal.slow.time, player->firstPersonViewOrigin );
-	if ( gameLocal.coop ) {
-		// it turns the gun as well, and each of two linked consoles hears
+	if ( gameLocal.coop || gameLocal.versus ) {
+		// it turns the gun as well, and each of the linked consoles hears
 		// what its own player does
 		shakeVolume = 0.0f;
 	}

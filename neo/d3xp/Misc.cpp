@@ -2849,8 +2849,8 @@ void idEarthQuake::Think( void ) {
 			return;
 		}
 		float shakeVolume = gameSoundWorld->CurrentShakeAmplitudeForPosition( gameLocal.time, gameLocal.GetLocalPlayer()->firstPersonViewOrigin );
-		if ( gameLocal.coop ) {
-			shakeVolume = 0.3f;		// not by ear, which two consoles hear differently
+		if ( gameLocal.coop || gameLocal.versus ) {
+			shakeVolume = 0.3f;		// not by ear, which linked consoles hear differently
 		}
 		gameLocal.RadiusPush( GetPhysics()->GetOrigin(), 256, 1500 * shakeVolume, this, this, 1.0f, true );
 	}
