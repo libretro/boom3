@@ -821,6 +821,11 @@ games part, the match begins again.
   it while they play on (`LINK_AHEAD`), and asks again with it there
   (`B3MENU_READY_ASKED`). Until he is let in he can go back, and nothing of
   his is in the game.
+  He says which level he has; when the players go on to another meanwhile he
+  is told (`LinkTellLevel`) and loads that one alongside them.
+- **A console that loads a level still listens** (`idSessionLocal::Frame`).
+  Player 0 may have stopped a tic short of the change, and sends the game as it
+  was then: a saved game is more than the cable's queue holds.
 - **A campaign goes on another day** from the last level it came to
   (`idSessionLocal::CoopKeep`, `savegames/linkplay.kept`). Every console writes
   the same file when the players change level; the one whose player chooses

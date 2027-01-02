@@ -6,7 +6,7 @@
 
 /* A change to any message below takes a new number: two builds that disagree
  * see no console at the other end. */
-#define B3MENU_WIRE        5
+#define B3MENU_WIRE        6
 #define B3MENU_SPEAK_EVERY 30
 
 enum b3menu_message
@@ -24,6 +24,7 @@ enum b3menu_message
 #define B3MENU_MSG_RULES_SIZE (1 + 4 + 1 + B3MENU_RULES_SIZE + 4 + 1)
 /* kind, the end it is for, the rules, the game's number, its epoch, how many
  * play, their ends */
+#define B3MENU_MSG_ASK_SIZE (1 + B3MENU_MAP_NAME)
 #define B3MENU_MSG_JOIN_SIZE (1 + 1 + B3MENU_RULES_SIZE + 4 + 1 + 1 + 4)
 
 static struct
@@ -33,6 +34,7 @@ static struct
    unsigned revised_by;          /* of two alike, the lower end's */
    uint32_t game;                /* the number of the last one started */
    unsigned players;             /* and who is in it */
+   char     ready_level[B3MENU_MAP_NAME];
    struct b3menu_console peers[B3LINK_ENDS];
    struct b3menu_console said;
    struct b3menu_game_on joined;
@@ -221,7 +223,13 @@ enum b3menu_event b3menu_listen(unsigned *from)
          return B3MENU_JOIN;
       }
       if (m[0] == B3MENU_MSG_ASK)
-         return len > 1 && m[1] ? B3MENU_READY_ASKED : B3MENU_START_ASKED;
+      {
+         if (len != B3MENU_MSG_ASK_SIZE || !m[1])
+            return B3MENU_START_ASKED;
+         memcpy(b3menu.ready_level, m + 1, B3MENU_MAP_NAME);
+         b3menu.ready_level[B3MENU_MAP_NAME - 1] = '\0';
+         return B3MENU_READY_ASKED;
+      }
       if (m[0] == B3MENU_MSG_LEAVE)
          return B3MENU_LEFT;
    }
@@ -250,12 +258,19 @@ const struct b3menu_console *b3menu_peer(unsigned end)
    return &b3menu.peers[end];
 }
 
-void b3menu_ask_start(bool ready)
+void b3menu_ask_start(const char *level)
 {
-   unsigned char m[2];
+   unsigned char m[B3MENU_MSG_ASK_SIZE];
+   memset(m, 0, sizeof(m));
    m[0] = B3MENU_MSG_ASK;
-   m[1] = ready ? 1 : 0;
-   b3link_send(B3LINK_CHANNEL_CONTROL, m, 2);
+   if (level)
+      strncpy((char *)m + 1, level, B3MENU_MAP_NAME - 1);
+   b3link_send(B3LINK_CHANNEL_CONTROL, m, sizeof(m));
+}
+
+const char *b3menu_ready_level(void)
+{
+   return b3menu.ready_level;
 }
 
 void b3menu_go(uint32_t game, unsigned players)

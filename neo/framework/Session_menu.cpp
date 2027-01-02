@@ -2389,7 +2389,7 @@ void idSessionLocal::LinkMenuPress( int row ) {
 		if ( b3link_index() == 0 ) {
 			LinkStart();
 		} else {
-			b3menu_ask_start( false );
+			b3menu_ask_start( NULL );
 		}
 	} else if ( row == LINK_ROW_BACK ) {
 		menuSoundWorld->PlayShaderDirectly( "guisounds_menuclickdown" );
@@ -2595,6 +2595,24 @@ void idSessionLocal::LinkAhead( void ) {
 
 /*
 =================
+idSessionLocal::LinkTellLevel
+
+Player 0: for one who wants to come in, and has not got it loaded
+=================
+*/
+void idSessionLocal::LinkTellLevel( unsigned end ) {
+	b3menu_game_on on;
+
+	memset( &on, 0, sizeof( on ) );
+	on.rules = coopRules;
+	on.rules.resume = 0;
+	idStr::Copynz( on.rules.map, mapSpawnData.serverInfo.GetString( "si_map" ), sizeof( on.rules.map ) );
+	on.game = b3menu_game();
+	b3menu_let_in( end, &on );
+}
+
+/*
+=================
 idSessionLocal::LinkAheadOver
 
 Why it is not to be, or NULL
@@ -2617,7 +2635,7 @@ const char *idSessionLocal::LinkAheadOver( void ) {
 		linkAheadAsked = true;
 		soundSystem->SetMute( true );
 		LinkMenuOpen();
-		b3menu_ask_start( true );
+		b3menu_ask_start( mapSpawnData.serverInfo.GetString( "si_map" ) );
 	}
 	return NULL;
 }
@@ -2772,17 +2790,11 @@ void idSessionLocal::LinkFrame( void ) {
 		case B3MENU_READY_ASKED:
 			if ( linkGame == LINK_NONE && b3link_index() == 0 && LinkCannotStart() == NULL ) {
 				LinkStart();
-			} else if ( CoopOpen() && event == B3MENU_READY_ASKED ) {
+			} else if ( CoopOpen() && event == B3MENU_READY_ASKED && !idStr::Icmp( b3menu_ready_level(), mapSpawnData.serverInfo.GetString( "si_map" ) ) ) {
 				coopAsked |= 1u << from;
+				coopAskedMap = b3menu_ready_level();
 			} else if ( CoopOpen() && LinkNotReady( from ) == NULL ) {
-				b3menu_game_on on;
-
-				memset( &on, 0, sizeof( on ) );
-				on.rules = coopRules;
-				on.rules.resume = 0;
-				idStr::Copynz( on.rules.map, mapSpawnData.serverInfo.GetString( "si_map" ), sizeof( on.rules.map ) );
-				on.game = b3menu_game();
-				b3menu_let_in( from, &on );
+				LinkTellLevel( from );
 			}
 			break;
 		case B3MENU_JOIN:
@@ -2792,8 +2804,8 @@ void idSessionLocal::LinkFrame( void ) {
 				} else {
 					b3menu_leave();		// it was given up meanwhile
 				}
-			} else if ( linkGame == LINK_NONE && self.on_page ) {
-				LinkAhead();
+			} else if ( ( linkGame == LINK_NONE && self.on_page ) || ( linkGame == LINK_AHEAD && linkAheadAsked && linkMessage.IsEmpty() ) ) {
+				LinkAhead();		// or again, the others are in another level now
 			}
 			break;
 		case B3MENU_GO:
@@ -2813,6 +2825,16 @@ void idSessionLocal::LinkFrame( void ) {
 		default:
 			break;
 		}
+	}
+
+	if ( coopAsked && coopAskedMap.Icmp( mapSpawnData.serverInfo.GetString( "si_map" ) ) ) {
+		// the players have gone on to another level: who waits loads it as well
+		for ( unsigned i = 0; i < B3LINK_ENDS; i++ ) {
+			if ( coopAsked & ( 1u << i ) ) {
+				LinkTellLevel( i );
+			}
+		}
+		coopAsked = 0;
 	}
 
 	if ( linkGame != LINK_COOP ) {

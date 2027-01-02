@@ -540,6 +540,7 @@ public:
 	// saved game of player 0's, that the new one gets as well; in a deathmatch
 	// they begin the map again, with the scores and the time that were
 	unsigned			coopAsked;			// a bit for each end that did
+	idStr				coopAskedMap;		// which they have loaded
 	int					coopJoin;			// who comes, -1 for nobody: with the saved game loaded
 	bool				coopJoinWait;		// all wait for that
 	bool				coopLate;			// this console's player is the one
@@ -549,6 +550,7 @@ public:
 	void				CoopAdmit( void );
 	void				CoopJoinTell( void );
 	void				LinkAhead( void );
+	void				LinkTellLevel( unsigned end );
 	const char *		LinkAheadOver( void );
 	void				LinkJoin( void );
 	void				CoopBegin( const struct b3menu_rules &rules );

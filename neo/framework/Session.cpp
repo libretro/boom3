@@ -407,6 +407,7 @@ void idSessionLocal::Clear() {
 	guiLink = NULL;
 	coopStarted = false;
 	coopAsked = 0;
+	coopAskedMap.Clear();
 	coopJoin = -1;
 	coopJoinWait = coopLate = false;
 	coopStalled = 0;
@@ -3475,6 +3476,11 @@ void idSessionLocal::Frame() {
 	// loading gui (drawn by UpdateScreen/Draw) animates. Normal gameplay
 	// resumes on the frame after the load finishes.
 	if ( MapLoadInProgress() ) {
+		if ( linkGame == LINK_COOP && coopStarted && !coopVersus ) {
+			// player 0 may have stopped short of this level and be sending the
+			// game as it was before: there is more of it than the cable holds
+			CoopListen();
+		}
 		DriveAsyncMapLoad();
 		return;
 	}
