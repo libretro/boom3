@@ -942,10 +942,33 @@ void idGameLocal::CoopGone( idPlayer *player ) {
 
 /*
 ===========
+idGameLocal::GetMatchScores
+============
+*/
+void idGameLocal::GetMatchScores( idDict &scores ) {
+	mpGame.GetScores( scores );
+}
+
+/*
+===========
+idGameLocal::SetMatchScores
+============
+*/
+void idGameLocal::SetMatchScores( const idDict &scores ) {
+	Mem_GameScope();
+	mpGame.SetScores( scores );
+}
+
+/*
+===========
 idGameLocal::CoopMayJoin
 ============
 */
 bool idGameLocal::CoopMayJoin( void ) {
+	if ( versus ) {
+		// not in between two matches
+		return mpGame.InMatch();
+	}
 	if ( !coop || inCinematic ) {
 		return false;
 	}

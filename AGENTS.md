@@ -810,11 +810,13 @@ games part, the match begins again.
   `idPlayer` that is such a thing starts with `idCoopMirror` (`Game_local.h`).
   What one finds is found for all, and who dies comes back beside the nearest
   of the others.
-- **Somebody can come into a co-operative game that is on** (`CoopAdmit`): all
-  stop, player 0 saves the game and sends it, and everyone goes on from that,
+- **Somebody can come into a game that is on** (`CoopAdmit`). In a
+  co-operative one all stop, player 0 saves the game and sends it, and everyone goes on from that,
   as they do after a parting. He is spawned ahead of the first tic after it
   (`idGameLocal::CoopJoin`), the same on every console. What begins a level
-  (the start's targets) is for player 0 alone to set off.
+  (the start's targets) is for player 0 alone to set off. In a deathmatch all
+  begin the map again (`CoopAgain`), and player 0 says how the match stands:
+  scores and time go on from there. That is also what a parting does to one.
 - **A campaign goes on another day** from the last level it came to
   (`idSessionLocal::CoopKeep`, `savegames/linkplay.kept`). Every console writes
   the same file when the players change level; the one whose player chooses

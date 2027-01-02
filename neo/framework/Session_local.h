@@ -534,18 +534,20 @@ public:
 		unsigned int	hash[ COOP_PLAYERS ];
 	}					coopHashes[ COOP_HASHES ];
 
-	// Who asks for it comes into a co-operative game that is on.  All stop, and
-	// go on from a saved game of player 0's, that the new one gets as well
+	// Who asks for it comes into a game that is on.  All stop, and go on from a
+	// saved game of player 0's, that the new one gets as well; in a deathmatch
+	// they begin the map again, with the scores and the time that were
 	unsigned			coopAsked;			// a bit for each end that did
 	int					coopJoin;			// who comes, -1 for nobody: with the saved game loaded
 	bool				coopJoinWait;		// all wait for that
 	bool				coopLate;			// this console's player is the one
+	idDict				coopScores;			// player 0's, for the match that begins again
 
 	bool				CoopOpen( void ) const;
 	void				CoopAdmit( void );
 	void				CoopJoinTell( void );
 	void				LinkJoin( void );
-	void				CoopBegin( void );
+	void				CoopBegin( const struct b3menu_rules &rules );
 	void				CoopSpeak( void );
 	void				CoopListen( void );
 	void				CoopStart( void );

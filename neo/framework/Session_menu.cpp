@@ -2214,7 +2214,7 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 		detail = LinkCannotStart();
 		status = va( "CONNECTED - YOU ARE PLAYER %u", b3link_index() + 1 );
 		if ( detail == NULL && join ) {
-			detail = "A co-operative game is being played. You can come into it.";
+			detail = "A game is being played. You can come into it.";
 		} else if ( detail == NULL ) {
 			int others, there = 0;
 			LinkReady( others );
@@ -2556,7 +2556,7 @@ void idSessionLocal::LinkBegin( void ) {
 		LinkSetCVar( "ui_name", va( "Player %d", coopSelf + 1 ) );
 	}
 
-	CoopBegin();
+	CoopBegin( *b3menu_get_rules() );
 }
 
 /*
@@ -2590,8 +2590,7 @@ void idSessionLocal::LinkJoin( void ) {
 	if ( !idStr::Icmp( cvarSystem->GetCVarString( "ui_name" ), "Player" ) ) {
 		LinkSetCVar( "ui_name", va( "Player %d", coopSelf + 1 ) );
 	}
-	CoopBegin();
-	coopRules = on->rules;
+	CoopBegin( on->rules );
 	coopEpoch = (int)on->epoch;
 	coopLate = true;
 	StartMenu();
@@ -2788,7 +2787,8 @@ enum {
 	COOP_MSG_LEAVES,			// player 0's: who, and from which tic on
 	COOP_MSG_KEPT,				// size, a part: the game that goes on, ahead of his WHO
 	COOP_MSG_JOIN,				// player 0's: who comes in, and his end
-	COOP_MSG_INFOS				// player 0's: every player's userinfo, for the one who came
+	COOP_MSG_INFOS,				// player 0's: every player's userinfo, for the one who came
+	COOP_MSG_SCORES				// player 0's: of the match that begins again
 };
 
 /*
@@ -2875,8 +2875,10 @@ idSessionLocal::CoopLeave
 */
 void idSessionLocal::CoopLeave( int player, int tic ) {
 	if ( player == coopJoin && coopJoinWait ) {
-		// he was not in the game yet
+		// he was not in the game yet; a deathmatch goes on as if nothing had
+		// been, and a co-operative one from the saved game
 		coopJoin = -1;
+		coopJoinWait = !coopVersus;
 		coopLeaves[ player ] = 0;
 		coopLeft[ player ] = true;
 		return;
@@ -2944,7 +2946,7 @@ Player 0: another one can come in
 =================
 */
 bool idSessionLocal::CoopOpen( void ) const {
-	if ( linkGame != LINK_COOP || coopVersus || !coopStarted || coopSelf ) {
+	if ( linkGame != LINK_COOP || !coopStarted || coopSelf ) {
 		return false;
 	}
 	for ( int i = 0; i < coopPlayers; i++ ) {
@@ -3057,10 +3059,10 @@ void idSessionLocal::CoopJoinTell( void ) {
 idSessionLocal::CoopBegin
 =================
 */
-void idSessionLocal::CoopBegin( void ) {
+void idSessionLocal::CoopBegin( const b3menu_rules &with ) {
 	const b3menu_rules *rules = &coopRules;
 
-	coopRules = *b3menu_get_rules();
+	coopRules = with;
 	Stop();
 	linkGame = LINK_COOP;
 	coopVersus = rules->mode != B3MENU_COOPERATIVE;
@@ -3081,6 +3083,7 @@ void idSessionLocal::CoopBegin( void ) {
 	coopJoin = -1;
 	coopJoinWait = coopLate = false;
 	coopKept.Clear();
+	coopScores.Clear();
 	memset( coopCmds, 0, sizeof( coopCmds ) );
 	memset( coopHashes, -1, sizeof( coopHashes ) );
 
@@ -3288,8 +3291,8 @@ void idSessionLocal::CoopListen( void ) {
 		msg.BeginReading();
 		const int kind = msg.ReadByte();
 		const int epoch = msg.ReadByte();
-		if ( coopVersus && coopStarted && epoch == ( ( coopEpoch + 1 ) & 0xff ) ) {
-			CoopAgain();		// another one saw it first
+		if ( coopVersus && other == 0 && ( coopStarted || coopLate ) && epoch == ( ( coopEpoch + 1 ) & 0xff ) ) {
+			CoopAgain();
 		}
 		if ( kind == COOP_MSG_LEAVES && other == 0 ) {
 			const int player = msg.ReadByte();
@@ -3369,6 +3372,12 @@ void idSessionLocal::CoopListen( void ) {
 			for ( int i = 0; other == 0 && i < coopPlayers; i++ ) {
 				msg.ReadDeltaDict( coopUserInfo[ i ], NULL );
 				mapSpawnData.userInfo[ i ] = coopUserInfo[ i ];
+			}
+			break;
+		}
+		case COOP_MSG_SCORES: {
+			if ( other == 0 ) {
+				msg.ReadDeltaDict( coopScores, NULL );
 			}
 			break;
 		}
@@ -3595,11 +3604,19 @@ void idSessionLocal::CoopTakeState( void ) {
 =================
 idSessionLocal::CoopAgain
 
-A deathmatch has little to lose: its consoles, once they have gone apart,
-begin it again rather than to send one's to the others
+A deathmatch has little to lose: its consoles, once they have gone apart or
+somebody comes in, begin the map again rather than to send one's to the others.
+Player 0's console does it first, and says how the match stands: that is there
+ahead of any command of its player's, and so of the first tic
 =================
 */
 void idSessionLocal::CoopAgain( void ) {
+	coopScores.Clear();
+	if ( coopSelf == 0 ) {
+		game->GetMatchScores( coopScores );
+	}
+	coopJoin = -1;
+	coopJoinWait = coopLate = false;
 	coopEpoch = ( coopEpoch + 1 ) & 0xff;
 	coopTic = coopMade = 0;
 	memset( coopTaken, 0, sizeof( coopTaken ) );
@@ -3612,6 +3629,28 @@ void idSessionLocal::CoopAgain( void ) {
 	b3pace_reset( &coopPace );
 	coopParted = false;
 	memset( coopHashes, -1, sizeof( coopHashes ) );
+	if ( coopSelf == 0 ) {
+		static byte buffer[ 4096 ];
+		idBitMsg msg;
+
+		msg.Init( buffer, sizeof( buffer ) );
+		msg.SetAllowOverflow( true );
+		msg.WriteByte( COOP_MSG_SCORES );
+		msg.WriteByte( coopEpoch );
+		msg.WriteDeltaDict( coopScores, NULL );
+		// as the others get it
+		idBitMsg back;
+		back.Init( buffer, sizeof( buffer ) );
+		back.SetSize( msg.GetSize() );
+		back.BeginReading();
+		back.ReadByte();
+		back.ReadByte();
+		back.ReadDeltaDict( coopScores, NULL );
+		if ( msg.IsOverflowed() || !b3link_send( B3LINK_CHANNEL_SYNC, msg.GetData(), msg.GetSize() ) ) {
+			linkMessage = "The scores of the match do not fit over the cable.";
+		}
+	}
+	LinkSetCVar( "si_maxPlayers", va( "%d", coopPlayers ) );
 	common->Printf( "co-operative: the match begins again\n" );
 	SetGUI( NULL, NULL );
 	CoopStart();
@@ -3690,9 +3729,12 @@ void idSessionLocal::CoopFrame( void ) {
 		}
 		return;
 	}
-	if ( mapSpawned && coopParted && coopVersus && linkMessage.IsEmpty() ) {
+	if ( mapSpawned && coopParted && coopVersus && !coopJoinWait && linkMessage.IsEmpty() ) {
 		usercmdGen->GetDirectUsercmd();
-		CoopAgain();
+		coopStalled++;
+		if ( self == 0 ) {
+			CoopAgain();
+		}
 		return;
 	}
 	if ( mapSpawned ) {
@@ -3707,6 +3749,10 @@ void idSessionLocal::CoopFrame( void ) {
 					return;
 				}
 				CoopJoinTell();
+				if ( coopVersus ) {
+					CoopAgain();
+					return;
+				}
 			}
 			CoopSendState();
 		} else if ( coopStateSize && coopStateDone >= coopStateSize ) {
@@ -3765,6 +3811,10 @@ void idSessionLocal::CoopFrame( void ) {
 
 	run = b3pace_run( &coopPace, due, CoopReady() - coopTic );
 	for ( ran = 0; ran < run; ran++ ) {
+		if ( coopTic == 0 && coopScores.GetNumKeyVals() ) {
+			game->SetMatchScores( coopScores );
+			coopScores.Clear();
+		}
 		if ( coopJoin >= 0 ) {
 			game->CoopJoin( coopJoin, coopUserInfo[ coopJoin ] );
 			coopJoin = -1;

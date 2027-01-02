@@ -301,6 +301,7 @@ void idMultiplayerGame::Clear() {
 	voteExecTime = 0;
 	nextStateSwitch = 0;
 	matchStartedTime = 0;
+	keptMatch = false;
 	currentTourneyPlayer[ 0 ] = -1;
 	currentTourneyPlayer[ 1 ] = -1;
 	one = two = three = false;
@@ -1436,6 +1437,60 @@ void idMultiplayerGame::DumpTourneyLine( void ) {
 
 /*
 ================
+idMultiplayerGame::InMatch
+================
+*/
+bool idMultiplayerGame::InMatch( void ) const {
+	return gameState == GAMEON || gameState == SUDDENDEATH;
+}
+
+/*
+================
+idMultiplayerGame::GetScores
+
+Also of who left: he may come back
+================
+*/
+void idMultiplayerGame::GetScores( idDict &scores ) {
+	// (one that is over has been counted)
+	const bool on = InMatch();
+
+	scores.Clear();
+	scores.SetInt( "time", keptMatch ? keptTime : on ? gameLocal.time - matchStartedTime : 0 );
+	scores.SetInt( "players", gameLocal.numClients );
+	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+		scores.Set( va( "name%d", i ), gameLocal.userInfo[ i ].GetString( "ui_name" ) );
+		scores.SetInt( va( "frags%d", i ), keptMatch ? keptFrags[ i ] : on ? playerState[ i ].fragCount : 0 );
+		scores.SetInt( va( "wins%d", i ), playerState[ i ].wins );
+	}
+}
+
+/*
+================
+idMultiplayerGame::SetScores
+
+Everyone is known by his name.  The frags are there once the match begins
+================
+*/
+void idMultiplayerGame::SetScores( const idDict &scores ) {
+	const int players = Min( scores.GetInt( "players" ), MAX_CLIENTS );
+
+	keptMatch = true;
+	keptTime = scores.GetInt( "time" );
+	memset( keptFrags, 0, sizeof( keptFrags ) );
+	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+		for ( int j = 0; j < players; j++ ) {
+			if ( !idStr::Icmp( gameLocal.userInfo[ i ].GetString( "ui_name" ), scores.GetString( va( "name%d", j ) ) ) ) {
+				keptFrags[ i ] = scores.GetInt( va( "frags%d", j ) );
+				playerState[ i ].wins = scores.GetInt( va( "wins%d", j ) );
+				break;
+			}
+		}
+	}
+}
+
+/*
+================
 idMultiplayerGame::NewState
 ================
 */
@@ -1494,6 +1549,13 @@ void idMultiplayerGame::NewState( gameState_t news, idPlayer *player ) {
 				}
 			}
 			cvarSystem->SetCVarString( "ui_ready", "Not Ready" );
+			if ( keptMatch ) {
+				keptMatch = false;
+				matchStartedTime -= keptTime;
+				for ( i = 0; i < gameLocal.numClients; i++ ) {
+					playerState[ i ].fragCount = keptFrags[ i ];
+				}
+			}
 			switchThrottle[ 1 ] = 0;	// passby the throttle
 			startFragLimit = gameLocal.serverInfo.GetInt( "si_fragLimit" );
 			break;

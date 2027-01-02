@@ -100,8 +100,12 @@ public:
 	virtual const idDict &		GetPersistentLevelInfo( void ) = 0;
 	virtual void				SetPersistentLevelInfo( const idDict &levelInfo ) = 0;
 
-	// Somebody can come into the co-operative game now, and comes: the same on
-	// every console, ahead of the same frame
+	// How a deathmatch stands, for one that goes on in the same map begun anew
+	virtual void				GetMatchScores( idDict &scores ) = 0;
+	virtual void				SetMatchScores( const idDict &scores ) = 0;
+
+	// Somebody can come into the game now; and comes into a co-operative one:
+	// the same on every console, ahead of the same frame
 	virtual bool				CoopMayJoin( void ) = 0;
 	virtual void				CoopJoin( int clientNum, const idDict &userInfo ) = 0;
 

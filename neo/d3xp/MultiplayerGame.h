@@ -266,6 +266,11 @@ public:
 	int				NumActualClients( bool countSpectators, int *teamcount = NULL );
 	void			DropWeapon( int clientNum );
 	void			MapRestart( void );
+
+	// a match that goes on in the same map begun anew, with somebody more in it
+	bool			InMatch( void ) const;
+	void			GetScores( idDict &scores );
+	void			SetScores( const idDict &scores );
 	// called by idPlayer whenever it detects a team change (init or switch)
 	void			SwitchToTeam( int clientNum, int oldteam, int newteam );
 	bool			IsPureReady( void ) const;
@@ -335,6 +340,9 @@ private:
 	int				nextStateSwitch;		// time next state switch
 	int				warmupEndTime;			// warmup till..
 	int				matchStartedTime;		// time current match started
+	int				keptFrags[ MAX_CLIENTS ];	// what the next match begins with, if keptMatch
+	int				keptTime;				// and how long it is on already
+	bool			keptMatch;
 
 	// tourney
 	int				currentTourneyPlayer[2];// our current set of players
