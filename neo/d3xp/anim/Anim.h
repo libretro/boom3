@@ -198,6 +198,8 @@ typedef struct {
 	bool					ai_no_turn					: 1;
 	float					quake4_rate;		// how fast it is, 0 as it was made
 	bool					anim_turn					: 1;
+	bool					quake4_no_look				: 1;	// at nobody while it plays
+	bool					quake4_look_head_only		: 1;	// with no more than the head
 } animFlags_t;
 
 
@@ -519,6 +521,7 @@ public:
 
 	void						SetEntity( idEntity *ent );
 	idEntity					*GetEntity( void ) const ;
+	void						Quake4SetForeshorten( float much ) { quake4Foreshorten = much; }
 	void						RemoveOriginOffset( bool remove );
 	bool						RemoveOrigin( void ) const;
 
@@ -607,6 +610,7 @@ private:
 	bool						removeOriginOffset;
 	bool						forceUpdate;
 	float						quake4Rate;
+	float						quake4Foreshorten;		// along x: whose it is sets it, also after a load
 
 	idBounds					frameBounds;
 

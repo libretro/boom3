@@ -654,6 +654,14 @@ reference frames stay the same.
   linked consoles start that one, as a sound draws a number. Classes 0 and 1
   (a level's drones) fade; levels use 1 and 3 for scenes of their own.
   `deathPush` throws the body, and `damage_flesh` is for what bleeds.
+- **A weapon in the view is shorter than it is made** (`foreshorten`), and has
+  its place from `viewStyle_shouldered_<name>` or `viewStyle_q3_<name>`
+  (`g_gunViewStyle`). `idAnimator::quake4Foreshorten` does it to the joints,
+  so that light, effects and the displays on it follow; what is moved along
+  the barrel for it is to be as much shorter (`idWeapon::MuzzleRise`).
+- **A marine's head says itself which joints it has from the body**
+  (`copy_joint1` and on, in the def of `def_head`). `ai_no_look` and
+  `ai_look_head_only` are flags of an animation.
 - **The game's guis wait to be told.** Each `onNamedEvent` in them that
   neither the source nor a script nor a level sends, and each `gui::` value
   nobody sets, is something the player does not get to see: look for those

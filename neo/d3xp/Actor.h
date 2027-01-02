@@ -173,6 +173,7 @@ public:
 	void					SetupDamageGroups( void );
 	virtual	void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
 	int						GetDamageForLocation( int damage, int location );
+	void					Quake4HeadJoints( void );
 	void					Quake4DeathPush( const idVec3 &dir, int damage, const idDict &damageDef, int location );
 	// what is left of it, where something of Quake 4's is in the way
 	virtual int				Quake4Shielded( int damage, const idDict &damageDef, const idVec3 &dir ) { return damage; }

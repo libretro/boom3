@@ -781,6 +781,10 @@ void idActor::CopyJointsFromBodyToHead( void ) {
 
 	headAnimator = headEnt->GetAnimator();
 
+	if ( com_quake4 && !copyJoints.Num() ) {
+		Quake4HeadJoints();
+	}
+
 	// copy the animation from the body to the head
 	for( i = 0; i < copyJoints.Num(); i++ ) {
 		if ( copyJoints[ i ].mod == JOINTMOD_WORLD_OVERRIDE ) {
@@ -793,6 +797,32 @@ void idActor::CopyJointsFromBodyToHead( void ) {
 			animator.GetJointLocalTransform( copyJoints[ i ].from, gameLocal.time, pos, axis );
 			headAnimator->SetJointPos( copyJoints[ i ].to, copyJoints[ i ].mod, pos );
 			headAnimator->SetJointAxis( copyJoints[ i ].to, copyJoints[ i ].mod, axis );
+		}
+	}
+}
+
+/*
+================
+idActor::Quake4HeadJoints
+
+A marine's head says itself which of its joints are those of the body
+================
+*/
+void idActor::Quake4HeadJoints( void ) {
+	idEntity *headEnt = head.GetEntity();
+	const idDict *headDef = gameLocal.FindEntityDefDict( spawnArgs.GetString( "def_head" ), false );
+
+	for ( int i = 1; headDef && i < 9; i++ ) {
+		const char *joint = headDef->GetString( va( "copy_joint%d", i ) );
+		if ( !joint[ 0 ] ) {
+			return;
+		}
+		copyJoints_t copy;
+		copy.mod = JOINTMOD_LOCAL_OVERRIDE;
+		copy.from = animator.GetJointHandle( joint );
+		copy.to = headEnt->GetAnimator()->GetJointHandle( joint );
+		if ( copy.from != INVALID_JOINT && copy.to != INVALID_JOINT ) {
+			copyJoints.Append( copy );
 		}
 	}
 }

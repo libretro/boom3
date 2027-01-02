@@ -723,6 +723,7 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 #endif
 	if ( com_quake4 && weaponDef ) {
 		Quake4FindZoomGui();
+		Quake4FindView();
 		FindProjectile( weaponDef->GetName() );
 	}
 }
@@ -753,6 +754,8 @@ void idWeapon::Clear( void ) {
 	quake4Alt = false;
 	quake4LampJoint = INVALID_JOINT;
 	quake4ZoomGui = NULL;
+	quake4ViewOffset.Zero();
+	quake4ViewTurn.Identity();
 	CancelEvents( &EV_Weapon_Clear );
 
 #if defined(BOOM3_VR)
@@ -1125,6 +1128,7 @@ void idWeapon::Quake4Upgrade( void ) {
 	FindProjectile( weaponDef->GetName() );
 	Quake4FindAlt();
 	Quake4FindZoomGui();
+	Quake4FindView();
 	Quake4ShowMods();
 }
 
@@ -1339,6 +1343,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		quake4Lamp.Setup( Keys() );
 		ShowMeshes( "models/weapons/blaster/flare", quake4Lamp.IsOn() );
 		Quake4FindZoomGui();
+		Quake4FindView();
 		Quake4FindAlt();
 	}
 	guiLightJointView = animator.GetJointHandle( "guiLight" );
@@ -2350,6 +2355,9 @@ void idWeapon::MuzzleRise( idVec3 &origin, idMat3 &axis ) {
 	amount = ( float )time / ( float )muzzle_kick_maxtime;
 	ang		= muzzle_kick_angles * amount;
 	offset	= muzzle_kick_offset * amount;
+	if ( com_quake4 ) {
+		offset.x *= Keys().GetFloat( "foreshorten", "1" );	// as all of it along there
+	}
 
 	origin = origin - axis * offset;
 	axis = ang.ToMat3() * axis;
@@ -2591,6 +2599,10 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 
 	// calculate weapon position based on player movement bobbing
 	owner->CalculateViewWeaponPos( viewWeaponOrigin, viewWeaponAxis );
+	if ( com_quake4 ) {
+		viewWeaponOrigin += quake4ViewOffset * viewWeaponAxis;
+		viewWeaponAxis = quake4ViewTurn * viewWeaponAxis;
+	}
 
 	// hide offset is for dropping the gun when approaching a GUI or NPC
 	// This is simpler to manage than doing the weapon put-away animation
@@ -3916,6 +3928,34 @@ void idWeapon::Quake4FindZoomGui( void ) {
 	if ( weaponDef && Keys().GetFloat( "zoomFov" ) > 0.0f && Keys().GetString( "gui_zoom" )[ 0 ] ) {
 		quake4ZoomGui = uiManager->FindGui( Keys().GetString( "gui_zoom" ), true );
 	}
+}
+
+/*
+================
+idWeapon::Quake4FindView
+
+Where it is in the view, one of two ways for each weapon, and how much shorter
+it looks than it is: all of its joints follow, and so what is at them
+================
+*/
+void idWeapon::Quake4FindView( void ) {
+	quake4ViewOffset.Zero();
+	quake4ViewTurn.Identity();
+	if ( !com_quake4 || !weaponDef ) {
+		return;
+	}
+	idStr name = weaponDef->GetName();
+	name.StripLeadingOnce( "weapon_" );
+	name.StripTrailingOnce( "_mp" );
+	// (some shots leave from the barrel: linked consoles have it in one place)
+	const bool middle = g_gunViewStyle.GetInteger() && !gameLocal.isMultiplayer && !gameLocal.coop;
+	const idDict *view = gameLocal.FindEntityDefDict( va( "viewStyle_%s_%s", middle ? "q3" : "shouldered", name.c_str() ), false );
+	if ( view ) {
+		quake4ViewOffset = view->GetVector( "viewoffset" );
+		quake4ViewTurn = view->GetAngles( "viewangles" ).ToMat3();
+	}
+	animator.Quake4SetForeshorten( Keys().GetFloat( "foreshorten", "1" ) );
+	animator.ForceUpdate();
 }
 
 /*

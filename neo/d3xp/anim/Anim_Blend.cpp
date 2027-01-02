@@ -2657,7 +2657,11 @@ bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims ) {
 				flags.anim_turn = true;
 			} else if ( com_quake4 && token == "rate" ) {
 				flags.quake4_rate = src.ParseFloat();
-			} else if ( com_quake4 && ( token == "ai_no_look" || token == "ai_look_head_only" || token == "sync_cycle" ) ) {
+			} else if ( com_quake4 && token == "ai_no_look" ) {
+				flags.quake4_no_look = true;
+			} else if ( com_quake4 && token == "ai_look_head_only" ) {
+				flags.quake4_look_head_only = true;
+			} else if ( com_quake4 && token == "sync_cycle" ) {
 				// not made use of yet
 				src.SkipRestOfLine();
 			} else if ( com_quake4 && token == "frame" ) {
@@ -3205,6 +3209,7 @@ idAnimator::idAnimator() {
 	removeOriginOffset		= false;
 	forceUpdate				= false;
 	quake4Rate				= 1.0f;
+	quake4Foreshorten		= 1.0f;
 
 	frameBounds.Clear();
 
@@ -4629,6 +4634,17 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	// transform the rest of the hierarchy
 	SIMDProcessor->TransformJoints( joints, jointParent, i, numJoints - 1 );
 
+	if ( quake4Foreshorten != 1.0f ) {
+		for( i = 0; i < numJoints; i++ ) {
+			float *row = joints[i].ToFloatPtr();
+
+			row[0] *= quake4Foreshorten;
+			row[1] *= quake4Foreshorten;
+			row[2] *= quake4Foreshorten;
+			row[3] *= quake4Foreshorten;
+		}
+	}
+
 	return true;
 }
 
@@ -4666,6 +4682,9 @@ bool idAnimator::GetJointTransform( jointHandle_t jointHandle, int currentTime, 
 
 	offset = joints[ jointHandle ].ToVec3();
 	axis = joints[ jointHandle ].ToMat3();
+	if ( quake4Foreshorten != 1.0f ) {
+		axis.OrthoNormalizeSelf();
+	}
 
 	return true;
 }

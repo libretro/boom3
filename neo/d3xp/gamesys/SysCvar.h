@@ -208,6 +208,7 @@ extern idCVar	g_showProjectilePct;
 extern idCVar	g_showBrass;
 extern idCVar	g_gun_x;
 extern idCVar	g_gun_y;
+extern idCVar	g_gunViewStyle;
 extern idCVar	g_gun_z;
 
 #if defined(BOOM3_VR)

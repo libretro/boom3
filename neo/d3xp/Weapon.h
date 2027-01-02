@@ -349,6 +349,9 @@ private:
 	void					Quake4Chain( idEntity *first, const idVec3 &dir );
 	idUserInterface *		quake4ZoomGui;
 	void					Quake4FindZoomGui( void );
+	idVec3					quake4ViewOffset;	// where its def has it in the view
+	idMat3					quake4ViewTurn;
+	void					Quake4FindView( void );
 	void					Event_Quake4Lamp( void );
 	void					Event_Quake4Alt( int alt );
 	void					Event_Quake4Saw( void );

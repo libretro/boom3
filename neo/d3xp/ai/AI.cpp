@@ -5196,7 +5196,13 @@ bool idAI::UpdateAnimationControllers( void ) {
 	idActor::UpdateAnimationControllers();
 
 	idEntity *focusEnt = focusEntity.GetEntity();
-	if ( !allowJointMod || !allowEyeFocus || ( gameLocal.time >= focusTime ) ) {
+	animFlags_t lookFlags;
+	memset( &lookFlags, 0, sizeof( lookFlags ) );
+	if ( com_quake4 ) {
+		const int playing = animator.CurrentAnim( ANIMCHANNEL_TORSO )->AnimNum();
+		lookFlags = animator.GetAnimFlags( playing ? playing : animator.CurrentAnim( ANIMCHANNEL_ALL )->AnimNum() );
+	}
+	if ( lookFlags.quake4_no_look || !allowJointMod || !allowEyeFocus || ( gameLocal.time >= focusTime ) ) {
 		focusPos = GetEyePosition() + orientationJointAxis[ 0 ] * 512.0f;
 	} else if ( focusEnt == NULL ) {
 		// keep looking at last position until focusTime is up
@@ -5267,6 +5273,12 @@ bool idAI::UpdateAnimationControllers( void ) {
 	for( i = 0; i < lookJoints.Num(); i++ ) {
 		jointAng.pitch	= lookAng.pitch * lookJointAngles[ i ].pitch;
 		jointAng.yaw	= lookAng.yaw * lookJointAngles[ i ].yaw;
+		if ( lookFlags.quake4_look_head_only ) {
+			// the last of them
+			const float much = i == lookJoints.Num() - 1 ? 0.8f : 0.0f;
+			jointAng.pitch	= lookAng.pitch * much;
+			jointAng.yaw	= lookAng.yaw * much;
+		}
 		animator.SetJointAxis( lookJoints[ i ], JOINTMOD_WORLD, jointAng.ToMat3() );
 	}
 
