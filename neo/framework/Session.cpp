@@ -532,6 +532,11 @@ void idSessionLocal::Shutdown() {
 		mapSpawnData.userInfo[i].Clear();
 		mapSpawnData.persistentPlayerInfo[i].Clear();
 	}
+	// what is in a dict here outlives the strings it is made of
+	coopScores.Clear();
+	for ( i = 0; i < COOP_PLAYERS; i++ ) {
+		coopUserInfo[i].Clear();
+	}
 
 	if ( guiMainMenu_MapList != NULL ) {
 		guiMainMenu_MapList->Shutdown();
