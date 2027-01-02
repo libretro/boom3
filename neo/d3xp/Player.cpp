@@ -1775,11 +1775,12 @@ void idPlayer::Spawn( void ) {
 	if ( !gameLocal.isMultiplayer || entityNumber == gameLocal.localClientNum ) {
 
 		// load HUD
-		if ( gameLocal.isMultiplayer ) {
+		if ( gameLocal.isMultiplayer && !com_quake4 ) {
 			hud = uiManager->FindGui( "guis/mphud.gui", true, false, true );
 		} else if ( spawnArgs.GetString( "hud", "", temp ) ) {
 			// each of two co-operative players has one of his own
-			hud = uiManager->FindGui( temp, true, gameLocal.coop, !gameLocal.coop );
+			// (Quake 4's match has a second one, which idMultiplayerGame draws)
+			hud = uiManager->FindGui( temp, true, gameLocal.coop || gameLocal.isMultiplayer, !gameLocal.coop );
 		}
 		if ( hud ) {
 			hud->Activate( true, gameLocal.time );
@@ -1828,7 +1829,8 @@ void idPlayer::Spawn( void ) {
 
 	// initialize user info related settings
 	// on server, we wait for the userinfo broadcast, as this controls when the player is initially spawned in game
-	if ( gameLocal.isClient || entityNumber == gameLocal.localClientNum ) {
+	// (in a game that both consoles run there is no broadcast, and each has all of it)
+	if ( gameLocal.isClient || entityNumber == gameLocal.localClientNum || gameLocal.versus ) {
 		UserInfoChanged( false );
 	}
 
@@ -2673,6 +2675,13 @@ void idPlayer::Restart( void ) {
 
 	useInitialSpawns = true;
 	UpdateSkinSetup( true );
+
+	// (the one from before is gone with the map)
+	idAFAttachment *headEnt = head.GetEntity();
+	if ( headEnt ) {
+		headEnt->GetRenderEntity()->suppressSurfaceInViewID = entityNumber+1;
+		headEnt->GetRenderEntity()->noSelfShadow = true;
+	}
 }
 
 /*
@@ -2823,7 +2832,11 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
 		if ( !spectating ) {
 			// we may be called twice in a row in some situations. avoid a double fx and 'fly to the roof'
 			if ( lastTeleFX < gameLocal.time - 1000 ) {
-				idEntityFx::StartFx( spawnArgs.GetString( "fx_spawn" ), &spawn_origin, NULL, this, true );
+				if ( com_quake4 ) {
+					gameLocal.quake4Effects->Play( spawnArgs.GetString( "fx_spawn" ), spawn_origin, mat3_identity );
+				} else {
+					idEntityFx::StartFx( spawnArgs.GetString( "fx_spawn" ), &spawn_origin, NULL, this, true );
+				}
 				lastTeleFX = gameLocal.time;
 			}
 		}
@@ -2914,6 +2927,15 @@ idPlayer::UpdateSkinSetup
 ==============
 */
 void idPlayer::UpdateSkinSetup( bool restart ) {
+	if ( com_quake4 ) {
+		// the skins to choose from are Doom 3's: he has his model's own
+		skin = NULL;
+		powerUpSkin = NULL;
+		team = latchedTeam = 0;
+		colorBarIndex = 0;
+		colorBar = colorBarTable[ 0 ];
+		return;
+	}
 	if ( restart ) {
 		team = ( idStr::Icmp( GetUserInfo()->GetString( "ui_team" ), "Blue" ) == 0 );
 	}
@@ -3813,6 +3835,17 @@ idPlayer::PowerUpModifier
 float idPlayer::PowerUpModifier( int type ) {
 	float mod = 1.0f;
 
+	if ( com_quake4 ) {
+		// (Quake4GivePowerUp says which is which)
+		if ( PowerUpActive( BERSERK ) && ( type == PROJECTILE_DAMAGE || type == MELEE_DAMAGE ) ) {
+			mod *= 4.0f;
+		}
+		if ( PowerUpActive( ADRENALINE ) && type == SPEED ) {
+			mod *= 1.3f;
+		}
+		return mod;
+	}
+
 	if ( PowerUpActive( BERSERK ) ) {
 		switch( type ) {
 			case SPEED: {
@@ -3853,6 +3886,51 @@ idPlayer::PowerUpActive
 */
 bool idPlayer::PowerUpActive( int powerup ) const {
 	return ( inventory.powerups & ( 1 << powerup ) ) != 0;
+}
+
+/*
+===============
+idPlayer::Quake4GivePowerUp
+
+Those of Quake 4 that a deathmatch has, each in the place of the one here that
+is most like it
+===============
+*/
+static const struct {
+	int				here;
+	const char *	effect;
+	const char *	sound;
+} quake4PowerUps[] = {
+	{ BERSERK,		"fx_quaddamage",	"announce_general_quad_damage" },
+	{ ADRENALINE,	"fx_haste",			"announce_general_haste" },
+	{ MEGAHEALTH,	"fx_regeneration",	"announce_general_regeneration" },
+	{ INVISIBILITY,	"",					"announce_general_invisibility" }
+};
+
+bool idPlayer::Quake4GivePowerUp( int type, int time, const char *title ) {
+	if ( type < 0 || type >= (int)( sizeof( quake4PowerUps ) / sizeof( quake4PowerUps[ 0 ] ) ) ) {
+		return false;
+	}
+	const int here = quake4PowerUps[ type ].here;
+	const bool had = PowerUpActive( here );
+
+	inventory.GivePowerUp( this, here, time );
+	inventory.AddPickupName( title, "", this );
+	if ( !had && quake4PowerUps[ type ].effect[ 0 ] ) {
+		Quake4PlayEffect( quake4PowerUps[ type ].effect, spawnArgs.GetString( "bone_chest" ), true );
+	}
+	if ( here == BERSERK ) {
+		StartSound( "snd_quaddamage_idle", SND_CHANNEL_DEMONIC, 0, false, NULL );
+	} else if ( here == INVISIBILITY ) {
+		powerUpSkin = declManager->FindSkin( spawnArgs.GetString( "skin_invisibility" ) );
+		if ( weapon.GetEntity() ) {
+			weapon.GetEntity()->UpdateSkin();
+		}
+	}
+	if ( entityNumber == gameLocal.localClientNum && gameSoundWorld ) {
+		gameSoundWorld->PlayShaderDirectly( quake4PowerUps[ type ].sound );
+	}
+	return true;
 }
 
 /*
@@ -4039,6 +4117,14 @@ void idPlayer::ClearPowerup( int i ) {
 		ServerSendEvent( EVENT_POWERUP, &msg, false, -1 );
 	}
 
+	if ( com_quake4 ) {
+		for ( size_t j = 0; j < sizeof( quake4PowerUps ) / sizeof( quake4PowerUps[ 0 ] ); j++ ) {
+			const char *effect = spawnArgs.GetString( quake4PowerUps[ j ].effect );
+			if ( quake4PowerUps[ j ].here == i && effect[ 0 ] ) {
+				gameLocal.quake4Effects->Stop( this, effect );
+			}
+		}
+	}
 	powerUpSkin = NULL;
 	inventory.powerups &= ~( 1 << i );
 	inventory.powerupEndTime[ i ] = 0;
@@ -4140,6 +4226,10 @@ void idPlayer::UpdatePowerUps( void ) {
 		} else {
 			renderEntity.customSkin = skin;
 		}
+	}
+
+	if ( com_quake4 && PowerUpActive( MEGAHEALTH ) && healthPool <= 0 && health < inventory.maxHealth ) {
+		healthPool = 5;
 	}
 
 	if ( healthPool && gameLocal.time > nextHealthPulse && !AI_DEAD && health > 0 ) {
@@ -8333,7 +8423,9 @@ callback function for when another entity received damage from this entity.  dam
 */
 void idPlayer::DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage ) {
 	assert( !gameLocal.isClient );
-	damage *= PowerUpModifier( BERSERK );
+	if ( !com_quake4 ) {
+		damage *= PowerUpModifier( BERSERK );
+	}
 	if ( damage && ( victim != this ) && ( victim->IsType( idActor::Type ) || victim->IsType( idDamagable::Type ) ) ) {
 
 		idPlayer *victimPlayer = NULL;

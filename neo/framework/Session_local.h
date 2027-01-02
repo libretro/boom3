@@ -494,6 +494,7 @@ public:
 	bool				coopSpoken;			// this console has said who plays on it
 	bool				coopHeard;			// and the other one
 	bool				coopStarted;
+	bool				coopVersus;			// a deathmatch, and not the campaign
 	bool				coopParted;			// the two games are not the same any more
 	int					coopAgreed;			// comparisons that found them the same
 	int					coopEpoch;			// on every message: what is older than it is for nobody
@@ -516,6 +517,7 @@ public:
 	void				CoopFrame( void );
 	void				CoopCompare( int which, int tic, unsigned int hash );
 	void				CoopSendState( void );
+	void				CoopAgain( void );
 	void				CoopTakeState( void );
 	void				CoopDrawWaiting( void );
 

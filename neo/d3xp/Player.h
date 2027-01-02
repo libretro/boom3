@@ -511,6 +511,7 @@ public:
 	void					CompleteObjective( const char *title );
 
 	bool					GivePowerUp( int powerup, int time );
+	bool					Quake4GivePowerUp( int type, int time, const char *title );
 	void					ClearPowerUps( void );
 	bool					PowerUpActive( int powerup ) const;
 	float					PowerUpModifier( int type );

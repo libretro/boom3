@@ -192,7 +192,8 @@ idPlayerStart::TeleportPlayer
 ================
 */
 void idPlayerStart::TeleportPlayer( idPlayer *player ) {
-	float pushVel = spawnArgs.GetFloat( "push", "300" );
+	// (Quake 4's is a push, and not how fast he is after it)
+	float pushVel = spawnArgs.GetFloat( "push", "300" ) * ( com_quake4 ? 1.0f / player->GetPhysics()->GetMass() : 1.0f );
 	float f = spawnArgs.GetFloat( "visualEffect", "0" );
 	const char *viewName = spawnArgs.GetString( "visualView", "" );
 	idEntity *ent = viewName ? gameLocal.FindEntity( viewName ) : NULL;
@@ -231,7 +232,8 @@ void idPlayerStart::Event_TeleportPlayer( idEntity *activator ) {
 	if ( activator->IsType( idPlayer::Type ) ) {
 		player = static_cast<idPlayer*>( activator );
 	} else {
-		player = gameLocal.GetLocalPlayer();
+		// (which is not the same one for the two who run a match)
+		player = gameLocal.versus ? NULL : gameLocal.GetLocalPlayer();
 	}
 	if ( player ) {
 		if ( spawnArgs.GetBool( "visualFx" ) ) {

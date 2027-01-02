@@ -94,7 +94,7 @@ public:
 	// then be the same on both, so it never asks which of the two it is on:
 	// localClientNum is the player who is thinking, and player 0 the rest of
 	// the time.  localClient is the one to draw.  -1 for no such game.
-	virtual void				SetCoop( int localClient ) = 0;
+	virtual void				SetCoop( int localClient, bool versus ) = 0;
 
 	// A number for the state the game is in, for the two consoles to compare
 	virtual unsigned int		CoopStateHash( void ) = 0;

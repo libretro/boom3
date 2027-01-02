@@ -329,6 +329,11 @@ void idItem::Spawn( void ) {
 	lastCycle = -1;
 	itemShellHandle = -1;
 	shellMaterial = declManager->FindMaterial( "itemHighlightShell" );
+
+	if ( com_quake4 && gameLocal.isMultiplayer && !IsHidden() ) {
+		// what is under it for as long as it is there
+		Quake4PlayEffect( "fx_idle", "", true );
+	}
 }
 
 /*
@@ -397,6 +402,9 @@ bool idItem::Pickup( idPlayer *player ) {
 
 	// hide the model
 	Hide();
+	if ( com_quake4 && gameLocal.isMultiplayer && spawnArgs.GetString( "fx_idle" )[ 0 ] ) {
+		gameLocal.quake4Effects->Stop( this, spawnArgs.GetString( "fx_idle" ) );
+	}
 
 	// add the highlight shell
 	if ( itemShellHandle != -1 ) {
@@ -571,6 +579,10 @@ void idItem::Event_Respawn( void ) {
 	SetOrigin( orgOrigin );
 	StartSound( "snd_respawn", SND_CHANNEL_ITEM, 0, false, NULL );
 	CancelEvents( &EV_RespawnItem ); // don't double respawn
+	if ( com_quake4 && gameLocal.isMultiplayer ) {
+		Quake4PlayEffect( "fx_respawn", "", false );
+		Quake4PlayEffect( "fx_idle", "", true );
+	}
 }
 
 /*
@@ -653,6 +665,9 @@ idItemPowerup::GiveToPlayer
 bool idItemPowerup::GiveToPlayer( idPlayer *player ) {
 	if ( player->spectating ) {
 		return false;
+	}
+	if ( com_quake4 ) {
+		return player->Quake4GivePowerUp( type, time * 1000, spawnArgs.GetString( "inv_name" ) );
 	}
 	player->GivePowerUp( type, time * 1000 );
 	return true;

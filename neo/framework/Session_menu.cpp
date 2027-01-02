@@ -1840,12 +1840,9 @@ Returns where the map named stands, or -1.
 =================
 */
 static int LinkMaps( unsigned mode, const char *map, idStrList &maps ) {
-	const char *key = mode == B3MENU_COOPERATIVE ? "singleplayer" : "Deathmatch";
+	const char *key = mode == B3MENU_COOPERATIVE ? "singleplayer" : com_quake4 ? "DM" : "Deathmatch";
 
 	maps.Clear();
-	if ( com_quake4 && mode != B3MENU_COOPERATIVE ) {
-		return -1;	// its entities do not go over the cable
-	}
 	for ( int i = 0; i < fileSystem->GetNumMaps(); i++ ) {
 		const idDict *dict = fileSystem->GetMapDecl( i );
 		if ( dict && dict->GetBool( key ) ) {
@@ -1944,7 +1941,7 @@ void idSessionLocal::LinkMenuGuiVars( void ) {
 		guiLink->SetStateString( "link_detail", "The other player waits as well while this page is open." );
 		guiLink->SetStateInt( "link_sel", linkSelected );
 		for ( int i = 0; i < LINK_ROWS; i++ ) {
-			guiLink->SetStateInt( va( "link_row%d", i ), i < LINK_GAME_ROWS );
+			guiLink->SetStateInt( va( "link_row%d", i ), i < LINK_GAME_ROWS && !( coopVersus && i == LINK_ROW_JOIN ) );
 			guiLink->SetStateString( va( "link_value%d", i ), "" );
 		}
 		guiLink->SetStateString( "link_name0", "RESUME" );
@@ -2043,7 +2040,7 @@ void idSessionLocal::LinkMenuChange( int row, int dir ) {
 		rules.mode = coop ? B3MENU_DEATHMATCH : B3MENU_COOPERATIVE;
 		LinkMaps( rules.mode, "", maps );
 		if ( !maps.Num() ) {
-			linkMessage = coop && com_quake4 ? "Quake 4 can only be played co-operatively here." : coop ? "This game data has no map for a deathmatch." : "This game data has no map for a co-operative game.";
+			linkMessage = coop ? "This game data has no map for a deathmatch." : "This game data has no map for a co-operative game.";
 			menuSoundWorld->PlayShaderDirectly( "guisounds_menuclickdown" );
 			return;
 		}
@@ -2174,6 +2171,9 @@ bool idSessionLocal::LinkMenuEvent( const sysEvent_t *event ) {
 	}
 	if ( linkGame != LINK_NONE ) {
 		linkSelected = ( linkSelected + dir + LINK_GAME_ROWS ) % LINK_GAME_ROWS;
+		if ( coopVersus && linkSelected == LINK_ROW_JOIN ) {
+			linkSelected = ( linkSelected + dir + LINK_GAME_ROWS ) % LINK_GAME_ROWS;
+		}
 		menuSoundWorld->PlayShaderDirectly( "guisounds_click3" );
 		return true;
 	}
@@ -2263,7 +2263,8 @@ void idSessionLocal::LinkBegin( bool host ) {
 	b3link_flush( B3LINK_CHANNEL_TO_SERVER );
 	b3link_flush( B3LINK_CHANNEL_TO_CLIENT );
 
-	if ( rules.mode == B3MENU_COOPERATIVE ) {
+	if ( rules.mode == B3MENU_COOPERATIVE || com_quake4 ) {
+		// Quake 4's entities have no snapshots for the network game
 		CoopBegin();
 		return;
 	}
@@ -2316,7 +2317,7 @@ void idSessionLocal::LinkEnd( const char *why ) {
 	}
 	Stop();
 	if ( linkGame == LINK_COOP ) {
-		game->SetCoop( -1 );
+		game->SetCoop( -1, false );
 		coopStarted = false;
 		coopUserInfo[ 0 ].Clear();
 		coopUserInfo[ 1 ].Clear();
@@ -2493,6 +2494,7 @@ void idSessionLocal::CoopBegin( void ) {
 
 	Stop();
 	linkGame = LINK_COOP;
+	coopVersus = rules->mode != B3MENU_COOPERATIVE;
 	coopStarted = coopSpoken = coopHeard = coopParted = false;
 	coopTic = coopMade = coopTaken = 0;
 	coopLatched = com_ticNumber;
@@ -2509,6 +2511,17 @@ void idSessionLocal::CoopBegin( void ) {
 	LinkSetCVar( "g_skill", va( "%u", rules->skill ) );
 	LinkSetCVar( "g_nightmare", cvarSystem->GetCVarString( "g_nightmare" ) );
 	LinkSetCVar( "developer", "0" );
+	if ( coopVersus ) {
+		LinkSetCVar( "ui_spectate", "Play" );
+		LinkSetCVar( "ui_ready", "Ready" );
+		LinkSetCVar( "si_gameType", "deathmatch" );
+		LinkSetCVar( "si_map", rules->map );
+		LinkSetCVar( "si_fragLimit", va( "%u", rules->frag_limit ) );
+		LinkSetCVar( "si_timeLimit", va( "%u", rules->time_limit ) );
+		LinkSetCVar( "si_maxPlayers", "2" );
+		LinkSetCVar( "si_warmup", "0" );
+		LinkSetCVar( "g_mapCycle", "" );		// the same map again
+	}
 }
 
 /*
@@ -2588,7 +2601,11 @@ void idSessionLocal::CoopListen( void ) {
 		msg.SetSize( size );
 		msg.BeginReading();
 		const int kind = msg.ReadByte();
-		if ( msg.ReadByte() != coopEpoch ) {
+		const int epoch = msg.ReadByte();
+		if ( coopVersus && coopStarted && epoch == ( ( coopEpoch + 1 ) & 0xff ) ) {
+			CoopAgain();		// the other one saw it first
+		}
+		if ( epoch != coopEpoch ) {
 			continue;		// of an earlier game, or from before the last saved one
 		}
 		switch ( kind ) {
@@ -2722,6 +2739,24 @@ void idSessionLocal::CoopTakeState( void ) {
 
 /*
 =================
+idSessionLocal::CoopAgain
+
+A deathmatch has little to lose: its two consoles, once they have gone apart,
+begin it again rather than to send one's to the other
+=================
+*/
+void idSessionLocal::CoopAgain( void ) {
+	coopEpoch = ( coopEpoch + 1 ) & 0xff;
+	coopTic = coopMade = coopTaken = 0;
+	coopParted = false;
+	memset( coopHashes, -1, sizeof( coopHashes ) );
+	common->Printf( "co-operative: the match begins again\n" );
+	SetGUI( NULL, NULL );
+	CoopStart();
+}
+
+/*
+=================
 idSessionLocal::CoopStart
 
 Both know of each other what the game has to know: the same new game on both
@@ -2733,19 +2768,25 @@ void idSessionLocal::CoopStart( void ) {
 
 	coopStarted = true;
 	cvarSystem->ClearModifiedFlags( CVAR_USERINFO );
+	if ( !idStr::Icmp( coopUserInfo[ 0 ].GetString( "ui_name" ), coopUserInfo[ 1 ].GetString( "ui_name" ) ) ) {
+		for ( int i = 0; i < 2; i++ ) {
+			coopUserInfo[ i ].Set( "ui_name", va( "%s %d", idStr( coopUserInfo[ i ].GetString( "ui_name" ) ).c_str(), i + 1 ) );
+		}
+	}
 	for ( int i = 0; i < 2; i++ ) {
 		mapSpawnData.userInfo[ i ] = coopUserInfo[ i ];
 		mapSpawnData.persistentPlayerInfo[ i ].Clear();
 	}
 	mapSpawnData.serverInfo = *cvarSystem->MoveCVarsToDict( CVAR_SERVERINFO );
-	mapSpawnData.serverInfo.Set( "si_gameType", "singleplayer" );
+	mapSpawnData.serverInfo.Set( "si_gameType", coopVersus ? "deathmatch" : "singleplayer" );
+	mapSpawnData.serverInfo.Delete( "devmap" );
 	mapSpawnData.syncedCVars = *cvarSystem->MoveCVarsToDict( CVAR_NETWORKSYNC );
 	// past the first level the players start with what its makers gave
 	// themselves to try it out: about what one has got by then
-	if ( LinkMaps( B3MENU_COOPERATIVE, rules->map, maps ) > 0 ) {
+	if ( !coopVersus && LinkMaps( B3MENU_COOPERATIVE, rules->map, maps ) > 0 ) {
 		mapSpawnData.serverInfo.Set( "devmap", "1" );
 	}
-	game->SetCoop( (int)b3link_index() );
+	game->SetCoop( (int)b3link_index(), coopVersus );
 	MoveToNewMap( rules->map );
 }
 
@@ -2770,6 +2811,11 @@ void idSessionLocal::CoopFrame( void ) {
 		if ( coopSpoken && coopHeard ) {
 			CoopStart();
 		}
+		return;
+	}
+	if ( mapSpawned && coopParted && coopVersus && linkMessage.IsEmpty() ) {
+		usercmdGen->GetDirectUsercmd();
+		CoopAgain();
 		return;
 	}
 	if ( mapSpawned && ( coopParted || coopStateSize ) ) {

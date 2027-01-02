@@ -1113,7 +1113,7 @@ FullscreenFX_Multiplayer::Active
 */
 bool FullscreenFX_Multiplayer::Active() {
 
-	if ( !gameLocal.isMultiplayer && g_testMultiplayerFX.GetInteger() == -1 ) {
+	if ( ( !gameLocal.isMultiplayer || com_quake4 ) && g_testMultiplayerFX.GetInteger() == -1 ) {
 		return false;
 	}
 
@@ -1464,7 +1464,7 @@ void FullscreenFX_DoubleVision::HighQuality() {
 
 	// carry red tint if in berserk mode
 	idVec4 color(1, 1, 1, 1);
-	if ( gameLocal.fast.time < player->inventory.powerupEndTime[ BERSERK ] ) {
+	if ( gameLocal.fast.time < player->inventory.powerupEndTime[ BERSERK ] && !com_quake4 ) {
 		color.y = 0;
 		color.z = 0;
 	}

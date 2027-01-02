@@ -345,6 +345,7 @@ public:
 
 	bool					coop;					// two linked consoles in the single player game
 	int						coopClient;				// the player of this one, for drawing and nothing else
+	bool					versus;					// or in a deathmatch, which both of them run
 	bool					coopMirroring;			// inside an idCoopMirror
 	idVec3					coopSafeOrigin[ COOP_SAFE_POINTS ];	// where the players last stood in peace
 	float					coopSafeYaw[ COOP_SAFE_POINTS ];
@@ -398,7 +399,7 @@ public:
 	virtual void			Init( void );
 	virtual void			Shutdown( void );
 	virtual void			SetLocalClient( int clientNum );
-	virtual void			SetCoop( int localClient );
+	virtual void			SetCoop( int localClient, bool versus );
 	virtual unsigned int	CoopStateHash( void );
 	virtual void			ThrottleUserInfo( void );
 	virtual const idDict *	SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify );

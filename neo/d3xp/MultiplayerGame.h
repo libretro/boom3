@@ -187,6 +187,7 @@ public:
 	idMultiplayerGame::gameState_t		GetGameState( void ) const;
 
 	static const char *GlobalSoundStrings[ SND_COUNT ];
+	static const char *GlobalSound( int evt );
 	void			PlayGlobalSound( int to, snd_evt_t evt, const char *shader = NULL );
 #ifdef CTF
 	void			PlayTeamSound( int toTeam, snd_evt_t evt, const char *shader = NULL );	// sound that's sent only to member of toTeam team
@@ -345,6 +346,7 @@ private:
 
 	// guis
 	idUserInterface *scoreBoard;			// scoreboard
+	idUserInterface *quake4Hud;				// the match, over what the player's own hud has
 	idUserInterface *spectateGui;			// spectate info
 	idUserInterface *guiChat;				// chat text
 	idUserInterface *mainGui;				// ready / nick / votes etc.
@@ -399,6 +401,9 @@ private:
 #endif
 
 	void			DrawScoreBoard( idPlayer *player );
+	void			DrawQuake4Hud( idPlayer *player );
+	void			UpdateQuake4Scoreboard( idUserInterface *gui, idPlayer *player );
+	void			Quake4Notice( const char *kind, const char *text );
 	void			UpdateHud( idPlayer *player, idUserInterface *hud );
 	bool			Warmup( void );
 	void			CheckVote( void );

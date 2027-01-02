@@ -209,6 +209,7 @@ void idGameLocal::Clear( void ) {
 	localClientNum = 0;
 	coop = false;
 	coopClient = 0;
+	versus = false;
 	coopMirroring = false;
 	coopSafeCount = 0;
 	coopSafeTime = 0;
@@ -836,14 +837,17 @@ void idGameLocal::SetLocalClient( int clientNum ) {
 idGameLocal::SetCoop
 ============
 */
-void idGameLocal::SetCoop( int localClient ) {
+void idGameLocal::SetCoop( int localClient, bool versus ) {
 	Mem_GameScope();
-	coop = localClient >= 0;
+	this->versus = versus && localClient >= 0;
+	coop = localClient >= 0 && !versus;
 	coopClient = coop ? localClient : 0;
 	coopMirroring = false;
 	coopSafeCount = 0;
 	coopSafeTime = 0;
-	localClientNum = 0;
+	// (a server asks who of its players is here for what that one sees and
+	// hears, and for nothing else)
+	localClientNum = this->versus ? localClient : 0;
 }
 
 /*
@@ -1583,8 +1587,10 @@ void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld
 	 * AsyncServer advance gameTime by it and build prediction and
 	 * snapshot cadence on it - so a build with a different tick cannot
 	 * talk to a stock one, and would desync rather than fail cleanly.
-	 * Refuse instead.  Compiled away entirely at the default tick. */
-	if ( USERCMD_HZ != CONTENT_AUTHORED_HZ && this->isMultiplayer ) {
+	 * Refuse instead.  Compiled away entirely at the default tick.
+	 * (Two linked consoles that both run the match have no snapshots, and
+	 * their ticks were compared before.) */
+	if ( USERCMD_HZ != CONTENT_AUTHORED_HZ && this->isMultiplayer && !versus ) {
 		common->Error( "This build runs the simulation at %d Hz; multiplayer "
 				"requires the standard %d Hz tick because the network protocol "
 				"is built on it.", USERCMD_HZ, CONTENT_AUTHORED_HZ );
@@ -2483,14 +2489,16 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 	args.SetInt( "spawn_entnum", clientNum );
 	args.Set( "name", va( "player%d", clientNum + 1 ) );
 #ifdef CTF
-	if ( isMultiplayer && gameType != GAME_CTF )
+	if ( isMultiplayer && com_quake4 )
+		args.Set( "classname", "player_marine_mp" );
+	else if ( isMultiplayer && gameType != GAME_CTF )
 		args.Set( "classname", "player_doommarine_mp" );
 	else if ( isMultiplayer && gameType == GAME_CTF )
 		args.Set( "classname", "player_doommarine_ctf" );
 	else
 		args.Set( "classname", com_quake4 ? "player_marine" : "player_doommarine" );
 #else
-	args.Set( "classname", com_quake4 ? "player_marine" : isMultiplayer ? "player_doommarine_mp" : "player_doommarine" );
+	args.Set( "classname", com_quake4 ? ( isMultiplayer ? "player_marine_mp" : "player_marine" ) : isMultiplayer ? "player_doommarine_mp" : "player_doommarine" );
 #endif
 	const int savedLocalClient = localClientNum;
 	if ( coop ) {
@@ -2510,6 +2518,9 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 	}
 
 	mpGame.SpawnPlayer( clientNum );
+	if ( versus ) {
+		mpGame.EnterGame( clientNum );
+	}
 	localClientNum = savedLocalClient;
 }
 
@@ -3210,6 +3221,9 @@ idGameLocal::HandleESC
 */
 escReply_t idGameLocal::HandleESC( idUserInterface **gui ) {
 	Mem_GameScope();
+	if ( versus ) {
+		return ESC_MAIN;		// the link page; a vote or a team is not for two
+	}
 	if ( isMultiplayer ) {
 		*gui = StartMenu();
 		// we may set the gui back to NULL to hide it
@@ -3788,6 +3802,7 @@ idTypeInfo *idGameLocal::Quake4Class( const char *name ) {
 	static const char * const names[][ 2 ] = {
 		{ "rvCameraPortalSky",		"idPortalSky" },
 		{ "rvPusher",				"idMover" },
+		{ "rvJumpPad",				"idQuake4JumpPad" },
 		{ "rvVehicleRigid",			"idQuake4Vehicle" },
 		{ "rvVehicleStatic",		"idQuake4Vehicle" },
 		{ "rvVehicleWalker",		"idQuake4Vehicle" },

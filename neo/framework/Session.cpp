@@ -399,6 +399,7 @@ void idSessionLocal::Clear() {
 
 	linkGame = LINK_NONE;
 	linkGameCable = 0;
+	coopVersus = false;
 	linkPortsOpen = false;
 	linkSelected = 0;
 	linkMoved = linkMovedKey = linkMovedTime = linkOpenedTime = 0;
@@ -1978,11 +1979,11 @@ void idSessionLocal::MapLoad_Spawn() {
 			common->Warning( "WARNING: Loading savegame failed, will restart the map with the player persistent data!" );
 
 			game->SetServerInfo( mapSpawnData.serverInfo );
-			game->InitFromNewMap( mapLoadFullMapName + ".map", rw, sw, idAsyncNetwork::server.IsActive(), idAsyncNetwork::client.IsActive(), Core_Milliseconds() );
+			game->InitFromNewMap( mapLoadFullMapName + ".map", rw, sw, idAsyncNetwork::server.IsActive() || ( linkGame == LINK_COOP && coopVersus ), idAsyncNetwork::client.IsActive(), linkGame == LINK_COOP ? (int)b3menu_game() * 7919 + coopEpoch : Core_Milliseconds() );
 		}
 	} else {
 		game->SetServerInfo( mapSpawnData.serverInfo );
-		game->InitFromNewMap( mapLoadFullMapName + ".map", rw, sw, idAsyncNetwork::server.IsActive(), idAsyncNetwork::client.IsActive(), Core_Milliseconds() );
+		game->InitFromNewMap( mapLoadFullMapName + ".map", rw, sw, idAsyncNetwork::server.IsActive() || ( linkGame == LINK_COOP && coopVersus ), idAsyncNetwork::client.IsActive(), linkGame == LINK_COOP ? (int)b3menu_game() * 7919 + coopEpoch : Core_Milliseconds() );
 	}
 
 	// NOTE: player spawn is deferred to MapLoad_SpawnPlayers(), which runs once
@@ -3353,7 +3354,9 @@ void idSessionLocal::Draw() {
 				// drawing is this console's own affair: nothing of it stays
 				game->SetLocalClient( GetLocalClientNum() );
 				gameDraw = game->Draw( GetLocalClientNum() );
-				game->SetLocalClient( 0 );
+				if ( !coopVersus ) {
+					game->SetLocalClient( 0 );
+				}
 				CoopDrawWaiting();
 			} else {
 				gameDraw = game->Draw( GetLocalClientNum() );

@@ -70,6 +70,22 @@ const char *idMultiplayerGame::GlobalSoundStrings[] = {
 #endif
 };
 
+const char *idMultiplayerGame::GlobalSound( int evt ) {
+	static const char *quake4[] = {
+		"announce_general_you_win",
+		"announce_general_you_lose",
+		"announce_general_fight",
+		"announce_general_vote_now",
+		"announce_general_vote_passed",
+		"announce_general_vote_failed",
+		"announce_general_three",
+		"announce_general_two",
+		"announce_general_one",
+		"announce_general_sudden_death"
+	};
+	return com_quake4 && evt <= SND_SUDDENDEATH ? quake4[ evt ] : GlobalSoundStrings[ evt ];
+}
+
 // handy verbose
 const char *idMultiplayerGame::GameStateStrings[] = {
 	"INACTIVE",
@@ -116,6 +132,7 @@ idMultiplayerGame::idMultiplayerGame
 */
 idMultiplayerGame::idMultiplayerGame() {
 	scoreBoard = NULL;
+	quake4Hud = NULL;
 	spectateGui = NULL;
 	guiChat = NULL;
 	mainGui = NULL;
@@ -198,8 +215,19 @@ void idMultiplayerGame::Reset() {
 #endif
 	scoreBoard = uiManager->FindGui( "guis/scoreboard.gui", true, false, true );
 
-	spectateGui = uiManager->FindGui( "guis/spectate.gui", true, false, true );
-	guiChat = uiManager->FindGui( "guis/chat.gui", true, false, true );
+	if ( com_quake4 ) {
+		// one page has what Doom 3 has in two
+		if ( gameLocal.isMultiplayer ) {
+			quake4Hud = uiManager->FindGui( "guis/mphud.gui", true, false, true );
+		}
+		if ( quake4Hud ) {
+			quake4Hud->SetStateInt( "gametype", 1 );
+			quake4Hud->Activate( true, gameLocal.time );
+		}
+	} else {
+		spectateGui = uiManager->FindGui( "guis/spectate.gui", true, false, true );
+		guiChat = uiManager->FindGui( "guis/chat.gui", true, false, true );
+	}
 	mainGui = uiManager->FindGui( "guis/mpmain.gui", true, false, true );
 	mapList = uiManager->AllocListGUI( );
 	mapList->Config( mainGui, "mapList" );
@@ -275,6 +303,7 @@ void idMultiplayerGame::Clear() {
 	nextMenu = 0;
 	pureReady = false;
 	scoreBoard = NULL;
+	quake4Hud = NULL;
 	spectateGui = NULL;
 	guiChat = NULL;
 	mainGui = NULL;
@@ -2448,7 +2477,7 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			int ispecline = 0;
 			if ( gameLocal.gameType == GAME_TOURNEY ) {
 				if ( !player->wantSpectate ) {
-					spectatetext[ 0 ] = Engine_LanguageDict()->GetString( "#str_04246" );
+					spectatetext[ 0 ] = Engine_LanguageDict()->GetString( com_quake4 ? "#str_107739" : "#str_04246" );
 					switch ( player->tourneyLine ) {
 						case 0:
 							spectatetext[ 0 ] += Engine_LanguageDict()->GetString( "#str_07003" );
@@ -2474,8 +2503,13 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			if ( player->spectator != player->entityNumber ) {
 				spectatetext[ ispecline ] = va( Engine_LanguageDict()->GetString( "#str_07008" ), viewPlayer->GetUserInfo()->GetString( "ui_name" ) );
 			} else if ( !ispecline ) {
-				spectatetext[ 0 ] = Engine_LanguageDict()->GetString( "#str_04246" );
+				spectatetext[ 0 ] = Engine_LanguageDict()->GetString( com_quake4 ? "#str_107739" : "#str_04246" );
 			}
+			if ( quake4Hud ) {
+				quake4Hud->SetStateString( "spectatetext0", spectatetext[0].c_str() );
+				quake4Hud->SetStateString( "spectatetext1", spectatetext[1].c_str() );
+			}
+			if ( spectateGui ) {
 			spectateGui->SetStateString( "spectatetext0", spectatetext[0].c_str() );
 			spectateGui->SetStateString( "spectatetext1", spectatetext[1].c_str() );
 			if ( vote != VOTE_NONE ) {
@@ -2484,8 +2518,13 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 				spectateGui->SetStateString( "vote", "" );
 			}
 			spectateGui->Redraw( gameLocal.time );
+			}
+		} else if ( quake4Hud ) {
+			quake4Hud->SetStateString( "spectatetext0", "" );
+			quake4Hud->SetStateString( "spectatetext1", "" );
 		}
 		DrawChat();
+		DrawQuake4Hud( viewPlayer );
 		DrawScoreBoard( player );
 	}
 
@@ -2561,6 +2600,14 @@ void idMultiplayerGame::DrawScoreBoard( idPlayer *player ) {
 		if ( !playerState[ player->entityNumber ].scoreBoardUp ) {
 			scoreBoard->Activate( true, gameLocal.time );
 			playerState[ player->entityNumber ].scoreBoardUp = true;
+			if ( com_quake4 ) {
+				// (how high its lines are goes by these)
+				scoreBoard->SetStateInt( "gametype", 1 );
+				scoreBoard->SetStateInt( "num_players", numRankedPlayers );
+				scoreBoard->SetStateInt( "num_spec_players", 0 );
+				scoreBoard->StateChanged( gameLocal.time );
+				scoreBoard->HandleNamedEvent( "gametype_explanation" );
+			}
 		}
 
 #ifdef CTF
@@ -2568,7 +2615,11 @@ void idMultiplayerGame::DrawScoreBoard( idPlayer *player ) {
 			UpdateCTFScoreboard( scoreBoard, player );
 		else
 #endif
-		UpdateScoreboard( scoreBoard, player );
+		if ( com_quake4 ) {
+			UpdateQuake4Scoreboard( scoreBoard, player );
+		} else {
+			UpdateScoreboard( scoreBoard, player );
+		}
 
 	} else {
 		if ( playerState[ player->entityNumber ].scoreBoardUp ) {
@@ -2576,6 +2627,84 @@ void idMultiplayerGame::DrawScoreBoard( idPlayer *player ) {
 			playerState[ player->entityNumber ].scoreBoardUp = false;
 		}
 	}
+}
+
+/*
+================
+idMultiplayerGame::Quake4Notice
+
+A line in the middle of the picture for two seconds: "main" or "frag"
+================
+*/
+void idMultiplayerGame::Quake4Notice( const char *kind, const char *text ) {
+	if ( !quake4Hud ) {
+		return;
+	}
+	quake4Hud->SetStateString( va( "%s_notice_text", kind ), text );
+	quake4Hud->SetStateInt( va( "%s_notice_persist", kind ), 0 );
+	quake4Hud->StateChanged( gameLocal.time );
+	quake4Hud->HandleNamedEvent( va( "%s_notice", kind ) );
+}
+
+/*
+================
+idMultiplayerGame::DrawQuake4Hud
+
+Who leads, by how much, and how long it goes on
+================
+*/
+void idMultiplayerGame::DrawQuake4Hud( idPlayer *player ) {
+	if ( !quake4Hud ) {
+		return;
+	}
+	for ( int i = 0; i < 2; i++ ) {
+		const bool there = i < numRankedPlayers && gameState != WARMUP && gameState != COUNTDOWN;
+		// two with the same share the first place
+		const bool even = i && there && playerState[ rankedPlayers[ 0 ]->entityNumber ].fragCount == playerState[ rankedPlayers[ i ]->entityNumber ].fragCount;
+
+		quake4Hud->SetStateString( va( "player%d_rank", i + 1 ), there ? va( "%d.", even ? 1 : i + 1 ) : "" );
+		quake4Hud->SetStateString( va( "player%d_name", i + 1 ), there ? rankedPlayers[ i ]->GetUserInfo()->GetString( "ui_name" ) : "" );
+		quake4Hud->SetStateString( va( "player%d_score", i + 1 ), there ? va( "%d", playerState[ rankedPlayers[ i ]->entityNumber ].fragCount ) : "" );
+	}
+	const bool fought = gameState == GAMEON || gameState == SUDDENDEATH;
+	quake4Hud->SetStateInt( "infinity", fought && !gameLocal.serverInfo.GetInt( "si_timeLimit" ) ? 1 : 0 );
+	quake4Hud->SetStateString( "timeleft", gameState == SUDDENDEATH ? Engine_LanguageDict()->GetString( "#str_104287" ) : fought ? GameTime() : gameState == COUNTDOWN ? va( "%s %d", Engine_LanguageDict()->GetString( "#str_107706" ), Max( 0, ( warmupEndTime - gameLocal.time + 999 ) / 1000 ) ) : "" );
+	quake4Hud->StateChanged( gameLocal.time );
+	quake4Hud->Redraw( gameLocal.time );
+}
+
+/*
+================
+idMultiplayerGame::UpdateQuake4Scoreboard
+
+Its lists have a line for each player, with a tab from one column to the
+next: two pictures, the name, the clan, the frags, the minutes, the ping
+================
+*/
+void idMultiplayerGame::UpdateQuake4Scoreboard( idUserInterface *gui, idPlayer *player ) {
+	for ( int i = 0; i < numRankedPlayers; i++ ) {
+		const int num = rankedPlayers[ i ]->entityNumber;
+
+		gui->SetStateString( va( "scores_item_%d", i ), va( "\t\t%s\t\t%d\t%d\t%d\t",
+				gameLocal.userInfo[ num ].GetString( "ui_name" ), playerState[ num ].fragCount,
+				( gameLocal.time - matchStartedTime ) / 60000, playerState[ num ].ping ) );
+		if ( rankedPlayers[ i ] == player ) {
+			gui->SetStateInt( "scores_sel_0", i );
+		}
+	}
+	gui->DeleteStateVar( va( "scores_item_%d", numRankedPlayers ) );
+	gui->DeleteStateVar( "spectator_scores_item_0" );
+	gui->SetStateInt( "num_players", numRankedPlayers );
+	gui->SetStateInt( "num_spec_players", 0 );
+	gui->SetStateInt( "gametype", 1 );
+	gui->SetStateString( "timeleft", GameTime() );
+	gui->SetStateString( "servername", "" );
+	gui->SetStateString( "servergametype", Engine_LanguageDict()->GetString( "#str_107679" ) );
+	gui->SetStateString( "servermap", gameLocal.serverInfo.GetString( "si_map" ) );
+	gui->SetStateString( "serverlimit", va( "%s: %d", Engine_LanguageDict()->GetString( "#str_200060" ), gameLocal.serverInfo.GetInt( "si_fragLimit" ) ) );
+	gui->SetStateString( "servertimelimit", va( "%s: %d", Engine_LanguageDict()->GetString( "#str_200061" ), gameLocal.serverInfo.GetInt( "si_timeLimit" ) ) );
+	gui->StateChanged( gameLocal.time );
+	gui->Redraw( gameLocal.time );
 }
 
 /*
@@ -2603,6 +2732,12 @@ void idMultiplayerGame::AddChatLine( const char *fmt, ... ) {
 	va_end( argptr );
 
 	gameLocal.Printf( "%s\n", temp.c_str() );
+
+	if ( quake4Hud ) {
+		quake4Hud->SetStateString( "chattext", temp );
+		quake4Hud->StateChanged( gameLocal.time );
+		quake4Hud->HandleNamedEvent( "addChatLine" );
+	}
 
 	chatHistory[ chatHistoryIndex % NUM_CHAT_NOTIFY ].line = temp;
 	chatHistory[ chatHistoryIndex % NUM_CHAT_NOTIFY ].fade = 6;
@@ -2750,7 +2885,7 @@ void idMultiplayerGame::PlayGlobalSound( int to, snd_evt_t evt, const char *shad
 			}
 		} else {
 			if ( gameSoundWorld ) {
-				gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ evt ] );
+				gameSoundWorld->PlayShaderDirectly( GlobalSound( evt ) );
 			}
 		}
 	}
@@ -2810,6 +2945,11 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 		case MSG_KILLED:
 			assert( parm1 >= 0 && parm2 >= 0 );
 			AddChatLine( Engine_LanguageDict()->GetString( "#str_04292" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			if ( parm2 == gameLocal.localClientNum ) {
+				Quake4Notice( "frag", va( Engine_LanguageDict()->GetString( "#str_107295" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) ) );
+			} else if ( parm1 == gameLocal.localClientNum ) {
+				Quake4Notice( "frag", va( Engine_LanguageDict()->GetString( "#str_107296" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) ) );
+			}
 			break;
 		case MSG_KILLEDTEAM:
 			assert( parm1 >= 0 && parm2 >= 0 );
@@ -3240,7 +3380,7 @@ void idMultiplayerGame::ClientStartVote( int clientNum, const char *_voteString 
 
 	voteString = _voteString;
 	AddChatLine( Engine_LanguageDict()->GetString( "#str_04279" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) );
-	gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
+	gameSoundWorld->PlayShaderDirectly( GlobalSound( SND_VOTE ) );
 	if ( clientNum == gameLocal.localClientNum ) {
 		voted = true;
 	} else {
@@ -3280,14 +3420,14 @@ void idMultiplayerGame::ClientUpdateVote( vote_result_t status, int yesCount, in
 	switch ( status ) {
 		case VOTE_FAILED:
 			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04278" ) );
-			gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_FAILED ] );
+			gameSoundWorld->PlayShaderDirectly( GlobalSound( SND_VOTE_FAILED ) );
 			if ( gameLocal.isClient ) {
 				vote = VOTE_NONE;
 			}
 			break;
 		case VOTE_PASSED:
 			AddChatLine( "%s", Engine_LanguageDict()->GetString( "#str_04277" ) );
-			gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE_PASSED ] );
+			gameSoundWorld->PlayShaderDirectly( GlobalSound( SND_VOTE_PASSED ) );
 			break;
 		case VOTE_RESET:
 			if ( gameLocal.isClient ) {
@@ -3783,7 +3923,7 @@ void idMultiplayerGame::Precache( void ) {
 	if ( !gameLocal.isMultiplayer ) {
 		return;
 	}
-	gameLocal.FindEntityDefDict( "player_doommarine", false );;
+	gameLocal.FindEntityDefDict( com_quake4 ? "player_marine_mp" : "player_doommarine", false );
 
 	// skins
 	idStr str = cvarSystem->GetCVarString( "mod_validSkins" );
@@ -3805,12 +3945,18 @@ void idMultiplayerGame::Precache( void ) {
 	}
 	// MP game sounds
 	for ( i = 0; i < SND_COUNT; i++ ) {
+		if ( com_quake4 ) {
+			if ( i <= SND_SUDDENDEATH ) {
+				declManager->FindSound( GlobalSound( i ) );
+			}
+			continue;
+		}
 		f = fileSystem->OpenFileRead( GlobalSoundStrings[ i ] );
 		fileSystem->CloseFile( f );
 	}
 	// MP guis. just make sure we hit all of them
 	i = 0;
-	while ( MPGuis[ i ] ) {
+	while ( MPGuis[ i ] && !com_quake4 ) {
 		uiManager->FindGui( MPGuis[ i ], true );
 		i++;
 	}

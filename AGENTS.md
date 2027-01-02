@@ -752,9 +752,12 @@ reference frames stay the same.
   stay as they are. When what is saved for Quake 4 changes, raise the
   number in `idProgram::CalculateChecksum`.
 
-- **Link Play is co-operative only.** Its classes have no snapshots of their
-  own, so the engine's network deathmatch cannot carry them; the co-operative
-  game sends commands alone and needs none.
+- **Its deathmatch runs on both consoles**, as a co-operative game does
+  (`idGameLocal::versus`, `idSessionLocal::coopVersus`): its classes have no
+  snapshots for the engine's network game. Each is the server of a match of
+  its own, and `localClientNum` is who plays there: that is for what he sees
+  and hears, and must decide nothing in the game. If the two part, the match
+  begins again.
 - **Its texts are Doom 3's with a 1 before the number** (`#str_07021` is
   `#str_107021`): `idLangDict::GetString` looks for that one second.
 

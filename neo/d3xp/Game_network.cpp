@@ -82,7 +82,9 @@ void idGameLocal::InitAsyncNetwork( void ) {
 	savedEventQueue.Init();
 
 	entityDefBits = -( idMath::BitsForInteger( declManager->GetNumDecls( DECL_ENTITYDEF ) ) + 1 );
-	localClientNum = 0; // on a listen server SetLocalUser will set this right
+	if ( !versus ) {
+		localClientNum = 0; // on a listen server SetLocalUser will set this right
+	}
 	realClientTime = 0;
 	isNewFrame = true;
 	clientSmoothing = net_clientSmoothing.GetFloat();
