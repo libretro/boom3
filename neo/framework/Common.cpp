@@ -950,6 +950,15 @@ void idCommonLocal::WriteConfigToFile( const char *filename ) {
 
 	idKeyInput::WriteBindings( f );
 	cvarSystem->WriteFlaggedVariables( CVAR_ARCHIVE, "seta", f );
+	// what a link game has set for as long as it lasts is not the player's: his
+	// own comes behind it
+	for ( int i = 0; i < sessLocal.linkSavedCVars.GetNumKeyVals(); i++ ) {
+		const idKeyValue *kv = sessLocal.linkSavedCVars.GetKeyVal( i );
+		const idCVar *cvar = cvarSystem->Find( kv->GetKey() );
+		if ( cvar && ( cvar->GetFlags() & CVAR_ARCHIVE ) ) {
+			f->Printf( "seta %s \"%s\"\n", kv->GetKey().c_str(), kv->GetValue().c_str() );
+		}
+	}
 	fileSystem->CloseFile( f );
 }
 

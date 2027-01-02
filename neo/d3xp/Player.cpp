@@ -1878,8 +1878,11 @@ void idPlayer::Spawn( void ) {
 	if ( !gameLocal.isMultiplayer && gameLocal.serverInfo.FindKey( "devmap" ) ) {
 		// fire a trigger with the name "devmap"
 		idEntity *ent = gameLocal.FindEntity( "devmap" );
-		if ( ent ) {
+		if ( ent && !gameLocal.coop ) {
 			ent->ActivateTargets( this );
+		} else if ( ent && entityNumber == 0 ) {
+			// what it gives is for all, and they are not here yet
+			ent->PostEventMS( &EV_ActivateTargets, 0, this );
 		}
 	}
 	if ( hud ) {
@@ -2741,8 +2744,11 @@ void idPlayer::SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles ) {
 		spawnArgs.Set( "spawn_skin", skin );
 	}
 
-	// activate the spawn locations targets
-	spot->PostEventMS( &EV_ActivateTargets, 0, this );
+	// activate the spawn locations targets: that begins the level, once for all
+	// of the co-operative players, and not again for who comes in later
+	if ( !gameLocal.coop || entityNumber == 0 ) {
+		spot->PostEventMS( &EV_ActivateTargets, 0, this );
+	}
 
 	origin = spot->GetPhysics()->GetOrigin();
 	origin[2] += 4.0f + CM_BOX_EPSILON;		// move up to make sure the player is at least an epsilon above the floor
